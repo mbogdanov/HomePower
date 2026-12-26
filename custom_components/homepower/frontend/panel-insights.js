@@ -191,18 +191,22 @@ export default (U) => {
   },
 
   // Each battery's own lifetime counters against what HomePower counted for it, day by day: a battery whose readings are
-  // being missed (dropping off the network while it works) shows here first.
+  // being missed (dropping off the network while it works) shows here first. A battery that reports no totals of its own is
+  // listed too, with what HomePower counted: left out, it looked like a battery lost (#861).
   _energyCheckCard() {
     const oc = this.live.own_check || {}, k1 = (v) => (v == null ? "–" : (+v).toFixed(1));     // (a figure missing: a dash, #629)
-    const rows = this.data.devices.filter((d) => oc[d.device_id]).map((d) => {
-      const x = oc[d.device_id], days = x.days.slice(-3).reverse();
+    if (!this.data.devices.some((d) => oc[d.device_id])) return "";
+    const total = this.live.energy || {};
+    const rows = this.data.devices.map((d) => {
+      const x = oc[d.device_id];
+      if (!x) return `<tr><td>${esc(d.name)}</td><td>${_t("insights.check_in_all")}</td><td>${_t("insights.check_not_reported")}</td><td>${_t("insights.kwh", { p0: k1(total[`bat:${d.device_id}_in`]), p1: k1(total[`bat:${d.device_id}_out`]) })}</td><td>${_t("insights.check_nothing_to_compare")}</td><td></td></tr>`;
+      const days = x.days.slice(-3).reverse();
       return days.map((r, i) => {
         // (charging alone short is energy missed too: AC-side charging reads more than at the cells, never less)
         const cls = r.counted_pct == null ? "" : r.counted_pct >= 80 && r.counted_pct <= 120 && !(r.in_pct != null && r.in_pct < 80) ? "ok" : "bad";
         return `<tr><td>${i ? "" : esc(d.name)}</td><td>${esc(fmtDay(r.day))}</td><td>${_t("insights.kwh", { p0: k1(r.own_in), p1: k1(r.own_out) })}</td><td>${_t("insights.kwh", { p0: k1(r.hp_in), p1: k1(r.hp_out) })}</td><td class="${cls}">${r.counted_pct == null ? _t("insights.too_little_to_judge") : r.counted_pct + "%"}</td><td>${i || x.round_trip == null ? "" : x.round_trip + "%"}</td></tr>`;
       }).join("");
     }).join("");
-    if (!rows) return "";
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.energy_check")}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.day")}</th><th>${_t("insights.the_battery_counted_in_out")}</th><th>${_t("insights.homepower_counted")}</th><th>${_t("insights.counted_by_homepower")}</th><th>${_t("insights.its_own_round_trip")}</th></tr>${rows}</table></div>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.batteries_that_keep_their_own_lifetime")}</p></div>`;

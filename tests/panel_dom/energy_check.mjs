@@ -30,6 +30,18 @@ el._render();
 const ec = card("Energy check"), rd = card("Readings");
 check(!!ec && ec.textContent.includes(name) && ec.textContent.includes("77%") && ec.querySelector("td.bad") && ec.textContent.includes("88.5%"), "Energy check: the day HomePower missed readings is flagged, with its own round trip");
 check(ec.textContent.includes("too little to judge"), "a quiet day is not judged");
+// a battery that reports no totals of its own is listed, not left out (#861)
+const kept = { data: el.data, live: el.live }, lone = { ...payload.get.devices[0], device_id: "no_totals", name: "No totals <b>" };
+const loneRow = () => [...card("Energy check").querySelectorAll("tr")].filter((r) => r.textContent.includes("No totals <b>")).map((r) => [...r.children].map((c) => c.textContent));
+el.data = { ...el.data, devices: [payload.get.devices[0], lone] };
+el.live = { ...el.live, energy: { ...el.live.energy, "bat:no_totals_in": 41.26, "bat:no_totals_out": 13.5 } }; el._render();
+check(JSON.stringify(loneRow()) === JSON.stringify([["No totals <b>", "in all", "not reported", "41.3 / 13.5 kWh", "nothing to compare with", ""]]), "a battery with no totals of its own: one row, HomePower's count and nothing to compare with");
+check(card("Energy check").textContent.includes("77%") && card("Energy check").querySelectorAll("td.bad").length === 1, "the other battery's days are still there, and only its short day is flagged");
+el.live = { ...el.live, energy: undefined }; el._render();
+check(loneRow()[0][3] === "– / – kWh", "nothing counted for it yet: dashes");
+el.live = { ...el.live, own_check: {} }; el._render();
+check(!card("Energy check"), "no battery reports totals of its own: no card");
+el.data = kept.data; el.live = kept.live; el._render();
 el.live = { ...el.live, own_check: { [id]: { round_trip: 90, days: [{ day: "2026-11-29", own_in: 10, own_out: 9, hp_in: 6.5, hp_out: 9, counted_pct: 82, in_pct: 65, out_pct: 100 }] } } };
 el._render();
 check(!!card("Energy check").querySelector("td.bad"), "a day HomePower counted most of, but only 65% of its charging, is flagged too");
