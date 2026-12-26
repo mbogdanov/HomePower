@@ -28,7 +28,7 @@ while exporting does harm. See [Plug-in solar](#plug-in-solar).
 [Limits and protection](#limits-and-protection) · [Trying control first](#trying-control-first) · [Taking and handing back control](#taking-and-handing-back-control) ·
 [Modes, scenes and overrides](#modes-scenes-and-overrides) ·
 [Several batteries](#several-batteries) · [Messages and alerts](#messages-and-alerts) · [The panel](#the-panel) ·
-[Settings reference](#settings-reference) · [Entities, services and card](#entities-services-and-card) ·
+[Power cuts in your area](#power-cuts-in-your-area-uk-only) · [Settings reference](#settings-reference) · [Entities, services and card](#entities-services-and-card) ·
 [Troubleshooting](#troubleshooting) ·
 [EcoFlow protocol notes](#ecoflow-protocol-notes) · [Generic Modbus map](#generic-modbus-register-map) · [Savings](#how-savings-are-estimated) ·
 [Removing HomePower](#removing-homepower) · [Known limits](#known-limits) · [Disclaimer](#disclaimer)
@@ -122,6 +122,13 @@ n3rgy): power now, electricity and gas used today and their cost, the rates, the
 Smart plugs and sub-meters inside the house: power now, energy, share of the house and cost today, and the last week.
 
 ![The Sockets tab: each socket's power now, energy, share and cost today, and the last week](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/sockets.png)
+
+### Power cuts
+
+UK only, and optional: the power cuts, live and planned, that your electricity network operator (DNO) lists for your postcode,
+or every one it lists. See [Power cuts in your area](#power-cuts-in-your-area-uk-only).
+
+![The Power cuts tab: a cut listed for the home's postcode, then all of the operator's live faults and planned cuts](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/powercuts.png)
 
 ### Insights
 
@@ -1535,9 +1542,11 @@ not have (its own choice is kept). Batteries, meters and sockets are not copied.
 ## Power cuts in your area (UK only)
 
 Optional and off by default (#886). In **Settings > Backup & loads > Power cuts**, type your **postcode** and pick your
-**network operator** (DNO: the company that runs the wires, not your supplier). A **Power cuts** tab then shows the cuts,
+**network operator** (DNO: the company that runs the wires, not your supplier), then Save. A **Power cuts** tab then shows the cuts,
 planned or not, that the operator lists for your postcode, with the expected time back, and others in the same district.
 Pick the right operator ([find yours](http://www.powercut105.com/findoperator)): another one's list never has your postcode in it.
+
+![Settings, Power cuts: postcode, network operator, the option to show every cut, when a list was last received, and Refresh now](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/powercuts-settings.png)
 
 **UK only**, and only the six regional operators: Scottish and Southern (SSEN), SP Energy Networks, UK Power Networks,
 National Grid Electricity Distribution, Northern Powergrid and Electricity North West. **Not covered:** independent (micro)
@@ -1549,8 +1558,8 @@ Islands.
   planned ones apart, each with its districts; your own postcode's stay at the top. No postcode is needed with it on.
 - The list comes straight from the operator, with no service in between. Its whole list is read and searched here, so your
   postcode is not sent; it is also left out of the debug file, the diagnostics download and a setup copy.
-- It is read at most **once an hour**. **Refresh now**, on the tab and in Settings, reads it at once, at most **once a minute**; beside it is
-  when a list was last received, and why the last look failed if it did. A list more than two hours old is marked as such and never shown as "no power cuts".
+- It is read at most **once an hour**. **Refresh now**, on the tab and in Settings, reads it at once, at most **once a minute**.
+  Both show when a list was last received, and why the last look failed if it did. A list more than two hours old is marked as such and never shown as "no power cuts".
 - Being listed does not always mean your home is off, and small cuts may not be listed. No power and nothing listed: call **105**.
 - It informs only: no battery is charged or held because of it. For that, see [Planned power cuts](#advice-and-extras-optional) and backup mode.
 
