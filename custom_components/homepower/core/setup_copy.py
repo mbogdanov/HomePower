@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 SECRET_SETTINGS = ("pushover_user", "pushover_token")
-HOME_SETTINGS = ("dno", "dno_postcode")         # where this house is (#886): neither another house's nor to be shared
+HOME_SETTINGS = ("dno", "dno_postcode", "dno_all")         # where this house is (#886): neither another house's nor to be shared
 KIND = "homepower_setup"
 
 

@@ -1,6 +1,6 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class).
    Power cuts (#886): what the home's network operator (DNO) lists for its postcode, planned or not, and others in the same
-   district. The tab is there once a postcode and an operator are saved in Settings > Backup & away, where the Refresh button and
+   district. The tab is there once an operator, with a postcode or the option to show every cut (#887), is saved in Settings > Backup & away, where the Refresh button and
    the time a list last arrived are too. UK only, the six regional operators. */
 export default (U) => {
   const { esc, fmtDay, _t } = U;
@@ -9,7 +9,7 @@ export default (U) => {
   return {
   _pcOn() {
     const s = this.data.settings || {};
-    return !!(s.dno && s.dno_postcode);
+    return !!(s.dno && (s.dno_postcode || s.dno_all));
   },
 
   // When a list last arrived, and why the last look failed: on the tab and in Settings
@@ -51,7 +51,7 @@ export default (U) => {
     if (c.state === "on_way") chips.push(`<span class="chip">${_t("powercuts.on_way")}</span>`);
     if (c.state === "on_site") chips.push(`<span class="chip">${_t("powercuts.on_site")}</span>`);
     const rows = [[_t("powercuts.start"), c.start && at(c.start)], [_t("powercuts.reported"), c.reported && at(c.reported)], [_t("powercuts.fix"), c.fix && at(c.fix)],
-      [_t("powercuts.customers"), c.customers], [_t("powercuts.ref"), esc(c.ref)]].filter(([, x]) => x);
+      [_t("powercuts.customers"), c.customers], [_t("powercuts.areas"), c.areas && esc(c.areas.join(", "))], [_t("powercuts.ref"), esc(c.ref)]].filter(([, x]) => x);
     return `<div class="card" data-cut="${esc(c.ref)}">${c.where ? `<b>${esc(c.where)}</b>` : ""}<div class="chips">${chips.join("")}</div>
       <table class="tbl" style="margin-top:8px">${rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join("")}</table>
       ${c.message ? `<p style="margin:8px 0 0;overflow-wrap:anywhere">${esc(c.message)}</p>` : ""}</div>`;
@@ -62,16 +62,22 @@ export default (U) => {
     const v = this.live.powercuts, go = `<button class="btn sm" data-act="open-setting" data-k="dno_postcode"><ha-icon icon="mdi:cog"></ha-icon>${_t("powercuts.settings")}</button>`;
     const head = `<div class="bar-actions"><h2>${_t("panel.power_cuts")}</h2>${go}</div>`;
     if (!v) return `${head}<div class="card empty"><ha-icon icon="mdi:transmission-tower-off"></ha-icon><h3>${_t("powercuts.save_first")}</h3>${_t("powercuts.uk_only")}</div>`;
+    const every = v.all && !v.postcode;      // no postcode: there is nothing to say about one home
     const postcode = esc(v.postcode), quiet = v.status === "clear" || v.status === "near";
-    const [icon, color, text] = v.status === "cut" ? ["mdi:transmission-tower-off", "var(--hp-err)", _t("powercuts.status_cut", { postcode })]
+    const [icon, color, text] = every ? ["mdi:format-list-bulleted", "var(--hp-muted)", _t("powercuts.status_all", { n: v.total, name: esc(v.name) })]
+      : v.status === "cut" ? ["mdi:transmission-tower-off", "var(--hp-err)", _t("powercuts.status_cut", { postcode })]
       : v.status === "planned" ? ["mdi:calendar-alert", "var(--hp-warn)", _t("powercuts.status_planned", { postcode })]
       : quiet && !v.old ? ["mdi:check-circle-outline", "var(--hp-ok)", _t("powercuts.status_clear", { postcode })]
       : ["mdi:help-circle-outline", "var(--hp-warn)", quiet ? _t("powercuts.status_old", { postcode }) : _t("powercuts.status_none")];
     const grid = (l) => `<div class="grid g-cards" style="margin-top:12px">${l.map((c) => this._pcCut(c)).join("")}</div>`;
     return `${head}<div class="card" id="pc-status"><h3 style="margin:0;display:flex;gap:8px;align-items:center"><ha-icon icon="${icon}" style="color:${color}"></ha-icon><span>${text}</span></h3>
-        ${v.cuts.length ? hint(_t("powercuts.mine_note")) : ""}${v.old ? hint(_t("powercuts.old"), true) : ""}${this._pcReceived(v)}${v.received ? hint(_t("powercuts.total", { n: v.total })) : ""}</div>
+        ${v.cuts.length ? hint(_t("powercuts.mine_note")) : ""}${v.old ? hint(_t("powercuts.old"), true) : ""}${this._pcReceived(v)}${v.received && !every ? hint(_t("powercuts.total", { n: v.total })) : ""}</div>
       ${v.cuts.length ? grid(v.cuts) : ""}
-      ${v.near.length ? `<h3 style="margin:16px 0 0">${_t("powercuts.near", { area: esc(v.postcode.split(" ")[0]) })}</h3>${grid(v.near)}${v.near_count > v.near.length ? hint(_t("powercuts.near_more", { n: v.near_count - v.near.length })) : ""}` : ""}
+      ${v.near.length && !v.all ? `<h3 style="margin:16px 0 0">${_t("powercuts.near", { area: esc(v.postcode.split(" ")[0]) })}</h3>${grid(v.near)}${v.near_count > v.near.length ? hint(_t("powercuts.near_more", { n: v.near_count - v.near.length })) : ""}` : ""}
+      ${v.all ? [false, true].map((planned) => {
+        const l = v.all.filter((c) => !!c.planned === planned);
+        return `<h3 style="margin:16px 0 0" data-all="${planned ? "planned" : "live"}">${planned ? _t("powercuts.all_planned", { n: l.length }) : _t("powercuts.all_live", { n: l.length })}</h3>${l.length ? grid(l) : hint(_t("powercuts.all_none"))}`;
+      }).join("") : ""}
       <div class="card" style="margin-top:12px"><p style="margin:0">${_t("powercuts.call_105")}</p>${hint(_t("powercuts.uk_only"))}
         <p style="margin:8px 0 0"><a href="${esc(v.site)}" target="_blank" rel="noopener noreferrer">${_t("powercuts.site")}</a></p></div>`;
   },

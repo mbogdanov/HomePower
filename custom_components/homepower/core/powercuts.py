@@ -280,15 +280,18 @@ def parse(dno: str, pages: list[bytes]) -> list[Cut]:
 
 
 # ---------------------------------------------------------------- what it means for the home
+def in_order(cuts: list[Cut]) -> list[Cut]:
+    """Those under way first, the newest first."""
+    newest = sorted(cuts, key=lambda c: str(c["start"] or c["reported"] or ""), reverse=True)
+    return sorted(newest, key=lambda c: bool(c["planned"]))
+
+
 def match(cuts: list[Cut], home: str) -> tuple[list[Cut], list[Cut]]:
     """(the cuts listed for the postcode, the others in its district), those under way first, the newest first."""
     p = home.replace(" ", "")
     mine = [c for c in cuts if p in c["postcodes"]]
     near = [c for c in cuts if p not in c["postcodes"] and p[:-3] in c["areas"]]
-    for part in (mine, near):
-        part.sort(key=lambda c: str(c["start"] or c["reported"] or ""), reverse=True)
-        part.sort(key=lambda c: bool(c["planned"]))
-    return mine, near
+    return in_order(mine), in_order(near)
 
 
 def status(mine: list[Cut], near: list[Cut]) -> str:

@@ -195,6 +195,7 @@ export default (U) => {
         { k: "dno_note", t: "note", label: _t("settings.power_cuts_note") },
         { k: "dno_postcode", t: "text", label: _t("settings.dno_postcode"), hint: _t("settings.dno_postcode_hint") },
         { k: "dno", t: "select", label: _t("settings.dno"), hint: _t("settings.dno_hint"), options: [["", _t("settings.dno_off")], ...Object.entries(this.live.dnos || {}).map(([k, n]) => [esc(k), esc(n)])], blank: true },
+        { k: "dno_all", t: "bool", label: _t("settings.dno_all") },
         { k: "dno_limits", t: "note", label: _t("powercuts.uk_only") },
         { k: "dno_status", t: "powercuts" }]],
       [_t("settings.frost_protection"), "mdi:snowflake-alert", "solar", [

@@ -13,7 +13,7 @@ Object.defineProperty(globalThis, "localStorage", { value: w.localStorage, confi
 Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
 await import(`${PANEL}?v=pc`); await customElements.get("homepower-panel").ready;
 const clone = (x) => JSON.parse(JSON.stringify(x)), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-payload.get.live.powercuts = null; Object.assign(payload.get.settings, { dno: "", dno_postcode: "" });      // off to begin with
+payload.get.live.powercuts = null; Object.assign(payload.get.settings, { dno: "", dno_postcode: "", dno_all: false });      // off to begin with
 let failures = 0, answer = null;
 const sent = [];
 const check = (ok, what) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failures++; };
@@ -31,9 +31,9 @@ const show = (tab) => { el.tab = tab; el._lastHtml = null; el._render(); };
 
 check(!R.querySelector('[data-tab="powercuts"]'), "off: no tab");
 show("powercuts");
-check(/Save your postcode and network operator/.test(text()) && /Isle of Man/.test(text()), "drawn all the same (kept as the last tab): how to start, and where it works");
+check(/Save your network operator/.test(text()) && /Isle of Man/.test(text()), "drawn all the same (kept as the last tab): how to start, and where it works");
 show("settings");
-check(/Save your postcode/.test(R.getElementById("dno-box").textContent) && !R.querySelector('[data-act="powercuts-refresh"]'), "Settings, off: no Refresh button");
+check(/Save your network operator/.test(R.getElementById("dno-box").textContent) && !R.querySelector('[data-act="powercuts-refresh"]'), "Settings, off: no Refresh button");
 check([...R.querySelectorAll("#st-dno option")].map((o) => o.value).join() === ",SSEN,SP,UKPN,NG,NPG,ENW" && R.getElementById("st-dno_postcode"), "the operators to pick from, and the postcode");
 const sec = R.getElementById("dno-box").closest(".card").textContent;
 check(/UK only/.test(sec) && /micro/.test(sec) && /Isle of Man/.test(sec), "Settings says it is UK only, without micro-DNOs or the Isle of Man");
@@ -59,6 +59,17 @@ view({ status: "clear", cuts: [], old: true, error: "it <b>answered</b> 503" });
 check(/not known whether/.test(text()) && !/No power cuts are listed/.test(text()) && /failed: it <b>answered<\/b> 503/.test(text()) && /out of date/.test(text()), "an old list never says all is well, and the failure is said");
 view({ status: null, received: null, next: null, cuts: [] }); show("powercuts");
 check(/No list received yet/.test(text()) && /Nothing received from SP Energy Networks yet/.test(text()), "nothing received yet");
+// every cut the operator lists (#887)
+const far = { ...cut, ref: "FAR", areas: ["KY1", "KY<2>"] }, plan = { ...far, ref: "PLAN", planned: true };
+view({ near: [cut], near_count: 1, all: [cut, far, plan] }); show("powercuts");
+check(/A power cut is listed for EH14 2BN/.test(text()) && /All live faults \(2\)/.test(text()) && /All planned cuts \(1\)/.test(text()) && !/Others in/.test(text()), "every cut: the home's at the top, then all, live and planned apart");
+check(/DistrictsKY1, KY<2>/.test(text()) && R.querySelectorAll('[data-cut="PLAN"]').length === 1, "each with its districts");
+el.data.settings.dno_postcode = ""; el.data.settings.dno_all = true;
+view({ postcode: "", status: null, cuts: [], all: [far], total: 1 }); show("powercuts");
+check(R.querySelector('[data-tab="powercuts"]') && /Power cuts listed by SP Energy Networks: 1/.test(text()) && /None in the list/.test(text()) && !/listed for/.test(text()) && !/No list received/.test(text()), "no postcode: the whole list, nothing said about a home");
+view({ postcode: "", status: null, cuts: [], all: null, total: 0, received: null }); show("powercuts");
+check(/No list received yet/.test(text()), "no postcode and nothing received yet");
+el.data.settings.dno_postcode = "EH14 2BN"; view({});
 R.querySelector('[data-act="open-setting"]').click(); await sleep(60);
 check(el.tab === "settings" && !R.querySelector('.setpane[data-sub="backup"]').hidden, "its button opens the settings");
 

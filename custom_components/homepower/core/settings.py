@@ -46,7 +46,8 @@ DEFAULTS: dict[str, Any] = {
     "solar_curtail": False,          # limit plug-in solar output while exporting costs money or goes over the export limit (#498)
     # from the Anker and EcoFlow apps' analysis: each off until switched on
     "anker_rate_prices": False, "anker_battery_check": False, "eco_overlap_warn": False,
-    "dno": "", "dno_postcode": "",   # power cuts the network operator lists for the postcode (#886): off without both
+    "dno": "", "dno_postcode": "",   # power cuts the network operator lists for the postcode (#886): off without both ...
+    "dno_all": False,                # ... or, with this, every cut it lists: no postcode needed (#887)
     "power_step_w": 0,               # a power sensor is written again once it has moved by this much, or after a minute (#768; 0: any change)
 }
 INT_KEYS = ("import_limit_w", "cooldown_s", "total_charge_limit_w", "total_discharge_limit_w", "export_limit_w", "backup_reserve_pct",
@@ -61,7 +62,7 @@ BOOL_KEYS = ("weekly_digest", "x1_grid_limits", "x1_export_limit_plan", "divert_
              "power_eff_report", "power_eff_first", "temp_load", "phone_actions", "pushover_on", "plan_calendar", "remember_tab", "voice",
              "cross_charge_watch", "full_charge_lift", "idle_drain_notify", "carbon_report",
              "good_time_sensors", "soiling_watch", "gauge_watch", "alarm_help", "year_report", "solar_curtail",
-             "anker_rate_prices", "anker_battery_check", "eco_overlap_warn")
+             "anker_rate_prices", "anker_battery_check", "eco_overlap_warn", "dno_all")
 # settings that name Home Assistant entities (#331): each must look like one (event_entity: a comma-separated list of them)
 ENTITY_KEYS = ("grid_import_entity", "grid_export_entity", "rates_entity", "forecast_entity", "storm_entity", "away_entity",
                "weather_entity", "temp_sensor_entity", "forecast_temp_entity", "divert_entity", "export_rates_entity", "event_entity",
@@ -258,8 +259,8 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
         raise SettingsError("quiet hours need both a start and an end")
     if out.get("quiet_start") and out.get("quiet_end") and _t(out["quiet_start"]) == _t(out["quiet_end"]):
         raise SettingsError("quiet hours must start and end at different times")
-    if out.get("dno") and out.get("dno_postcode") == "":
-        raise SettingsError("looking up power cuts needs your postcode as well as your network operator")
+    if out.get("dno") and out.get("dno_postcode") == "" and not out.get("dno_all"):
+        raise SettingsError("looking up power cuts needs your postcode as well as your network operator, or the option to show every cut it lists")
     if "full_charge_days" in out and out["full_charge_days"] > 365:
         raise SettingsError("full_charge_days must be 0-365 days")
     if "voltage_high" in out and not 200 <= out["voltage_high"] <= 300:
@@ -540,6 +541,7 @@ class AppSettings:
     export_price_cheap: float | None = None   # ... and in the cheap hours
     dno: str = ""                     # the network operator whose power cuts are looked up (core/powercuts.DNOS, #886) ...
     dno_postcode: str = ""            # ... for this postcode
+    dno_all: bool = False             # ... or all of them, with a postcode or without (#887)
 
 
 def _int_or(v: Any, default: int) -> int:
@@ -634,7 +636,7 @@ def _build(cfg: dict[str, Any]) -> AppSettings:
         solar_curtail=bool(c["solar_curtail"]), anker_rate_prices=bool(c["anker_rate_prices"]),
         anker_battery_check=bool(c["anker_battery_check"]), eco_overlap_warn=bool(c["eco_overlap_warn"]),
         price_dear=c["price_dear"], dear_windows=parse_windows(c["dear_windows"]), export_price_dear=c["export_price_dear"],
-        export_price_cheap=c["export_price_cheap"], dno=_dno(c["dno"]), dno_postcode=_postcode(c["dno_postcode"]),
+        export_price_cheap=c["export_price_cheap"], dno=_dno(c["dno"]), dno_postcode=_postcode(c["dno_postcode"]), dno_all=bool(c["dno_all"]),
     )
 
 

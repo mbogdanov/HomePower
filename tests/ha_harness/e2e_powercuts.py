@@ -69,7 +69,7 @@ async def main():
         coord.apply_settings(cfg)
         await coord._refresh_powercuts()
         assert not asked and coord.view()["powercuts"] is None
-        await refused(coord.powercuts_refresh(), "save your postcode")
+        await refused(coord.powercuts_refresh(), "save your network operator")
     assert set(coord.view()["dnos"]) == set(pc.DNOS)
 
     # ---- on: every page read, the postcode in none of the requests
@@ -166,6 +166,22 @@ async def main():
     assert "includeFuturePlanned=true" in asked[-1][1]
     coord.apply_settings({"dno": "NPG", "dno_postcode": HOME})
 
+    # ---- every cut the operator lists (#887): with a postcode, and without one
+    clock["t"] += 3600
+    n = len(asked)
+    coord.apply_settings({"dno": "SP", "dno_postcode": HOME, "dno_all": True})
+    answers[:] = [Resp(200, sp(row("P", "G1 1AA", isPlanned=True), row("A", "eh142bn"), row("F", "KY1 1AA, KY2"))), Resp(200, sp())]
+    await coord._refresh_powercuts()
+    v = coord.powercuts_view()
+    assert [c["ref"] for c in v["cuts"]] == ["A"] and [c["ref"] for c in v["all"]] == ["A", "F", "P"] and v["all"][1]["areas"] == ["KY1", "KY2"], v
+    assert coord.powercuts_view()["all"] is v["all"]                   # made once for each list
+    coord.apply_settings({"dno": "SP", "dno_all": True})
+    v = coord.view()["powercuts"]
+    assert v["status"] is None and v["cuts"] == v["near"] == [] and len(v["all"]) == v["total"] == 3 and len(asked) == n + 2, v
+    coord.apply_settings({"dno": "SP", "dno_postcode": HOME})
+    assert coord.powercuts_view()["all"] is None
+    coord.apply_settings({"dno": "NPG", "dno_postcode": HOME, "dno_all": True})
+
     # ---- where the home is stays out of what is made for sharing
     entry_options = {**entry.options, "dno": "NPG", "dno_postcode": HOME}
     object.__setattr__(entry, "options", entry_options)
@@ -181,6 +197,8 @@ async def main():
     # ---- the setting: an operator without a postcode refused, also when the postcode was emptied before it
     object.__setattr__(entry, "options", {"auto_discover": False})
     assert "needs your postcode" in (await call("homepower/settings/save", settings={"dno": "SP"}))[1]
+    object.__setattr__(entry, "options", {"auto_discover": False, "dno": "SP", "dno_all": True})
+    assert "needs your postcode" in (await call("homepower/settings/save", settings={"dno_all": False}))[1]
     assert "Isle of Man" in (await call("homepower/settings/save", settings={"dno": "SP", "dno_postcode": "IM1 1AA"}))[1]
     print("settings  : refused with the reason")
     await h.stop()

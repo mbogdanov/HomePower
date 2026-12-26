@@ -1,5 +1,5 @@
 """Coordinator mixin: the power cuts the home's network operator (DNO) lists for its postcode (#886), with Settings > Backup &
-away > Power cuts filled in (a postcode and an operator; off without either).
+loads > Power cuts filled in (an operator, and a postcode or the option to show every cut it lists, #887; off without).
 
 The operator's own list is read (core/powercuts.py) at most once an hour, a failed look included, and at most once a minute with
 the Refresh button. When it was last asked is kept over a restart, so restarting does not ask again. The postcode is looked for in
@@ -36,10 +36,11 @@ class PowerCutsMixin:
         self._pc: dict[str, dict[str, Any]] = {}             # {operator: {asked, received, error, cuts}}
         self._pc_store: Store[dict[str, Any]] | None = None
         self._pc_busy = False
+        self._pc_all: tuple[tuple[str, float], list[dict[str, Any]]] | None = None      # the whole list as shown, and which one it is
 
     def _pc_dno(self) -> str:
-        """The operator to ask; "" while the feature is off (no operator, or no postcode)."""
-        return self.settings.dno if self.settings.dno_postcode else ""
+        """The operator to ask; "" while the feature is off (no operator, or neither a postcode nor every cut wanted)."""
+        return self.settings.dno if self.settings.dno_postcode or self.settings.dno_all else ""
 
     def _pc_last(self) -> float | None:
         """When any operator was last asked."""
@@ -50,7 +51,7 @@ class PowerCutsMixin:
         dno = self._pc_dno()
         if not dno:
             if manual:
-                raise ValidationError("save your postcode and your network operator first")
+                raise ValidationError("save your network operator first, with your postcode or the option to show every cut")
             return
         if self._pc_busy:
             if manual:
@@ -132,9 +133,15 @@ class PowerCutsMixin:
                "received": local(got), "asked": local(row["asked"]), "error": row["error"], "busy": self._pc_busy,
                "next": local(row["asked"] + pc.AUTO_S) if row["asked"] is not None else None,
                "manual_from": local(last + pc.MANUAL_S) if last is not None else None,
-               "status": None, "old": False, "total": 0, "cuts": [], "near": [], "near_count": 0}
+               "status": None, "old": False, "total": 0, "cuts": [], "near": [], "near_count": 0,
+               "all": None}                                      # every cut in the list, with the option on
         if got is not None:
-            mine, near = pc.match(row["cuts"], self.settings.dno_postcode)
-            out.update(status=pc.status(mine, near), old=_time.time() - got > pc.OLD_S, total=len(row["cuts"]), cuts=[shown(c) for c in mine],
-                       near=[shown(c) for c in near[:pc.NEAR_SHOWN]], near_count=len(near))
+            out.update(old=_time.time() - got > pc.OLD_S, total=len(row["cuts"]))
+            if self.settings.dno_postcode:
+                mine, near = pc.match(row["cuts"], self.settings.dno_postcode)
+                out.update(status=pc.status(mine, near), cuts=[shown(c) for c in mine], near=[shown(c) for c in near[:pc.NEAR_SHOWN]], near_count=len(near))
+            if self.settings.dno_all:
+                if self._pc_all is None or self._pc_all[0] != (dno, got):      # (made once for each list: a storm's is long, and this runs every cycle)
+                    self._pc_all = ((dno, got), [{**shown(c), "areas": c["areas"]} for c in pc.in_order(row["cuts"])])
+                out["all"] = self._pc_all[1]
         return out

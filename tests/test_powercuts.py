@@ -26,6 +26,14 @@ def test_postcodes():
     assert pc._places(None) == ([], [])
 
 
+def test_a_postcode_is_found_however_either_side_writes_it():
+    for home in ("EH14 2BN", "EH142BN", "eh14 2bn", "eh142bn", " Eh 14 2bN ", "eh14\u00a02bn"):
+        for listed in ("EH14 2BN", "EH142BN", "eh14 2bn", "eh142bn", "EH14  2BN"):
+            mine, _ = pc.match([pc._cut("a", False, f"G1 1AA, {listed}")], build(clean({"dno_postcode": home})).dno_postcode)
+            assert [c["ref"] for c in mine] == ["a"], (home, listed)
+        assert build({"dno_postcode": home}).dno_postcode == "EH14 2BN"       # (put in the file by hand)
+
+
 def test_times():
     assert pc._when("2026-07-01T12:00:00") == "2026-07-01T11:00+00:00"                      # no offset: UK time, in summer an hour on
     assert pc._when("2026-12-25T22:36:00.000+0000") == "2026-12-25T22:36+00:00" and pc._when("2026-07-01T12:00:00Z") == "2026-07-01T12:00+00:00"
@@ -142,6 +150,10 @@ def test_settings():
     for bad, why in (({"dno": "NIE"}, "network operator must be"), ({"dno_postcode": "IM1 1AA"}, "Isle of Man"), ({"dno": "SP", "dno_postcode": ""}, "needs your postcode")):
         with pytest.raises(SettingsError, match=why):
             clean(bad)
+    s = build(clean({"dno": "SP", "dno_postcode": "", "dno_all": "on"}))                 # every cut: no postcode needed (#887)
+    assert (s.dno, s.dno_postcode, s.dno_all) == ("SP", "", True) and build({}).dno_all is False
+    with pytest.raises(SettingsError, match="needs your postcode"):
+        clean({"dno": "SP", "dno_postcode": "", "dno_all": False})
     s = build({"dno": "gone", "dno_postcode": "junk"})
     assert (s.dno, s.dno_postcode) == ("", "")
-    assert export_setup([], [], [], [], {"dno": "SP", "dno_postcode": "EH14 2BN", "currency": "£"})["settings"] == {"currency": "£"}
+    assert export_setup([], [], [], [], {"dno": "SP", "dno_postcode": "EH14 2BN", "dno_all": True, "currency": "£"})["settings"] == {"currency": "£"}

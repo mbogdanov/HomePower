@@ -27,7 +27,7 @@ def _view(view: dict[str, Any]) -> dict[str, Any]:
     """The live view without the postcode, and without the cuts listed for it, which tell where the home is (#886)."""
     cuts = view.get("powercuts")
     return {k: v for k, v in view.items() if k not in ("events", "powercuts")} | {
-        "powercuts": {k: v for k, v in cuts.items() if k not in ("postcode", "cuts", "near")} if isinstance(cuts, dict) else None}
+        "powercuts": {k: v for k, v in cuts.items() if k not in ("postcode", "cuts", "near", "all")} if isinstance(cuts, dict) else None}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:

@@ -1514,7 +1514,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 | Sockets | Sensors that measure power used inside the house (smart plugs, sub-meters): add, edit and remove them, each one's power now, energy, share of the house and cost today, and the last week. See [Sockets](#sockets) |
 | Insights | Savings today and this month, energy totals, solar forecast against measured solar (by day and by hour), solar self-consumption and cheap-rate share, what exporting pays now, solar strings (Anker X1, EcoFlow), battery health (weekly round-trip efficiency), **Energy check** (each battery's own lifetime counters against what HomePower counted, day by day, and its own round-trip figure: X1, Solarbank, most EcoFlow models over the cloud; a battery that reports no totals of its own, such as the STREAM 5000 series, is listed with HomePower's count only), **Readings** (how much of each day each battery could be read, its dropouts and the longest), **Energy dashboard** (which HomePower sensor goes in each slot of Home Assistant's Energy dashboard, whether it is there, and a warning when the same energy is in it twice), long-term history charts. On any chart with a clickable legend, click an item to hide that series and again to show it (also on the Overview power chart). Hover over (or touch) a line chart to see the time and each line's value there; a bar shows its own value |
 | Settings | Everything in the [settings reference](#settings-reference) |
-| Power cuts | Only with a postcode and network operator set (UK only): the cuts, planned or not, the operator lists for your postcode, and others in the same district. See [Power cuts in your area](#power-cuts-in-your-area-uk-only) |
+| Power cuts | Only with a network operator set (UK only): the cuts, planned or not, the operator lists for your postcode, and others in the same district, or every one it lists. See [Power cuts in your area](#power-cuts-in-your-area-uk-only) |
 | Diagnostics | Setup check, **Which grid reading is right?** (every reading that should be your house's grid power, side by side over the last hour, against the Glow display when there is one, with what to change for one that is off), per-battery status and last command, Test control, the raw readings received, event log, copy debug info, hardware report, **Report an issue** (opens GitHub with your HomePower and Home Assistant versions and battery types filled in, for you to complete and send) |
 | Help (**?**) | What has changed since the last main release, each with a link to its issue; common questions and their answers, with a search box and a button to the tab where each is acted on; the **?** beside an offline battery, the paused banner and *Why idle* opens the matching one |
 
@@ -1544,6 +1544,9 @@ National Grid Electricity Distribution, Northern Powergrid and Electricity North
 network operators (IDNOs), which run the wires on some newer estates, the **Isle of Man**, Northern Ireland and the Channel
 Islands.
 
+- The postcode can be typed with or without its space, in capitals or not.
+- **Show every live fault and planned cut** (#887, off by default) lists all of the operator's cuts on the tab, live faults and
+  planned ones apart, each with its districts; your own postcode's stay at the top. No postcode is needed with it on.
 - The list comes straight from the operator, with no service in between. Its whole list is read and searched here, so your
   postcode is not sent; it is also left out of the debug file, the diagnostics download and a setup copy.
 - It is read at most **once an hour**. **Refresh now** in Settings reads it at once, at most **once a minute**; beside it is
