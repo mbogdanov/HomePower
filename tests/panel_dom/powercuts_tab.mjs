@@ -38,6 +38,8 @@ check([...R.querySelectorAll("#st-dno option")].map((o) => o.value).join() === "
 const sec = R.getElementById("dno-box").closest(".card").textContent;
 check(/UK only/.test(sec) && /micro/.test(sec) && /Isle of Man/.test(sec), "Settings says it is UK only, without micro-DNOs or the Isle of Man");
 
+check(/Pick the right one/.test(sec) && /findoperator/.test(sec), "and that the wrong operator would never show a cut");
+
 const at = (s) => new Date(Date.now() + s * 1000).toISOString();
 const cut = { ref: "R<1>", planned: false, state: "on_site", where: "<img src=x>", customers: 12, message: "Sorry <script>", reported: "2026-12-26T10:05:00+00:00", start: null, fix: "2026-12-26T14:00:00+00:00" };
 const base = { dno: "SP", name: "SP Energy Networks", site: "https://powercuts.spenergynetworks.co.uk/", postcode: "EH14 2BN", received: "2026-12-26T11:22:33+00:00", asked: "2026-12-26T11:22:33+00:00",
