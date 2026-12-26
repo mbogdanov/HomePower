@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 SECRET_SETTINGS = ("pushover_user", "pushover_token")
+HOME_SETTINGS = ("dno", "dno_postcode")         # where this house is (#886): neither another house's nor to be shared
 KIND = "homepower_setup"
 
 
@@ -20,7 +21,7 @@ def export_setup(devices: list[dict[str, Any]], schedules: list[dict[str, Any]],
             "batteries": [{"device_id": str(d.get("device_id") or ""), "name": str(d.get("name") or ""), "kind": str(d.get("kind") or "")}
                           for d in devices if isinstance(d, dict)],
             "schedules": [dict(s) for s in schedules], "goals": [dict(g) for g in goals], "scenes": [dict(s) for s in scenes],
-            "settings": {k: v for k, v in settings.items() if k not in SECRET_SETTINGS}}
+            "settings": {k: v for k, v in settings.items() if k not in SECRET_SETTINGS + HOME_SETTINGS}}
 
 
 def is_setup(data: Any) -> bool:

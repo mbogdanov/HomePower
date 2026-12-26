@@ -58,6 +58,7 @@ from .coord_accounting import AccountingMixin
 from .coord_advice import AdviceMixin
 from .coord_extras import ExtrasMixin
 from .coord_more import MoreMixin
+from .coord_powercuts import PowerCutsMixin
 from .coord_updates import UpdatesMixin
 
 FIRST_WAIT_S = 10.0       # the longest the first decisions wait for the prices, the forecast and the like (#815)
@@ -72,7 +73,7 @@ if TYPE_CHECKING:
     from .manager import HomePowerManager
 
 
-class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSocketsMixin, InputsMixin, AccountingMixin, PricesMixin, AlertsMixin, ForecastMixin, ReportsMixin, AdviceMixin, ExtrasMixin, MoreMixin, UpdatesMixin, DataUpdateCoordinator[Snapshot]):
+class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSocketsMixin, InputsMixin, AccountingMixin, PricesMixin, AlertsMixin, ForecastMixin, ReportsMixin, AdviceMixin, ExtrasMixin, MoreMixin, UpdatesMixin, PowerCutsMixin, DataUpdateCoordinator[Snapshot]):
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry[Any], manager: HomePowerManager, adapters: list[DeviceAdapter],
                  schedules: list[ScheduleEntry], goals: list[Goal]) -> None:
         super().__init__(hass, _LOGGER, config_entry=config_entry, name=DOMAIN,
@@ -164,6 +165,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         from .core.appliance import load as load_runs
         self.appliances = load_runs(getattr(manager, "appliances_data", None))   # appliances to run at the cheapest time
         self._init_advice(getattr(manager, "advice_data", None))    # optional advice and extras (coord_advice, #256-#263)
+        self._init_powercuts()                                       # power cuts the network operator lists (coord_powercuts, #886)
         self._init_updates()                                         # HomePower's own updates in the panel (coord_updates, #281)
         from .core.trial import load as load_trials
         self.trials = load_trials(getattr(manager, "trials_data", None))   # guided first control, with a trial period
@@ -625,12 +627,12 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         for name, job in (("tariff", self._refresh_tariff), ("weather", self._refresh_weather), ("solar forecast", self._refresh_solar_hours),
                           ("carbon", self._refresh_carbon), ("advice", self._refresh_advice), ("tariff bands", self._refresh_bands),
                           ("updates", self._refresh_updates), ("octopus prices", self._refresh_octopus),
-                          ("price lists", self._refresh_price_lists)):
+                          ("price lists", self._refresh_price_lists), ("power cuts", self._refresh_powercuts)):
             asked[name] = cast("ConfigEntry[Any]", self.config_entry).async_create_background_task(self.hass, job(), f"homepower {name} refresh")
         if not self._started:
             # the first decisions wait a little for what they are planned with: decided without the prices or the forecast, a
             # goal would charge at any price until the next cycle (#815). What takes longer goes on in the background
-            await asyncio.wait([t for name, t in asked.items() if name not in ("updates", "octopus prices")], timeout=FIRST_WAIT_S)
+            await asyncio.wait([t for name, t in asked.items() if name not in ("updates", "octopus prices", "power cuts")], timeout=FIRST_WAIT_S)
         # A battery removed while we were reading is dropped; one added meanwhile waits for the next cycle.
         adapters = [a for a in adapters if a.config.device_id in self._snap.devices]
         actuals = {k: v for k, v in actuals.items() if k in self._snap.devices}

@@ -47,6 +47,13 @@ async def main():
         await coord.async_refresh()
     coord.plan_log.add(dt_util.now(), "a", 1500.0, 1400.0)
     coord._observe_temp(dt_util.now())
+    # the Power cuts tab, as if its operator had been read (nothing is asked: the made-up list is put in after the last cycle)
+    import time
+    from custom_components.homepower.core import powercuts as pc
+    coord.settings.dno, coord.settings.dno_postcode = "SP", "EH14 2BN"
+    entry_cuts = [pc._cut("INC1", False, "EH14 2BN", "on_site", "Edinburgh", "2026-12-01T08:05+00:00", None, "2026-12-01T14:00+00:00", 40, "A cable fault."),
+                  pc._cut("INC2", True, "EH14 2BP", "", "Edinburgh", None, "2026-12-03", "2026-12-03T15:30+00:00", 7, "Planned work.")]
+    coord._pc = {"SP": {"asked": time.time(), "received": time.time(), "error": "", "cuts": entry_cuts}}
     payload = {
         "get": H._payload(hass),
         "diag": {"devices": coord.diagnostics(), "events": [list(e) for e in list(coord._snap.events)[-100:]],
@@ -56,6 +63,7 @@ async def main():
     }
     # The panel tests load the panel files from disk under made-up tags (?v=1): a page with its server's files. The tag that
     # makes an open page reload itself after an update is tested on its own (tests/panel_dom/reload_on_update.mjs).
+    payload["get"]["settings"].update(dno="SP", dno_postcode="EH14 2BN")
     payload["get"]["versions"].pop("asset_tag", None)
     try:
         payload["whatif"] = coord.whatif(30, {"reserve_pct": 20, "cheap_pct": 80}, {"reserve_pct": 10, "cheap_pct": 60})

@@ -334,6 +334,7 @@ HomePower polls: the batteries do not push their readings to Home Assistant (the
 | Schedules set in the Anker app ([optional](#schedules-set-in-the-anker-app)) | At start, every 30 minutes, and on *Refresh*; after a failure, 5 minutes later (2 minutes for the first one after a start) |
 | Schedules set in the EcoFlow app ([optional](#schedules-set-in-the-ecoflow-app)) | The same: at start, every 30 minutes, and on *Refresh*. A read takes a few seconds up to about a minute (the STREAM Ultra X sends its schedule only in its full report) |
 | Cheap-rate hours learned from a price sensor's history | Re-checked every 6 hours |
+| Power cuts your network operator lists ([optional, UK only](#power-cuts-in-your-area-uk-only)) | At most once an hour, failed looks and restarts included, and on *Refresh now* in Settings, at most once a minute |
 | Energy, money and plan history | Saved every 5 minutes, and at shutdown |
 
 When a battery stops answering, its last readings are shown as **stale**, and after the *offline after* setting (5 minutes
@@ -1513,6 +1514,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 | Sockets | Sensors that measure power used inside the house (smart plugs, sub-meters): add, edit and remove them, each one's power now, energy, share of the house and cost today, and the last week. See [Sockets](#sockets) |
 | Insights | Savings today and this month, energy totals, solar forecast against measured solar (by day and by hour), solar self-consumption and cheap-rate share, what exporting pays now, solar strings (Anker X1, EcoFlow), battery health (weekly round-trip efficiency), **Energy check** (each battery's own lifetime counters against what HomePower counted, day by day, and its own round-trip figure: X1, Solarbank, most EcoFlow models over the cloud; a battery that reports no totals of its own, such as the STREAM 5000 series, is listed with HomePower's count only), **Readings** (how much of each day each battery could be read, its dropouts and the longest), **Energy dashboard** (which HomePower sensor goes in each slot of Home Assistant's Energy dashboard, whether it is there, and a warning when the same energy is in it twice), long-term history charts. On any chart with a clickable legend, click an item to hide that series and again to show it (also on the Overview power chart). Hover over (or touch) a line chart to see the time and each line's value there; a bar shows its own value |
 | Settings | Everything in the [settings reference](#settings-reference) |
+| Power cuts | Only with a postcode and network operator set (UK only): the cuts, planned or not, the operator lists for your postcode, and others in the same district. See [Power cuts in your area](#power-cuts-in-your-area-uk-only) |
 | Diagnostics | Setup check, **Which grid reading is right?** (every reading that should be your house's grid power, side by side over the last hour, against the Glow display when there is one, with what to change for one that is off), per-battery status and last command, Test control, the raw readings received, event log, copy debug info, hardware report, **Report an issue** (opens GitHub with your HomePower and Home Assistant versions and battery types filled in, for you to complete and send) |
 | Help (**?**) | What has changed since the last main release, each with a link to its issue; common questions and their answers, with a search box and a button to the tab where each is acted on; the **?** beside an offline battery, the paused banner and *Why idle* opens the matching one |
 
@@ -1530,9 +1532,30 @@ matched to that one's by name (else by model, where it has only one of that mode
 not found there are left out and listed, and so are settings naming an entity or notify service that Home Assistant does
 not have (its own choice is kept). Batteries, meters and sockets are not copied.
 
+## Power cuts in your area (UK only)
+
+Optional and off by default (#886). In **Settings > Backup & loads > Power cuts**, type your **postcode** and pick your
+**network operator** (DNO: the company that runs the wires, not your supplier). A **Power cuts** tab then shows the cuts,
+planned or not, that the operator lists for your postcode, with the expected time back, and others in the same district.
+Pick the right operator ([find yours](http://www.powercut105.com/findoperator)): another one's list never has your postcode in it.
+
+**UK only**, and only the six regional operators: Scottish and Southern (SSEN), SP Energy Networks, UK Power Networks,
+National Grid Electricity Distribution, Northern Powergrid and Electricity North West. **Not covered:** independent (micro)
+network operators (IDNOs), which run the wires on some newer estates, the **Isle of Man**, Northern Ireland and the Channel
+Islands.
+
+- The list comes straight from the operator, with no service in between. Its whole list is read and searched here, so your
+  postcode is not sent; it is also left out of the debug file, the diagnostics download and a setup copy.
+- It is read at most **once an hour**. **Refresh now** in Settings reads it at once, at most **once a minute**; beside it is
+  when a list was last received, and why the last look failed if it did. A list more than two hours old is marked as such and never shown as "no power cuts".
+- Being listed does not always mean your home is off, and small cuts may not be listed. No power and nothing listed: call **105**.
+- It informs only: no battery is charged or held because of it. For that, see [Planned power cuts](#advice-and-extras-optional) and backup mode.
+
+UK Power Networks' list is its [Live Faults](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-live-faults/) open data (CC BY 4.0).
+
 ## Settings reference
 
-The Settings tab is split into sub-tabs: **Grid & limits** (grid meter, limits, zero-import battery, Anker X1 limits), **Prices & tariffs** (tariff & prices, paid export, grid events, compare tariffs, lowest carbon), **Solar & weather** (solar forecast, solar surplus, cold weather, frost protection, heat storage), **Backup & loads** (backup & away, protect loads), **Alerts** (alerts & heads-ups, Pushover), **Insights & extras** (advice and extras, warranty, bad data) and **System** (EcoFlow, finding batteries, updates, backup & restore, test run, removing HomePower). Each sub-tab has its own Save button, which saves only that sub-tab's settings; what is typed in another sub-tab and not saved yet stays there.
+The Settings tab is split into sub-tabs: **Grid & limits** (grid meter, limits, zero-import battery, Anker X1 limits), **Prices & tariffs** (tariff & prices, paid export, grid events, compare tariffs, lowest carbon), **Solar & weather** (solar forecast, solar surplus, cold weather, frost protection, heat storage), **Backup & loads** (backup & away, power cuts, protect loads), **Alerts** (alerts & heads-ups, Pushover), **Insights & extras** (advice and extras, warranty, bad data) and **System** (EcoFlow, finding batteries, updates, backup & restore, test run, removing HomePower). Each sub-tab has its own Save button, which saves only that sub-tab's settings; what is typed in another sub-tab and not saved yet stays there.
 
 | Section | Settings |
 |---|---|

@@ -191,6 +191,12 @@ export default (U) => {
         num("storm_above", _t("settings.backup_mode_while_it_is_above"), "", "any"),
         { k: "away_entity", t: "entity", dom: ["binary_sensor", "input_boolean", "person", "device_tracker", "zone"], label: _t("settings.away_entity_on_away_not_home") },
         num("away_rest_pct", _t("settings.rest_level_while_away"), _t("settings.rest_level_hint"))]],
+      [_t("settings.power_cuts"), "mdi:transmission-tower-off", "backup", [
+        { k: "dno_note", t: "note", label: _t("settings.power_cuts_note") },
+        { k: "dno_postcode", t: "text", label: _t("settings.dno_postcode"), hint: _t("settings.dno_postcode_hint") },
+        { k: "dno", t: "select", label: _t("settings.dno"), hint: _t("settings.dno_hint"), options: [["", _t("settings.dno_off")], ...Object.entries(this.live.dnos || {}).map(([k, n]) => [esc(k), esc(n)])], blank: true },
+        { k: "dno_limits", t: "note", label: _t("powercuts.uk_only") },
+        { k: "dno_status", t: "powercuts" }]],
       [_t("settings.frost_protection"), "mdi:snowflake-alert", "solar", [
         num("frost_below_c", _t("settings.keep_a_reserve_on_nights_forecast"), _t("settings.from_midday_until_09_00_on"), "any"),
         { k: "frost_entity", t: "entity", dom: ["sensor", "switch", "binary_sensor", "input_boolean"], label: _t("settings.the_frost_heater_its_power_sensor") },
@@ -312,6 +318,7 @@ export default (U) => {
       if (f.t === "select") return `<div class="f"><label>${esc(f.label)}</label><select id="st-${f.k}">${f.options.map(([val, l]) => `<option value="${val}" ${String(f.blank ? v : v || "auto") === String(val) ? "selected" : ""}>${l}</option>`).join("")}</select></div>`;
       if (f.t === "secret") return `<div class="f"><label>${esc(f.label)}</label><input type="password" id="st-${f.k}" value="${esc(v ?? "")}" autocomplete="new-password" data-lpignore="true" data-1p-ignore></div>`;
       if (f.t === "pushover") return `<div class="presets"><button class="btn sm" data-act="pushover-test">${_t("settings.send_a_test")}</button><button class="btn sm" data-act="pushover-sounds">${_t("settings.load_sounds_from_pushover")}</button></div><div class="err" id="po-msg"></div>`;
+      if (f.t === "powercuts") return `<div id="dno-box">${this._pcBox()}</div><div class="err" id="dno-msg"></div>`;
       if (f.t === "device") return `<div class="f"><label>${esc(f.label)}</label><select id="st-${f.k}"><option value="">${_t("settings.none")}</option>${this.data.devices.map((d) => `<option value="${esc(d.device_id)}" ${v === d.device_id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>`;
       if (f.t === "order") {
         const cur = String(s[f.k] || f.items.map(([k]) => k).join(",")).split(",").map((x) => x.trim()).filter(Boolean);

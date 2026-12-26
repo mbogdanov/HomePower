@@ -1,0 +1,79 @@
+/* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class).
+   Power cuts (#886): what the home's network operator (DNO) lists for its postcode, planned or not, and others in the same
+   district. The tab is there once a postcode and an operator are saved in Settings > Backup & away, where the Refresh button and
+   the time a list last arrived are too. UK only, the six regional operators. */
+export default (U) => {
+  const { esc, fmtDay, _t } = U;
+  const at = (v) => esc(fmtDay(String(v || "").replace(/^(\d{4}-\d\d-\d\dT\d\d:\d\d).*$/, "$1")));      // the home's clock, to the minute
+  const hint = (t, warn) => `<p class="hint" style="margin:6px 0 0${warn ? ";color:var(--hp-warn)" : ""}">${t}</p>`;
+  return {
+  _pcOn() {
+    const s = this.data.settings || {};
+    return !!(s.dno && s.dno_postcode);
+  },
+
+  // When a list last arrived, and why the last look failed: on the tab and in Settings
+  _pcReceived(v) {
+    const name = esc(v.name);
+    return hint(v.received ? _t("powercuts.received", { name, when: `<b>${at(v.received)}</b>` }) : _t("powercuts.never", { name }))
+      + (v.error ? hint(_t("powercuts.failed", { when: at(v.asked), error: esc(v.error) }), true) : "");
+  },
+
+  // Settings: the last list and the Refresh button, which waits until a minute after the last look (the backend refuses too)
+  _pcBox() {
+    const v = this.live.powercuts;
+    if (!v) return hint(_t("powercuts.save_first"));
+    const now = Math.max(Date.now(), Date.parse(this.live.now) || 0);      // (this device's clock may be behind)
+    const wait = v.busy || (v.manual_from && now < Date.parse(v.manual_from));
+    return `${this._pcReceived(v)}<div class="presets" style="margin-top:8px"><button class="btn sm" data-act="powercuts-refresh" ${wait ? "disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon>${_t("powercuts.refresh")}</button></div>
+      ${v.next ? hint(_t("powercuts.refresh_hint", { next: at(v.next) })) : ""}`;
+  },
+
+  // Settings is not redrawn as readings come (it is typed into): this one part of it is
+  _pcPatch() {
+    const box = this.shadowRoot.getElementById("dno-box"), html = this._pcBox();
+    if (box && this._pcHtml !== html) { this._pcHtml = html; box.innerHTML = html; }
+  },
+
+  async _pcRefresh(btn) {
+    const msg = () => this.shadowRoot.getElementById("dno-msg");
+    btn.disabled = true;
+    msg().textContent = "";
+    try {
+      this.live.powercuts = await this._hass.callWS({ type: "homepower/powercuts/refresh" });
+    } catch (e) { if (msg()) msg().textContent = e.message || String(e); }
+    this._pcHtml = null;
+    this._pcPatch();
+  },
+
+  _pcCut(c) {
+    const chips = [`<span class="chip ${c.planned ? "" : "warn"}">${c.planned ? _t("powercuts.planned") : _t("powercuts.unplanned")}</span>`];
+    if (c.state === "on_way") chips.push(`<span class="chip">${_t("powercuts.on_way")}</span>`);
+    if (c.state === "on_site") chips.push(`<span class="chip">${_t("powercuts.on_site")}</span>`);
+    const rows = [[_t("powercuts.start"), c.start && at(c.start)], [_t("powercuts.reported"), c.reported && at(c.reported)], [_t("powercuts.fix"), c.fix && at(c.fix)],
+      [_t("powercuts.customers"), c.customers], [_t("powercuts.ref"), esc(c.ref)]].filter(([, x]) => x);
+    return `<div class="card" data-cut="${esc(c.ref)}">${c.where ? `<b>${esc(c.where)}</b>` : ""}<div class="chips">${chips.join("")}</div>
+      <table class="tbl" style="margin-top:8px">${rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join("")}</table>
+      ${c.message ? `<p style="margin:8px 0 0;overflow-wrap:anywhere">${esc(c.message)}</p>` : ""}</div>`;
+  },
+
+  // The Power cuts tab
+  _powercutsView() {
+    const v = this.live.powercuts, go = `<button class="btn sm" data-act="open-setting" data-k="dno_postcode"><ha-icon icon="mdi:cog"></ha-icon>${_t("powercuts.settings")}</button>`;
+    const head = `<div class="bar-actions"><h2>${_t("panel.power_cuts")}</h2>${go}</div>`;
+    if (!v) return `${head}<div class="card empty"><ha-icon icon="mdi:transmission-tower-off"></ha-icon><h3>${_t("powercuts.save_first")}</h3>${_t("powercuts.uk_only")}</div>`;
+    const postcode = esc(v.postcode), quiet = v.status === "clear" || v.status === "near";
+    const [icon, color, text] = v.status === "cut" ? ["mdi:transmission-tower-off", "var(--hp-err)", _t("powercuts.status_cut", { postcode })]
+      : v.status === "planned" ? ["mdi:calendar-alert", "var(--hp-warn)", _t("powercuts.status_planned", { postcode })]
+      : quiet && !v.old ? ["mdi:check-circle-outline", "var(--hp-ok)", _t("powercuts.status_clear", { postcode })]
+      : ["mdi:help-circle-outline", "var(--hp-warn)", quiet ? _t("powercuts.status_old", { postcode }) : _t("powercuts.status_none")];
+    const grid = (l) => `<div class="grid g-cards" style="margin-top:12px">${l.map((c) => this._pcCut(c)).join("")}</div>`;
+    return `${head}<div class="card" id="pc-status"><h3 style="margin:0;display:flex;gap:8px;align-items:center"><ha-icon icon="${icon}" style="color:${color}"></ha-icon><span>${text}</span></h3>
+        ${v.cuts.length ? hint(_t("powercuts.mine_note")) : ""}${v.old ? hint(_t("powercuts.old"), true) : ""}${this._pcReceived(v)}${v.received ? hint(_t("powercuts.total", { n: v.total })) : ""}</div>
+      ${v.cuts.length ? grid(v.cuts) : ""}
+      ${v.near.length ? `<h3 style="margin:16px 0 0">${_t("powercuts.near", { area: esc(v.postcode.split(" ")[0]) })}</h3>${grid(v.near)}${v.near_count > v.near.length ? hint(_t("powercuts.near_more", { n: v.near_count - v.near.length })) : ""}` : ""}
+      <div class="card" style="margin-top:12px"><p style="margin:0">${_t("powercuts.call_105")}</p>${hint(_t("powercuts.uk_only"))}
+        <p style="margin:8px 0 0"><a href="${esc(v.site)}" target="_blank" rel="noopener noreferrer">${_t("powercuts.site")}</a></p></div>`;
+  },
+  };
+};

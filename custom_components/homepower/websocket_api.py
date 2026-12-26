@@ -103,7 +103,7 @@ def async_register(hass: HomeAssistant) -> None:
                 ws_save_socket, ws_delete_socket, ws_socket_candidates,
                 ws_ihd, ws_glow_save, ws_glow_remove, ws_glow_action, ws_glow_takeover, ws_hw_save, ws_hw_pair, ws_hw_remove, ws_octo_save, ws_octo_remove, ws_n3_save, ws_n3_remove, ws_tibber_save, ws_tibber_remove, ws_geo_save, ws_geo_remove,
                 ws_anker_save, ws_anker_refresh, ws_anker_week, ws_anker_remove, ws_ecoflow_app_save, ws_ecoflow_app_refresh, ws_ecoflow_app_remove,
-                ws_ecoflow_app_task):
+                ws_ecoflow_app_task, ws_powercuts_refresh):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -602,7 +602,7 @@ async def ws_save_settings(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     raw = {k: v for k, v in msg["settings"].items() if not (k in SECRET_SETTINGS and v == MASK)}
     try:
         new = clean(raw)
-        for pair in (("offpeak_start", "offpeak_end"), ("quiet_start", "quiet_end")):
+        for pair in (("offpeak_start", "offpeak_end"), ("quiet_start", "quiet_end"), ("dno", "dno_postcode")):
             if any(k in new for k in pair):   # one end saved alone is read with the other end already saved (a window of one end does nothing)
                 clean({k: new[k] if k in new else entry.options.get(k) or "" for k in pair})
     except SettingsError as err:
@@ -805,6 +805,15 @@ async def ws_suppress_alert(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 async def ws_update_install(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     """Install the update on offer through HACS (#281); Home Assistant restarts afterwards (the panel asks)."""
     return await _coord(hass).install_update(msg["version"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/powercuts/refresh"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_powercuts_refresh(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    """Read the network operator's list of power cuts now (#886): refused within a minute of the last time."""
+    return await _coord(hass).powercuts_refresh()
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/pushover/test"})
