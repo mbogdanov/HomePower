@@ -91,6 +91,10 @@ view({}); el._pcPatch(); answer = new Error("less than a minute ago");
 btn().click(); await sleep(30);
 check(R.getElementById("dno-msg").textContent === "less than a minute ago" && !btn().disabled, "refused: the reason, and the button back");
 const same = btn(); el._pcPatch(); check(btn() === same, "nothing changed: not drawn again");
+// the author's phone app (#889)
+view({}); show("powercuts");
+check([...R.querySelectorAll("#pc-naepower a")].map((a) => a.href).join() === "https://play.google.com/store/apps/details?id=net.galcomp.naepower,https://apps.apple.com/gb/app/nae-power/id6445875355"
+  && /NaePower/.test(R.getElementById("pc-naepower").textContent), "the NaePower app, with its links to both stores");
 // the same button on the tab (#888)
 view({}); show("powercuts");
 check(btn() && !btn().disabled, "the tab has Refresh too");

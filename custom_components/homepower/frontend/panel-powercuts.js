@@ -63,11 +63,19 @@ export default (U) => {
       ${c.message ? `<p style="margin:8px 0 0;overflow-wrap:anywhere">${esc(c.message)}</p>` : ""}</div>`;
   },
 
+  // The author's own phone app for power cuts (#889): links to the stores, opened only when clicked; nothing is asked of it
+  _pcApp() {
+    const link = (url, icon, text) => `<a class="btn sm" style="text-decoration:none" href="${url}" target="_blank" rel="noopener noreferrer"><ha-icon icon="${icon}"></ha-icon>${text}</a>`;
+    return `<div class="card" id="pc-naepower" style="margin-top:12px"><h3 style="margin:0;display:flex;gap:8px;align-items:center"><ha-icon icon="mdi:cellphone"></ha-icon><span>${_t("powercuts.app_title")}</span></h3>
+      <p style="margin:8px 0">${_t("powercuts.app_text")}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${link("https://play.google.com/store/apps/details?id=net.galcomp.naepower", "mdi:google-play", _t("powercuts.app_android"))}${link("https://apps.apple.com/gb/app/nae-power/id6445875355", "mdi:apple", _t("powercuts.app_ios"))}</div></div>`;
+  },
+
   // The Power cuts tab
   _powercutsView() {
     const v = this.live.powercuts, go = `<button class="btn sm" data-act="open-setting" data-k="dno_postcode"><ha-icon icon="mdi:cog"></ha-icon>${_t("powercuts.settings")}</button>`;
     const head = `<div class="bar-actions"><h2>${_t("panel.power_cuts")}</h2><div style="display:flex;gap:8px">${v ? this._pcButton(v) : ""}${go}</div></div>${v ? `<div class="err" id="dno-msg" style="min-height:0;margin:0"></div>` : ""}`;
-    if (!v) return `${head}<div class="card empty"><ha-icon icon="mdi:transmission-tower-off"></ha-icon><h3>${_t("powercuts.save_first")}</h3>${_t("powercuts.uk_only")}</div>`;
+    if (!v) return `${head}<div class="card empty"><ha-icon icon="mdi:transmission-tower-off"></ha-icon><h3>${_t("powercuts.save_first")}</h3>${_t("powercuts.uk_only")}</div>${this._pcApp()}`;
     const every = v.all && !v.postcode;      // no postcode: there is nothing to say about one home
     const postcode = esc(v.postcode), quiet = v.status === "clear" || v.status === "near";
     const [icon, color, text] = every ? ["mdi:format-list-bulleted", "var(--hp-muted)", _t("powercuts.status_all", { n: v.total, name: esc(v.name) })]
@@ -85,7 +93,7 @@ export default (U) => {
         return `<h3 style="margin:16px 0 0" data-all="${planned ? "planned" : "live"}">${planned ? _t("powercuts.all_planned", { n: l.length }) : _t("powercuts.all_live", { n: l.length })}</h3>${l.length ? grid(l) : hint(_t("powercuts.all_none"))}`;
       }).join("") : ""}
       <div class="card" style="margin-top:12px"><p style="margin:0">${_t("powercuts.call_105")}</p>${hint(_t("powercuts.uk_only"))}
-        <p style="margin:8px 0 0"><a href="${esc(v.site)}" target="_blank" rel="noopener noreferrer">${_t("powercuts.site")}</a></p></div>`;
+        <p style="margin:8px 0 0"><a href="${esc(v.site)}" target="_blank" rel="noopener noreferrer">${_t("powercuts.site")}</a></p></div>${this._pcApp()}`;
   },
   };
 };

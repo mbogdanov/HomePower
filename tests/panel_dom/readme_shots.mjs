@@ -193,7 +193,7 @@ await shot("flow", "flow.png", 1100);
 await shot("meters", "meters.png", 800);
 await shot("sockets", "sockets.png", 900);
 await shot("ihd", "ihd.png", 1000);
-await shot("powercuts", "powercuts.png", 1100);
+await shot("powercuts", "powercuts.png", 1600);
 await shot("settings", "settings.png", 1100);
 await shot("diagnostics", "diagnostics.png", 1180);
 

@@ -1565,6 +1565,11 @@ Islands.
 
 UK Power Networks' list is its [Live Faults](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-live-faults/) open data (CC BY 4.0).
 
+**On your phone:** [NaePower](https://play.google.com/store/apps/details?id=net.galcomp.naepower), a free app by the author of HomePower,
+shows current and past power cuts across the UK on a map, with the weather and live lightning: on
+[Google Play](https://play.google.com/store/apps/details?id=net.galcomp.naepower) and the
+[App Store](https://apps.apple.com/gb/app/nae-power/id6445875355). It is a separate app: HomePower gets nothing from it and sends it nothing.
+
 ## Settings reference
 
 The Settings tab is split into sub-tabs: **Grid & limits** (grid meter, limits, zero-import battery, Anker X1 limits), **Prices & tariffs** (tariff & prices, paid export, grid events, compare tariffs, lowest carbon), **Solar & weather** (solar forecast, solar surplus, cold weather, frost protection, heat storage), **Backup & loads** (backup & away, power cuts, protect loads), **Alerts** (alerts & heads-ups, Pushover), **Insights & extras** (advice and extras, warranty, bad data) and **System** (EcoFlow, finding batteries, updates, backup & restore, test run, removing HomePower). Each sub-tab has its own Save button, which saves only that sub-tab's settings; what is typed in another sub-tab and not saved yet stays there.
