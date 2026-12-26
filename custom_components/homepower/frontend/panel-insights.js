@@ -273,7 +273,8 @@ export default (U) => {
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.how_much_of_the_time_homepower")}</p></div>`;
   },
 
-  _ecoflowCard() {
+  // Batteries told only to Charge or Hold, picking their own rate, whatever their make (once EcoFlow only: #862).
+  _controlReportCard() {
     const rows = this.data.devices.map((d) => {
       const r = ((this.live.devices || {})[d.device_id] || {}).report;
       if (!r) return "";
@@ -281,7 +282,7 @@ export default (U) => {
       return `<tr><td>${esc(d.name)}</td><td>${_t("insights.of", { worked: r.worked, sent: r.sent })}</td><td>${r.avg_reaction_s == null ? "–" : r.avg_reaction_s + " s"}</td><td>${r.charge_rate_w ? fmtW(r.charge_rate_w) : "–"}</td><td>${r.follows_plan_pct == null ? "–" : r.follows_plan_pct + "%"}</td><td class="${cls}">${esc(r.advice)}</td></tr>`;
     }).join("");
     if (!rows) return "";
-    return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:clipboard-pulse"></ha-icon>${_t("insights.ecoflow_control_report")}</h2>
+    return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:clipboard-pulse"></ha-icon>${_t("insights.battery_control_report")}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.commands_that_worked")}</th><th>${_t("insights.average_reaction")}</th><th>${_t("insights.real_charge_rate")}</th><th>${_t("insights.followed_the_plan")}</th><th>${_t("insights.verdict")}</th></tr>${rows}</table></div>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.built_from_homepower_s_log_of")}</p></div>`;
   },
@@ -529,7 +530,7 @@ export default (U) => {
         ${L.daily && L.daily.self_consumption != null ? tile(_t("insights.solar_used_at_home_today"), `${L.daily.self_consumption}%`, _t("insights.not_exported_to_the_grid")) : ""}
         ${L.daily && L.daily.cheap_share != null ? tile(_t("insights.cheap_rate_share_today"), `${L.daily.cheap_share}%`, _t("insights.of_the_grid_energy_you_imported")) : ""}
         ${L.export && L.export.price_now != null && L.export.buyback != null ? tile(_t("insights.exporting_now_pays"), U.fmtPrice(cur, L.export.price_now), _t("insights.buying_back_costs", { cur: "", p0: U.fmtPrice(cur, L.export.buyback), p1: L.export.pays ? _t("insights.worth_exporting") : "", p2: L.export.on ? "" : _t("insights.paid_export_is_off") })) : ""}
-      </div>${this._solarForecastCard()}${this._tariffCard(cur)}${this._solarStringsCard()}${this._healthCard()}${this._energyCheckCard()}${this._readingsCard()}${this._energyGuideCard()}${this._ecoflowCard()}${this._planCard()}${this._shadowCard()}${this._adviceCards()}${this._monthlyCard()}${this._trendCard()}${this._gridEventsCard()}${this._whatifCard()}
+      </div>${this._solarForecastCard()}${this._tariffCard(cur)}${this._solarStringsCard()}${this._healthCard()}${this._energyCheckCard()}${this._readingsCard()}${this._energyGuideCard()}${this._controlReportCard()}${this._planCard()}${this._shadowCard()}${this._adviceCards()}${this._monthlyCard()}${this._trendCard()}${this._gridEventsCard()}${this._whatifCard()}
       <div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:battery-sync"></ha-icon>${_t("insights.batteries_since_homepower_started_recording")}</h2>
         <div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.charged")}</th><th>${_t("insights.discharged")}</th><th>${_t("insights.round_trip")}</th><th>${_t("insights.cycles")}</th></tr>${rows || ""}</table></div>
         <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.these_are_also_home_assistant_sensors")}</p></div>

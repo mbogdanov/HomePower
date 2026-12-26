@@ -132,7 +132,9 @@ p.live.health = { a: { efficiency: [["w1", 90]], warning: null, cycling: { net_p
 p.live.weather = { status: "raising the overnight target", tomorrow_c: -2, source: "weather entity (daily)", lately_c: 6, k_wh_per_degree: 800, days_learned: 14, extra_wh: 2100 };
 p.live.startup = "Started. Restored 2 learned charge rates.";
 p.data.safe = true; p.data.paused = true;
-const card = p._ecoflowCard();
+const card = p._controlReportCard();
+must("control report: not named after one make (#862)", card.includes("Battery control report") && !card.includes("EcoFlow control report"));
+must("control report: says which batteries it leaves out (#862)", card.includes("Batteries that take an exact power in watts, such as Anker, are not listed"));
 must("ecoflow report card", card.includes("5 of 6") && card.includes("40 s") && card.includes("Control looks reliable") && card.includes("88%"));
 const plan = p._planCard();
 must("plan versus actual card", plan.includes("Plan versus actual") && plan.includes("Followed the plan 87%") && plan.includes("stroke-dasharray") && !plan.includes("NaN"));
