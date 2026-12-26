@@ -1,7 +1,7 @@
 """The extras of #410-#420, HA-free: the bill check, live Octopus prices, the evening preview, heating as storage, the
 good-time sensors, dirty panels, charge readings that jump or stick, alarm help, who gets which messages, the year in review
 and the setup copy."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -236,6 +236,11 @@ def test_preview_text():
     t = evening.preview_text(many, now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=0, currency="£")
     assert "(and 2 more on the Plan tab)" in t and "B9" not in t and "£" not in t and "% now" not in t
     assert "Nothing planned" in evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=None, currency="£")
+    # a charge's last half-hour at a lower power, and another battery's between: one line each; an hour's pause: two (#837)
+    h = [now + timedelta(minutes=30 * k) for k in range(20)]
+    t = evening.preview_text([PlanEvent(h[9], h[13], "A: charge"), PlanEvent(h[9], h[12], "B: charge"), PlanEvent(h[13], h[14], "A: charge"),
+                              PlanEvent(h[16], h[17], "A: charge")], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=None, currency="£")
+    assert t == ("Tonight and tomorrow: A: charge Fri 00:30-Fri 03:00. B: charge Fri 00:30-Fri 02:00. A: charge Fri 04:00-Fri 04:30."), t
     paid = evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=-0.5, currency="£")
     assert "about £0.50 paid to you" in paid and "£-" not in paid
     assert "Planned grid" not in evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=-0.001, currency="£")
@@ -340,6 +345,19 @@ def test_green_and_surplus():
 
 
 # ---------------------------------------------------------------- dirty or shaded panels (#415)
+
+
+def test_soiling_is_not_seen_in_a_forecast_that_is_often_wrong():
+    """#883: clean panels, and a forecast 20 % out from day to day: hardly ever said to be dirty; 40 % less is seen."""
+    import random
+    r, today = random.Random(2), date(2026, 7, 1)
+
+    def flagged(loss):
+        rows = {(today - timedelta(days=i)).isoformat(): (10.0, 10 * max(0.1, r.gauss(1, 0.2)) * (1 - (loss if i <= 14 else 0))) for i in range(1, 57)}
+        v = soiling.check(rows, today.isoformat())
+        assert not (v["flagged"] and v["chance"]) and (v["flagged"] or v["chance"]) == (v["drop_pct"] >= 15)
+        return v["flagged"]
+    assert sum(flagged(0) for _ in range(400)) <= 2 and sum(flagged(0.4) for _ in range(100)) >= 85
 
 
 def test_soiling():
@@ -462,6 +480,7 @@ def test_year():
     assert a.year("2026", "£")["self_use_pct"] == 83
     b =yearly.MonthArchive({"2026-05": {"month": "2026-05", "days": 3, "saved": 1}, "junk": {}, "2026-06": "x"})
     assert list(b.months) == ["2026-05"] and "(1 month recorded)" in b.year("2026", "£")["text"]
+    assert "Grid:" not in b.year("2026", "£")["text"] and "Grid:" in r["text"]                  # (no grid reading: nothing counted, #836)
     b.months["2026-05"]["co2_kg"] = -3
     assert "added about 3 kg of CO2" in b.year("2026", "£")["text"]
     del b.months["2026-05"]["co2_kg"]

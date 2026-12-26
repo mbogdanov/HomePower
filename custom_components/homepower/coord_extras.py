@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
+from .core.alerts import Often
 from .core.extras import CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, divert_power, divert_scale, idle_risen, in_quiet, payback, yearly
 from .core.engine import own_charge_limit
 from .core.models import Actual
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
     from .adapters.base import DeviceAdapter
     from .core.energy import EnergyMeter, Ledger
+    from .core.grid_lag import GridLag
     from .core.settings import AppSettings
     from .manager import HomePowerManager
 
@@ -38,6 +40,7 @@ TIMELY_KEYS = ("event_cheap", "event_preview")     # (the evening preview, #412:
 # one not raised again within this long cleared meanwhile, and is sent the next time it comes (the slowest alert, the tariff
 # check, waits 6 hours before it is raised).
 RESTORED_GRACE = timedelta(hours=7)
+DIVERT_SETTLE_S = 35.0         # how long after a change of the diverter's power the grid reading must be from to steer it again
 GRID_FRESH_S = 120.0            # the grid reading used for batteries charging from each other: no older than this
 PAYBACK_RATE_DAYS = 30          # payback's projected date: at the savings rate of the last this many days
 
@@ -45,6 +48,8 @@ PAYBACK_RATE_DAYS = 30          # payback's projected date: at the savings rate 
 class ExtrasMixin:
     if TYPE_CHECKING:    # used here but defined on the class this is mixed into: declared for the type checker only
         hass: HomeAssistant
+        _grid_lag: GridLag
+        _grid_taken: Any
         manager: HomePowerManager
         settings: AppSettings
         adapters: list[DeviceAdapter]
@@ -81,6 +86,7 @@ class ExtrasMixin:
         held_raw, sent_raw = q.get("held"), q.get("sent")
         held: dict[Any, Any] = held_raw if isinstance(held_raw, dict) else {}
         sent: list[Any] = sent_raw if isinstance(sent_raw, list) else []
+        self._often = Often()
         self._quiet_held: dict[str, tuple[str, bool]] = {str(k): (str(v[0]), bool(v[1])) for k, v in held.items()
                                                          if isinstance(v, (list, tuple)) and len(v) == 2}
         self._quiet_sent: set[str] = {k for k in sent if isinstance(k, str)}
@@ -89,6 +95,7 @@ class ExtrasMixin:
         self._extras_wall: float | None = None
         self._idle_checked: dict[str, str] = {}               # battery -> the day its idle drain was last looked at (#361)
         self._divert_set_at = -1e18
+        self._divert_raised = False               # was its last change upwards?
         self._init_more(d)                                   # the extras of coord_more.py (#410-#420)
 
     def extras_dump(self) -> dict[str, Any]:
@@ -214,6 +221,17 @@ class ExtrasMixin:
         if raised and key in self._restored_sent:
             self._restored_sent.discard(key)   # still standing from before a restart: already on the phone (#400)
             return
+        if raised:
+            told = self._often.raised(key, message, dt_util.utcnow().timestamp())
+            if told is None:
+                return                         # it keeps coming and going: sent only if it lasts (#855)
+            message = told
+        elif not self._often.ended(key):
+            return
+        await self._phone_now(key, message, raised)
+
+    async def _phone_now(self, key: str, message: str, raised: bool) -> None:
+        """... or once the quiet hours are over."""
         if key.split(":", 1)[0] in URGENT_KINDS or not self._quiet_now():
             self._quiet_held.pop(key, None)
             await self._phone_send(key, message, raised)
@@ -230,6 +248,7 @@ class ExtrasMixin:
         """Taken down with nothing to say (a bare take-down, or silenced): a message still held for it in quiet hours is
         dropped, so the phone is not told in the morning about a problem that has already gone; and one that did reach the
         phone is no longer due a "Resolved" (else the next one raised and resolved in quiet hours would be sent as resolved)."""
+        self._often.ended(key)
         self._quiet_held.pop(key, None)
         self._quiet_sent.discard(key)
         self._restored_sent.discard(key)
@@ -239,6 +258,8 @@ class ExtrasMixin:
         self._restored_sent.discard(key)
 
     async def _flush_quiet(self, now: datetime) -> None:
+        for key, message in self._often.lasting(now.timestamp()):
+            await self._phone_now(key, message, True)
         if not self._quiet_held or self._quiet_now(now):
             return
         held, self._quiet_held = self._quiet_held, {}
@@ -254,10 +275,10 @@ class ExtrasMixin:
 
     # ------------------------------------------------------------------ a diverter's power (#367)
 
-    async def _divert_power(self, wall: float, on: bool, grid: float | None, full: bool = False) -> None:
+    async def _divert_power(self, wall: float, on: bool, grid: float | None, full: bool = False, just_on: bool = False) -> None:
         """While the surplus load is on, the number set in Settings follows the spare solar; when it goes off, it goes to the
         bottom of its range. `full`: the load runs for the cheap rate or paid import, not for spare solar: the top of its
-        range (following the spare solar would hold it at its lowest while importing). At most once every 10 seconds, and only when it would change by a step or more. One no longer
+        range (following the spare solar would hold it at its lowest while importing). `just_on`: switched on this moment. At most once every 10 seconds, and only when it would change by a step or more. One no longer
         chosen (another picked, or none) is put back to its lowest first, so it is not left running at its last power."""
         ent = self.settings.divert_power_entity
         old = getattr(self, "_divert_power_ent", "")
@@ -265,9 +286,19 @@ class ExtrasMixin:
             await self._divert_set(old, wall, False, None)
         self._divert_power_ent = ent
         if ent and wall - self._divert_set_at >= 10:
-            await self._divert_set(ent, wall, on, grid, full)
+            await self._divert_set(ent, wall, on, grid, full, just_on)
+        if just_on:
+            self._divert_set_at, self._divert_raised = wall, True          # (the load itself is not in the grid reading yet either)
 
-    async def _divert_set(self, ent: str, wall: float, on: bool, grid: float | None, full: bool = False) -> None:
+    def _divert_seen(self, wall: float, lowering: bool) -> bool:
+        """Is the diverter's last change in the grid reading? With one from before it, the same spare solar was added again each
+        time and the diverter swung between its lowest and its highest (#838). A reading can be later than its time says, so it
+        has to be from a while after the change; only a rise is taken back sooner, as an old reading would show more export."""
+        age, _clock, span = self._grid_taken(wall)
+        settle = 0.0 if lowering and self._divert_raised else max(DIVERT_SETTLE_S, self._grid_lag.delay_s)
+        return bool(wall - (age or 0.0) - span >= self._divert_set_at + settle)
+
+    async def _divert_set(self, ent: str, wall: float, on: bool, grid: float | None, full: bool = False, just_on: bool = False) -> None:
         st = self.hass.states.get(ent)
         if st is None or st.state == "unavailable":       # not there, or its device offline: nothing to send it (not every 10 s)
             return
@@ -293,11 +324,17 @@ class ExtrasMixin:
             k = divert_scale(a.get("unit_of_measurement"))   # (worked out in watts: a kW number scaled, #603)
             if k is None:
                 return                                       # not a power: the spare solar in watts cannot steer it
-            w = divert_power(None if cur is None else cur * k, -grid, lo * k, hi * k, None if step is None else step * k)
+            steps = None if step is None else step * k
+            if just_on:                                      # it took nothing until now: its lowest is no power it had already
+                w = divert_power(None, -grid - lo * k, lo * k, hi * k, steps)
+            else:
+                w = divert_power(None if cur is None else cur * k, -grid, lo * k, hi * k, steps)
+                if w is not None and not self._divert_seen(wall, grid > 0):
+                    return
             want = None if w is None else w / k
         if want is None:
             return
-        self._divert_set_at = wall
+        self._divert_set_at, self._divert_raised = wall, cur is None or want > cur
         try:
             await self.hass.services.async_call(ent.split(".", 1)[0], "set_value", {"entity_id": ent, "value": want})
         except Exception:  # noqa: BLE001 - a missing or refusing entity must not affect battery control

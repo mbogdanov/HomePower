@@ -18,6 +18,7 @@ export default (U) => {
   _guessLine() {
     const g = this.live.tariff_guess;
     if (!g || !(g.windows || []).length) return "";
+    if (((this.live.band_prices || {}).cheap_windows || []).length) return "";      // the meter's own prices give the hours: no guess beside them (#870)
     const [a, b] = g.windows[0], x = g.windows.slice(1).map(([p, q]) => `${p}-${q}`).join(", ");
     const st = this.data.settings || {}, bare = (v) => String(v || "").replace(/\s/g, "");
     const hm = (v) => String(v || "").slice(0, 5);        // (a time saved with seconds, 23:30:00, is the same hours as 23:30)
@@ -84,7 +85,7 @@ export default (U) => {
     const f = (this.live.advice || {}).frost;
     if (!f) return _t("settings.off_2");
     const low = f.low_c == null ? _t("settings.no_forecast_low_for_tonight_yet") : _t("settings.tonight_s_forecast_low_c", { low_c: f.low_c });
-    const res = f.reserve_kwh == null ? _t("settings.still_learning_what_the_heater_uses") : f.guess ? _t("settings.reserve_kwh_its_power_for_6", { reserve_kwh: f.reserve_kwh }) : _t("settings.reserve_kwh_what_it_used_on", { reserve_kwh: f.reserve_kwh, nights: f.nights });
+    const res = f.reserve_kwh == null ? _t("settings.still_learning_what_the_heater_uses") : f.guess ? _t("settings.reserve_kwh_its_power_for_6", { reserve_kwh: f.reserve_kwh }) : f.nights === 1 ? _t("settings.reserve_kwh_what_it_used_on_one", { reserve_kwh: f.reserve_kwh }) : _t("settings.reserve_kwh_what_it_used_on", { reserve_kwh: f.reserve_kwh, nights: f.nights });
     return `${low} ${res}${f.active ? ` ${_t("settings.keeping_now", { pct: f.pct })}` : ""}`;
   },
 
@@ -345,7 +346,7 @@ export default (U) => {
         <span class="hint">${_t("settings.setup_copy_hint")}</span>
         <div class="f"><label>${_t("settings.restore_from_a_backup_file")}</label><input type="file" id="imp-file" accept=".json,application/json"></div>
         <div class="presets"><button class="btn sm" data-act="do-import"><ha-icon icon="mdi:upload"></ha-icon>${_t("settings.restore")}</button></div><div class="err" id="bk-msg"></div>
-        <div class="f" style="margin-top:12px"><label>${_t("settings.automatic_daily_copies_kept_in_home")}</label>${(this._backups || []).length ? this._backups.map((b) => `<div style="display:flex;gap:10px;align-items:center;margin:4px 0"><span>${esc(fmtDay(b.name.replace(/^homepower-|\.json$/g, "")))}</span><span class="sub">${_t("settings.kb", { p0: Math.max(1, Math.round(b.size / 1024)) })}</span><button class="btn sm" data-act="restore-backup" data-id="${esc(b.name)}">${_t("settings.restore")}</button></div>`).join("") : `<span class="hint">${_t("settings.none_yet_the_first_is_written")}</span>`}</div>
+        <div class="f" style="margin-top:12px"><label>${_t("settings.automatic_daily_copies_kept_in_home")}</label>${(this._backups || []).length ? this._backups.map((b) => `<div style="display:flex;gap:10px;align-items:center;margin:4px 0"><span>${esc(fmtDay(b.name.replace(/^homepower-|\.json$/g, "")))}</span><span class="sub">${_t("settings.kb", { p0: Math.max(1, Math.round(b.size / 1024)) })}</span><button class="btn sm" data-act="restore-backup" data-id="${esc(b.name)}">${_t("settings.restore")}</button></div>`).join("") : `<span class="hint">${this._backups ? _t("settings.none_yet_the_first_is_written") : _t("settings.loading")}</span>`}</div>
         <div class="presets"><button class="btn sm" data-act="backup-now"><ha-icon icon="mdi:content-save"></ha-icon>${_t("settings.back_up_now")}</button></div>`;
       if (f.t === "rules") {
         const rows = (s.load_rules || []).map((r) => this._ruleRow(r)).join("");

@@ -33,6 +33,7 @@ def test_export_pays_needs_to_beat_buyback_losses_and_wear():
     assert not export_pays(0.30, 0.07, wear=0.25)        # wear eats the margin
     assert not export_pays(None, 0.07) and not export_pays(0.3, None)
     assert export_pays(0.05, -0.02)                      # paid to import later: buying back costs nothing
+    assert export_pays(0.12, 0.09) and not export_pays(0.12, 0.09, round_trip=0.65)      # the batteries' own losses (#880)
 
 
 def test_paid_export_discharges_when_it_pays_and_stops_at_the_keep_level():

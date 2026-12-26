@@ -36,6 +36,15 @@ def percent(v: Any) -> int | None:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100 else None
 
 
+def limits_shown(limits: tuple[Any, ...] | None) -> list[Any] | None:
+    """A battery's own (charge limit, discharge limit, reserve, reserve on) for the panel: None unless both limits are levels (a
+    battery may refuse one of the registers, or fill it with 65535), and no reserve that is no level."""
+    high, low, reserve, on = limits or (None, None, None, False)
+    if percent(high) is None or percent(low) is None:
+        return None
+    return [percent(high), percent(low), percent(reserve), bool(on) and percent(reserve) is not None]
+
+
 def check(r: Reserve, level: Any, on: Any) -> tuple[int, bool | None]:
     """(level, switch) to send for a change, or ValueError saying why not. A level given to a reserve that is off switches it on."""
     if r.locked:

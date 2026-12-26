@@ -53,6 +53,7 @@ def test_load_profile_ignores_nonsense():
 def test_auto_target_soc():
     assert auto_target_soc(None, 10000, 10) is None
     assert auto_target_soc(3000, 10000, 10) == 45                      # 10 + 30 * 1.15
+    assert auto_target_soc(3000, 10000, 10, given=0.75) == 56          # 10 + 30 * 1.15 / 0.75 (#877)
     assert auto_target_soc(50000, 10000, 10) == 100                    # capped
     assert auto_target_soc(0, 10000, 5) == 20                          # never below the lower bound
 
@@ -69,6 +70,9 @@ def test_goal_auto_target_follows_usage_and_is_capped_by_the_set_target():
     r = compute(_goal_world(2000))
     assert any("auto target" in n and "33%" in n for n in r.notes), r.notes       # 10 + 20 * 1.15 = 33
     assert r.wants["a"].mode is Mode.CHARGE and r.wants["a"].target_soc == 33
+    lossy = _goal_world(2000)
+    lossy.given = {"a": 0.8}                                                      # a fifth of what is stored is lost on the way out (#877)
+    assert compute(lossy).wants["a"].target_soc == 39                             # 10 + 20 * 1.15 / 0.8 = 38.75
     w = _goal_world(2000)
     w.devices[0].kept_pct = 25                                                    # its own reserve keeps 25 % back (#790): 25 + 23
     assert compute(w).wants["a"].target_soc == 48
@@ -127,6 +131,10 @@ def test_combine_totals_runtime_and_offline():
     idle = combine([BatteryFigures(10000, 50, True, 0, 10)], load_w=800)
     assert idle["runtime_h"] == 5.0                                  # 4 kWh usable / 800 W load
     assert combine([off])["soc"] is None
+    lossy = BatteryFigures(10000, 50, True, -1000, 10, one_way=0.8)     # 4 kWh above its minimum gives 3.2, and 5 kWh of room takes 6.25 (#877)
+    assert combine([lossy])["runtime_h"] == 3.2 and combine([lossy])["usable_kwh"] == 4.0
+    lossy.power_w = 2500
+    assert combine([lossy])["full_in_h"] == 2.5
     chg = combine([BatteryFigures(10000, 50, True, 2000, 10)])
     assert chg["full_in_h"] == 2.5 and chg["runtime_h"] is None
 

@@ -80,3 +80,19 @@ def test_the_fix_for_a_reversed_reading_follows_its_setting_now():
     s = by(judge_grid_sources(samples, NAMES, flipped={"inuse.glow"}))
     assert s["inuse"]["verdict"] == ("reads the wrong way round: pick it in Settings > Grid meter as the grid sensor and tick "
                                      "'positive when exporting'"), s["inuse"]
+
+
+def test_the_right_meter_is_not_thrown_out_while_the_power_swings():
+    """#871: a Glow and the grid meter read seconds apart, the batteries swinging the grid round 0 W: every fifth sample differs by
+    over 300 W, up as often as down. Before, that meter was "not the whole house" and never used once the Glow went quiet."""
+    names = {**NAMES, "meter.x1": "smart meter X1"}
+
+    def judged(other, n=120):
+        glow = [0.0, 20.0, 700.0, -10.0, 5.0, 30.0, -650.0, 0.0, 10.0, -20.0]
+        return by(judge_grid_sources([{"glow": glow[i % 10], "meter.x1": other(glow, i)} for i in range(n)], names))["meter.x1"]
+    late = judged(lambda g, i: g[(i - 1) % 10])                     # the same power, read a little later
+    assert late["ok"] and late["agree_pct"] < 90 and late["verdict"].startswith("agrees on average"), late
+    assert not judged(lambda g, i: g[(i - 1) % 10], 20)["ok"], "ten minutes are too few to tell"
+    assert not judged(lambda g, i: g[(i - 1) % 10] + 400)["ok"], "a meter that is off one way is still another circuit's"
+    shed = by(judge_grid_sources([{"glow": 2000.0 if i % 10 < 4 else 0.0, "meter.x1": 0.0} for i in range(120)], names))["meter.x1"]
+    assert not shed["ok"] and "does not measure the whole house" in shed["verdict"], "right 60 % of the time, and still wrong"

@@ -74,6 +74,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomePowerConfigEntry) ->
     coordinator = HomePowerCoordinator(hass, entry, manager, adapters, schedules, goals)
     coordinator.set_meters(manager.build_meters())
     coordinator.set_sockets(manager.build_sockets())
+    from homeassistant.util import dt as dt_util
+
+    coordinator.profile.with_ports(coordinator.socket_log.days, {s["socket_id"] for s in coordinator.sockets if s.get("parent") and not s.get("feeds_battery")},
+                                   coordinator.usage.days, dt_util.now().strftime("%Y-%m-%d"))
     await coordinator.glow_local.async_start(hass)                  # a Glow display's live readings, if it publishes over MQTT
     entry.async_on_unload(coordinator.glow_local.stop)
     manager.coordinator = coordinator
@@ -117,7 +121,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomePowerConfigEntry) ->
     # A daily safety copy of batteries, schedules, goals, scenes and settings (no secrets), newest 7 kept.
     async def _backup(_now: datetime | None = None) -> None:
         try:
-            from homeassistant.util import dt as dt_util
             await hass.async_add_executor_job(_write_backup, hass.config.path("homepower_backups"),
                                               manager.export_all(dict(entry.options)), dt_util.now().date().isoformat())
         except Exception:  # noqa: BLE001 - a failed safety copy must never affect control

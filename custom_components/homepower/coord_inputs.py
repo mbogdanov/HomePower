@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 
 # where each kind of grid source is set up in the panel (the setup check sends you there while it is silent, #539)
+LOAD_LEAVE = 0.8          # a busy load is over below this share of its rule's power
+METER_REST_S = 300       # the grid sensors not read for this long: their counters' next rise covers time already counted
 LOAD_LOST_S = 600        # a busy load whose sensor drops out still counts as busy for this long (#799)
 _GRID_TAB = {"sensor": "settings", "meter": "meters", "battery": "inverters", "cloud": "inverters", "glow": "ihd", "ihd": "ihd"}
 
@@ -111,6 +113,10 @@ class InputsMixin:
         ext = getattr(self, "solar_ext_w", None)
         return None if not pv and ext is None else sum(pv) + (ext or 0.0)
 
+    _grid_counter = 0            # is the grid read from sensors picked in Settings now: 1, or -1 when Reversed (0: no)
+    _meter_used = -1e18
+    _meter_ents = ("", "")
+
     def _load_blocks(self) -> set[str]:
         """What the load rules block now. With 'keep the batteries out of EV chargers and heat pumps' on, each such power
         sensor found automatically (and in no rule of its own) acts as a rule: no discharging while it draws over 1 kW.
@@ -120,7 +126,11 @@ class InputsMixin:
         was, seen, mono = self._load_seen, {}, _time.monotonic()
         rules = list(self.settings.load_rules)
         if getattr(self.settings, "ev_protect", False):
-            rules += [{"entity": e, "above_w": 1000, "block": "discharge"} for e in self._big_loads()]
+            found = self._big_loads()
+            # (one that was busy and has gone with its integration is not found among the sensors now, #852)
+            found += [e for e, w in was if w == 1000 and e not in found and e not in {r["entity"] for r in rules}
+                      and ((st := self.hass.states.get(e)) is None or st.state == "unavailable")]
+            rules += [{"entity": e, "above_w": 1000, "block": "discharge"} for e in found]
         for r in rules:
             st, key = self.hass.states.get(r["entity"]), (r["entity"], r.get("above_w"))
             active: bool | None = None                 # None: no reading
@@ -130,7 +140,8 @@ class InputsMixin:
                 # the threshold is in watts: a charger reporting 7.2 kW must count as 7200 W, or the rule never fires
                 scale = {"kw": 1000.0, "mw": 1e6, "milliw": 0.001}.get(unit_key(st.attributes.get("unit_of_measurement")), 1.0)
                 try:
-                    active = _real(st.state) * scale > r["above_w"]
+                    # (busy until it is clearly below: one that draws about that much would switch the batteries each cycle, #843)
+                    active = _real(st.state) * scale > r["above_w"] * (LOAD_LEAVE if key in was else 1.0)
                 except (TypeError, ValueError):
                     pass
             else:
@@ -153,7 +164,7 @@ class InputsMixin:
         meter, a Tibber Pulse, a geo display, an Octopus Home Mini);
         "cloud" = a cloud-reported figure (EcoFlow)."""
         s = self.settings
-        self._grid_window = None
+        self._grid_window, self._grid_counter = None, 0
         cfgs = {x.config.device_id: x.config for x in self.adapters}
 
         def from_battery(local: bool) -> float | None:
@@ -178,6 +189,7 @@ class InputsMixin:
             self.grid_source, self.grid_age_s = ent or s.grid_export_entity, self._entity_age(ent or s.grid_export_entity)
             self.grid_source_key = "sensor"
             self._grid_window = self._counter_window()
+            self._grid_counter = -1 if invert else 1
             return -v if invert else v
 
         named = _named_meters(s.grid_order)
@@ -369,6 +381,11 @@ class InputsMixin:
         """Smart-meter reading in W (+ importing): an import sensor, less an optional export sensor. Each may be
         a power sensor (W/kW) or a cumulative energy counter (Wh/kWh)."""
         s, now = self.settings, _time.monotonic()
+        ents = (imp_ent, s.grid_export_entity)
+        # another source was used meanwhile and counted that time, or other sensors are picked now: the counters start afresh
+        if now - self._meter_used > METER_REST_S or ents != self._meter_ents:
+            self._meter.forget("imp", "exp")
+        self._meter_used, self._meter_ents = now, ents
         out: list[float | None] = []
         for key, ent in (("imp", imp_ent), ("exp", s.grid_export_entity)):
             st = self.hass.states.get(ent) if ent else None

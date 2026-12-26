@@ -16,13 +16,15 @@ from .core.alarm_help import explain
 from .core.clock import later
 from .core.octopus_live import REGION_NAMES as OCTOPUS_REGIONS
 from .core.device_details import pack_fields
+from .core.insights import RECENT_WEEKS
 from .core.models import Actual, battery_pv_used
 
 # said with the cover figure while a battery counted is not marked as powering the house in a power cut (#609)
 ASSUMES_HOUSE = "assuming the batteries can power the house in a power cut (a plug-in battery powers only its backup sockets)"
 from .core.preview import find_conflicts, preview as build_preview
 from .core.rates import to_main_units
-from .core.report import ecoflow_report, hw_report_due
+from .core.reserve import limits_shown
+from .core.report import charge_efficiency, ecoflow_report, hw_report_due
 from .core.sanity import explain_idle
 from .coord_base import _LOGGER, GRID_SLOW_AFTER_S, DeviceStatus, _PRIVATE_KEY
 
@@ -155,24 +157,26 @@ class ReportsMixin:
         capacity: CapacityLog
         usage: UsageHistory
         weather: Any
+        _one_way: Any
         _offline_hint: Any
 
     def readiness(self) -> dict[str, Any] | None:
         """How long the batteries could run the house if the grid went down now: the usable energy (above each battery's
         minimum) against the usual household load for the coming hours, or the current load if that is not learned yet.
-        Ignores solar, so it is the cautious figure."""
-        now, wh, n, plug = dt_util.now(), 0.0, 0, False
+        Ignores solar, so it is the cautious figure. What each battery loses on the way out counts in the hours (#877)."""
+        now, wh, out, n, plug = dt_util.now(), 0.0, 0.0, 0, False
         for a in self.adapters:
             act = self.shown_actual(a.config.device_id)       # a battery read a moment ago still counts
             if act and act.online and act.soc is not None:
-                wh += max(0.0, min(100.0, act.soc) - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh     # (as the total does)
+                mine = max(0.0, min(100.0, act.soc) - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh     # (as the total does)
+                wh, out = wh + mine, out + mine * self._one_way(a.config.device_id)
                 n += 1
                 # in a power cut a plug-in battery powers only its own backup sockets unless they power the house (#609)
                 plug = plug or not a.config.extra.get("backup_powers_house")
         if not n:
             return None
         hours: float | None
-        left, t, hours, basis = wh, now, 0.0, "usual use at this time of day"
+        left, t, hours, basis = out, now, 0.0, "usual use at this time of day"
         while hours < 72:
             e = self.profile.expected_wh(t, 0.5)
             if e is None:
@@ -190,7 +194,7 @@ class ReportsMixin:
             acts = self.shown_actuals()
             now_w = self._whole_draw(acts, self.last_grid, self._house_load(acts, self.last_grid, self._solar_total(acts) or 0.0))
             basis = "the load right now"
-            hours = wh / now_w if now_w and now_w > 0 else None
+            hours = out / now_w if now_w and now_w > 0 else None
         # (rounded as Overview's total usable is shown, to 0.01 then 0.1, so the two figures side by side agree)
         return {"usable_kwh": round(round(wh / 1000, 2), 1), "hours": None if hours is None else round(min(hours, 72.0), 1),
                 "capped": bool(hours is not None and hours >= 72), "basis": basis, "assumes_house": plug}
@@ -205,7 +209,7 @@ class ReportsMixin:
     def whatif(self, days: int, base: dict[str, Any], alt: dict[str, Any]) -> dict[str, Any]:
         """Replay the recorded house load and solar with two different sets of battery settings (core/whatif.py)."""
         from .core.tariffs import parse_tariffs
-        from .core.whatif import simulate
+        from .core.whatif import ONE_WAY, simulate
         ts = parse_tariffs(self.settings.compare_tariffs)
         if not ts:
             raise ValueError("List the tariff you are on, first, in Settings > Compare tariffs so there are prices to work with")
@@ -218,8 +222,10 @@ class ReportsMixin:
         if cap <= 0 or kw <= 0:
             raise ValueError("the batteries' capacity and charge power are not known")
         data = {k: usable[k] for k in keys}
+        kept = sum(charge_efficiency(self.health.overall(a.config.device_id, RECENT_WEEKS), ONE_WAY) * a.config.caps.capacity_wh for a in self.adapters) / cap / 1000
         return {"days": len(keys), "capacity_kwh": round(cap, 1), "max_kw": round(kw, 1), "tariff": ts[0]["name"],
-                "base": simulate(data, ts[0], cap, kw, **base), "alt": simulate(data, ts[0], cap, kw, **alt)}
+                "one_way_pct": round(100 * kept), "base": simulate(data, ts[0], cap, kw, **base, one_way=kept),
+                "alt": simulate(data, ts[0], cap, kw, **alt, one_way=kept)}
 
     def setup_check(self) -> list[dict[str, Any]]:
         """Is everything set up? A plain checklist for the panel (ok / what is missing / where to fix it)."""
@@ -340,11 +346,12 @@ class ReportsMixin:
                              or bool(s.export_rates_entity))
 
     def _big_loads(self) -> list[str]:
-        """EV-charger / heat-pump power sensors no load rule covers (looked for at most every 5 minutes)."""
+        """EV-charger / heat-pump power sensors no load rule covers (looked for at most every 5 minutes, and every 30 s in the
+        first quarter of an hour, while other integrations are still loading, #852)."""
         now = _time.monotonic()
         cache = getattr(self, "_big_cache", None)
-        if cache is not None and now - cache[0] < 300 and cache[1] == repr(self.settings.load_rules):
-            return cast("list[str]", cache[2])
+        if cache is not None and now - cache[0] < (300 if now - cache[3] > 900 else 30) and cache[1] == repr(self.settings.load_rules):
+            return list(cache[2])
         from .core.loads import big_load_sensors
 
         try:
@@ -354,8 +361,8 @@ class ReportsMixin:
         except Exception:  # noqa: BLE001 - only a suggestion
             _LOGGER.debug("big-load search failed", exc_info=True)
             found = []
-        self._big_cache = (now, repr(self.settings.load_rules), found)
-        return found
+        self._big_cache = (now, repr(self.settings.load_rules), found, now if cache is None else cache[3])
+        return list(found)
 
     def pv_view(self, did: str) -> dict[str, Any] | None:
         """One X1's solar strings for the panel: live volts, amps and watts with each string's health."""
@@ -627,7 +634,7 @@ class ReportsMixin:
                     "protected": bool(act and act.protected), "off_grid": bool(act and act.off_grid),
                     "sockets_on": list(act.sockets_on) if act and act.online and act.sockets_on else [],    # (#312)
                     "backup_w": act.eps_w if act and act.online else None,       # a Solarbank's backup port, giving now (#316)
-                    "limits": list(act.limits) if act and act.limits else None,
+                    "limits": limits_shown(act.limits if act else None),
                     "temp_c": act.temp_c if act else None, "firmware": act.firmware if act else None,
                     **pack_fields(act),          # its battery packs (an X1's modules) and rated capacity: the Inverters tab
                     "alarms": list(act.alarms) if act else [],
@@ -766,7 +773,8 @@ class ReportsMixin:
             online = {d: act for d in ids if (act := actuals.get(d)) is not None and act.online and act.soc is not None}
             cap = sum(caps[d] for d in online)
             soc = sum(caps[d] * cast(float, online[d].soc) for d in online) / cap if cap else 0.0
-            planned = sum(x.power_w * (min(x.end, deadline) - max(x.start, now)).total_seconds() / 3600 for x in self.last_result.allocs
+            kept = {d: charge_efficiency(self.health.overall(d, RECENT_WEEKS)) for d in online}      # (as the planner counts it, #877)
+            planned = sum(x.power_w * kept[x.device_id] * (min(x.end, deadline) - max(x.start, now)).total_seconds() / 3600 for x in self.last_result.allocs
                           if x.device_id in online and x.goal == g.id and x.start < deadline and x.end > now)   # (its own, still to come: #313)
             out[g.id] = goal_range(soc, cap, planned, g.target_soc, charge_ratios(self.plan_log.days, set(online)))
         return out

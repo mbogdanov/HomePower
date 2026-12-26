@@ -45,7 +45,12 @@ check(!el.shadowRoot.textContent.includes("falls in 10:00-14:00"), "... nor when
 el.data = { ...el.data, settings: { ...savedSt, offpeak_start: "10:00", offpeak_end: "15:00" } }; el._render();
 check(el.shadowRoot.textContent.includes("falls in 10:00-14:00"), "... but is when they differ");
 el.data = { ...el.data, settings: savedSt };
-el.live = { ...el.live, tariff_guess: null }; el._render();
+const noBands = el.live.band_prices;
+el.live = { ...el.live, tariff_guess: { name: "Intelligent Octopus Go", windows: [["23:30", "05:30"]], share: 90, days: 28 }, band_prices: null }; el._render();
+const guessed = el.shadowRoot.textContent.includes("looks like Intelligent Octopus Go");
+el.live = { ...el.live, band_prices: { peak: 0.2886, offpeak: 0.1358, cheap_windows: [["23:30", "07:30"]], dear: null, dear_windows: [] } }; el._render();
+check(guessed && !el.shadowRoot.textContent.includes("looks like Intelligent Octopus Go"), "no guess once the meter's own prices show the cheap hours (#870)");
+el.live = { ...el.live, tariff_guess: null, band_prices: noBands }; el._render();
 check(!el.shadowRoot.textContent.includes("Use these hours"), "no guess: no line");
 // the comparison lines: added after what is there, never twice, 8 at most
 el.live = { ...el.live, tariff_lines: "My tariff; peak=0.28\nOctopus Go; peak=0.27; cheap=0.085; window=00:30-05:30\nFlux; peak=0.3" };
@@ -204,6 +209,7 @@ check((await blob.text()) === `"'=HYPERLINK(""x"")","-0.41","'@a","+1","Go","-2"
   URL.createObjectURL = (b) => { regBlob = b; return "blob:r"; };
   await el._showRegisters(dev.device_id);
   URL.createObjectURL = realUrl; el._hass.callWS = ws;
+  check([...new Uint8Array(await regBlob.arrayBuffer())].slice(0, 3).join() === "239,187,191", "a CSV says it is UTF-8, so Excel shows accents and the pound sign (#845)");
   const line = (await regBlob.text()).split("\n")[1];
   // the list's filter still works once the tab has been left and drawn again (#705)
   el.tab = "diagnostics"; el._diag = { devices: { [dev.device_id]: { name: "A", driver: "anker_modbus" } } }; el._render(); el.tab = "help"; el._render(); el.tab = "diagnostics"; el._render();

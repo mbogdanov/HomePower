@@ -215,6 +215,38 @@ async def main():
         assert len(built) == 2, built
     finally:
         coord.view = real_view
+    # a page that asks for changes: the whole view first, then only the parts that changed, which put together are the view (#873)
+    handler(hass, conn, schema({"id": 997, "type": "homepower/subscribe", "changes": True}))
+    await asyncio.sleep(0.1)
+    whole = out["events"][-1]["event"]
+    assert "changed" not in whole and whole["devices"]["a"]["soc"] == 62
+    shared, extra = ["one"], {"on": True}
+    coord.view = lambda: {**real_view(), "own_list": shared, **({"extra": 1} if extra["on"] else {})}
+    try:
+        async def step():
+            async_dispatcher_send(hass, SIGNAL_UPDATE, object()); await asyncio.sleep(0.1)
+            return [e["event"] for e in out["events"] if e["id"] == 997][-1], [e["event"] for e in out["events"] if e["id"] == 999][-1]
+        got = []
+        for turn in range(4):
+            if turn == 2:
+                shared.append("two")             # changed in place, the same list as last time: still seen
+            extra["on"] = turn != 3
+            part, full = await step()
+            got.append(part)
+            whole = {k: v for k, v in {**whole, **part["changed"]}.items() if k not in part["gone"]}
+            assert json.loads(json.dumps(whole)) == json.loads(json.dumps(full)), turn
+        assert got[1]["gone"] == [] and "own_list" not in got[1]["changed"] and got[2]["changed"]["own_list"] == ["one", "two"] and got[3]["gone"] == ["extra"], got
+        assert len(got[1]["changed"]) < len(whole) / 3, list(got[1]["changed"])
+        real_pack = H._packed
+        H._packed = lambda view, into: real_pack({"odd": object()}, {})     # no JSON for a part: whole views, then changes again
+        try:
+            assert (await step())[0]["devices"]["a"]["soc"] == 62
+        finally:
+            H._packed = real_pack
+        kinds = ["changed" in (await step())[0] for _ in range(2)]
+        assert kinds == [False, True], kinds
+    finally:
+        coord.view = real_view
     # testing an already-connected battery reuses the live connection (single-client devices)
     await must("homepower/device/save", device={"device_id": "a", "name": "A", "kind": "anker_e5000_pro", "connection": conn_cfg})
     live = mgr._adapters["a"][1].driver.client
@@ -294,6 +326,10 @@ async def main():
     big = await must("homepower/whatif", days=30, base={"reserve": 10, "cheap": 100}, alt={"reserve": 10, "cheap": 100, "add_kwh": 10, "solar_pct": 150})
     assert big["alt"]["cost"] <= big["base"]["cost"] and big["base"]["cost"] == wi["alt"]["cost"], big
     json.dumps(wi)
+    real_overall, coord.health.overall = coord.health.overall, lambda *_a: 64.0            # its measured losses (#877), 95 % until then
+    lossy = await must("homepower/whatif", days=30, base={"reserve": 10, "cheap": 100}, alt={"reserve": 10, "cheap": 0})
+    coord.health.overall = real_overall
+    assert wi["one_way_pct"] == 95 and lossy["one_way_pct"] == 80, (wi, lossy)
     coord.grid_events.observe("a", "A", True, dt_util.now(), 80); coord.grid_events.observe("a", "A", False, dt_util.now(), 70)
     dig = coord._weekly_digest(dt_util.now())
     assert "Last 7 days" in dig and "1 grid outage" in dig, dig

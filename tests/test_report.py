@@ -55,6 +55,15 @@ def test_goal_warnings():
     assert "cannot be met" in goal_warnings({"device_ids": ["h"], "target_soc": 80}, only_hold)[0]
 
 
+def test_a_schedule_or_goal_for_a_battery_that_is_not_here_says_it_does_nothing():
+    """#876: it was judged as if it were for every battery."""
+    for ids, n in ((["gone"], 1), (["gone", "a"], 0), ([], 0)):
+        w = schedule_warnings({"device_ids": ids, "mode": "charge", "power_w": 1000, "target_soc": 80}, DEVS[:1])
+        assert len([x for x in w if "does nothing" in x]) == n and len(w) == n, (ids, w)
+    w = goal_warnings({"device_ids": ["gone"], "target_soc": 5}, DEVS)
+    assert w == ["None of the batteries this is for is in HomePower, so it does nothing."]
+
+
 def test_window_drift_ignores_small_differences_and_wrap_around_midnight():
     t = lambda h, m=0: time(h, m)  # noqa: E731
     assert window_drift(t(23, 30), t(7, 30), t(23, 0), t(8, 0)) is None
@@ -130,11 +139,13 @@ def test_a_charge_with_no_effect_when_nearly_full_is_not_counted_against_the_bat
     from hp.core.traces import CommandTrace
     t = CommandTrace()
     for i in range(4):                                       # the battery stops at its own 90% limit
+        t.cancel("e")                                        # (handed back since: another night)
         t.start("e", "charge", i * 1000.0, "x", 90, 0)
         rec = t.observe("e", i * 1000.0 + 700, 90, 0, "hold")
         assert rec["ok"] is False and rec["inconclusive"] is True
     assert t.verdict("e") == "unknown" and t.results.get("e", []) == []
     for i in range(3):                                       # real failures, with room to charge, still count
+        t.cancel("e")
         t.start("e", "charge", 9000.0 + i * 1000, "x", 40, 0)
         t.observe("e", 9700.0 + i * 1000, 40, 0, "hold")
     assert t.verdict("e") == "unreliable"

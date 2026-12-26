@@ -179,6 +179,19 @@ async def main():
     assert "CO2" not in coord._monthly_text(now) and not any("co2_kg" in r for r in coord.monthly_reports(now))
     print("monthly  : CO2 in the report")
 
+    # ---- a battery that comes and goes does not flood the phone; one that then stays away is told (#855)
+    sent.clear()
+    for _ in range(7):
+        await coord._notify("offline:z", "Z stopped answering", True)
+        await coord._notify("offline:z", "Z stopped answering", False)
+    assert len(sent) == 8 and "several times today" in sent[6]["message"] and sent[7]["message"].startswith("Resolved"), sent
+    await coord._notify("offline:z", "Z stopped answering", True)
+    await coord._flush_quiet(now)
+    assert len(sent) == 8
+    await coord._flush_quiet(now + timedelta(hours=2))
+    await coord._notify("offline:z", "Z stopped answering", False)
+    assert [m["message"] for m in sent[8:]] == ["Z stopped answering", "Resolved: Z stopped answering"], sent[8:]
+
     # ---- quiet hours: held unless urgent, a problem raised and resolved meanwhile never sent, the rest sent when they end
     h = now.hour
     save(quiet_start=f"{(h - 1) % 24:02d}:00", quiet_end=f"{(h + 1) % 24:02d}:59")
@@ -331,7 +344,7 @@ async def main():
         await coord._divert_power(5500.0, True, -500.0)               # nan or inf in its range: left alone too (#653)
         await hass.async_block_till_done()
     hass.states.async_set("input_number.diverter", "unknown", {"min": 0, "max": 3000})
-    await coord._divert_power(5600.0, True, -500.0)                   # its value unknown: from the bottom, no step
+    await coord._divert_power(5570.0, True, -500.0)                   # its value unknown: from the bottom, no step
     await hass.async_block_till_done()
     assert len(calls) == n + 1 and calls[-1]["value"] == 500.0, calls
     # a number in kW (#603): 900 W spare moves a 1.0 kW setting to 1.9 kW, not to its top; on a 0.1 kW step

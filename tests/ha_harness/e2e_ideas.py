@@ -291,7 +291,9 @@ async def trial(h):
         await coord._watch_trials(t1 + dtm.timedelta(minutes=m), on(t.power_w))
     assert t.stage == "watch" and "b" not in coord.overrides
     assert coord.view()["trials"]["b"]["stage"] == "watch"
-    await coord._watch_trials(dtm.datetime.fromisoformat(t.stage_started) + dtm.timedelta(days=1, minutes=1), on(0.0))
+    t2 = dtm.datetime.fromisoformat(t.stage_started)
+    for m in range(10, 24 * 60 + 11, 10):
+        await coord._watch_trials(t2 + dtm.timedelta(minutes=m), on(0.0))
     assert t.stage == "passed" and mgr.devices["b"]["control_enabled"] and "passed its trial" in notes[-1]
     # paused: nothing is judged
     t2 = await coord.start_trial("b", 1)
@@ -501,7 +503,7 @@ async def planning_extras(h):
                                 Alloc("a", now, now + dtm.timedelta(hours=1), 3000, 0.1, "Other"),     # another goal's: not G's (#313)
                                 Alloc("a", now + dtm.timedelta(hours=9), now + dtm.timedelta(hours=10), 2000, 0.1, "G")]
     r = coord._goal_ranges(now, acts)["G"]
-    assert r["mid"] == 68 and r["slots"] == 48 and r["short"], r                    # 10 kWh battery, 2 kWh planned at 90%
+    assert r["mid"] == 67 and r["slots"] == 48 and r["short"], r                    # 10 kWh battery, 2 kWh planned at 90%, 92% of it kept (#877)
     assert coord._goal_ranges(now, {"a": Actual(online=False)})["G"] is None        # nothing online: nothing to say
     await mgr.delete_goal("G")
     await mgr.delete_goal("Off")
@@ -518,6 +520,13 @@ async def planning_extras(h):
     n = len(notes)
     await coord._check_events(first + dtm.timedelta(minutes=5), 0, {}, None)
     assert len(notes) == n                                                          # once
+    coord.apply_settings({**coord.config_entry.options, "monthly_report": True, "weekly_digest": True, "daily_summary_time": "08:00"})
+    coord._event_state.update(week_sent="2026-W53", month_sent="2026-12")           # off on Friday 1 and Monday 4 January
+    await coord._check_events(dtm.datetime(2027, 1, 6, 7, 0, tzinfo=now.tzinfo), 0, {}, None)
+    assert not [k for k, _m in notes[n:] if k in ("event_monthly", "event_digest")]
+    for minute in (0, 5):
+        await coord._check_events(dtm.datetime(2027, 1, 6, 8, minute, tzinfo=now.tzinfo), 0, {}, None)
+    assert sorted(k for k, _m in notes[n:] if k in ("event_monthly", "event_digest")) == ["event_digest", "event_monthly"], notes[n:]
     assert coord._monthly_text(dtm.datetime(2026, 3, 1, tzinfo=now.tzinfo)) == "Nothing was recorded in February 2026."
     coord.apply_settings({**coord.config_entry.options, "monthly_report": False, "daily_summary_time": ""})
     # ---- firmware: the first version is remembered, a new one is told with what to check
@@ -674,7 +683,8 @@ async def appliances(h):
     # its time up, but the switch will not go off: tried again until it goes, and given up long after the deadline
     coord._rates = lambda: None
     v9 = await coord.plan_appliance("switch.dishwasher", 30, (now + dtm.timedelta(minutes=10)).strftime("%H:%M"))
-    v10 = await coord.plan_appliance("switch.dishwasher", 30, (now + dtm.timedelta(minutes=10)).strftime("%H:%M"))
+    hass.states.async_set("switch.washer", "off")
+    v10 = await coord.plan_appliance("switch.washer", 30, (now + dtm.timedelta(minutes=10)).strftime("%H:%M"))
     coord._rates = real_rates
     t9 = max(dtm.datetime.fromisoformat(v9["start"]), dtm.datetime.fromisoformat(v10["start"]))
     await coord._run_appliances(t9)

@@ -25,14 +25,14 @@ def test_losses_day_and_view():
     for i in range(3):                                                    # idle, drifting down 0.1 a step
         log.add("2026-12-01", "a", 180.0 + 60 * i, 0.0, 0.0, 5.3 - 0.1 * i, 3, None)
     log.add("2026-12-01", "a", 400.0, 0.0, 0.0, 5.0, 3, None)           # a long gap: not drain
-    log.add("2026-12-01", "a", 430.0, 0.0, 0.0, 5.2, 3, None)           # rising while idle: no drain, the new level kept
+    log.add("2026-12-01", "a", 430.0, 0.0, 0.0, 5.2, 3, None)           # rising while idle: taken off again (#849)
     log.add("2026-12-01", "b", 0.0, 1.0, 0.0, None, None, 0.2)          # level never known: no loss
     log.add("2026-12-02", "a", 500.0, 0.0, 0.0, 5.0, 0, None)
     v = log.view("a", "2026-12-02")
     d = v["days"][0]
     assert d["in_kwh"] == 2.0 and d["out_kwh"] == 1.5 and d["loss_kwh"] == pytest.approx(0.3) and d["cost"] == pytest.approx(0.03)
     assert d["idle_h"] == pytest.approx(round(250 / 3600, 2))           # idle from 180 s to 430 s
-    assert d["idle_kwh"] == pytest.approx(0.3) and v["share"] == pytest.approx(15.0) and v["cost_day"] == pytest.approx(0.03)
+    assert d["idle_kwh"] == pytest.approx(0.1) and v["share"] == pytest.approx(15.0) and v["cost_day"] == pytest.approx(0.03)
     vb = log.view("b", "2026-12-02")
     assert vb["loss_kwh_day"] is None and vb["cost_day"] is None and vb["share"] is None and vb["days"][0]["cost"] is None
     assert log.view("c", "2026-12-02") is None and log.view("a", "2026-12-01") is None     # today is not over
@@ -81,6 +81,21 @@ def test_import_cause():
     assert import_cause(50, 10, -950, 1000) == "limit"
     assert import_cause(50, 10, -400, 1000) == "fixed_output"
     assert import_cause(50, 10, 0, 0) == "not_discharging" and import_cause(50, 10, None, 1000) == "not_discharging"
+
+
+def test_a_battery_that_follows_the_house_is_not_called_a_fixed_output():
+    """#874: an X1 that went from 580 W to 2.5 kW with the kettle was "giving a fixed output below the house's use"."""
+    assert import_cause(90, 10, -2500, 6000, -580) == "following" and import_cause(90, 10, -580, 6000, -575) == "fixed_output"
+    assert import_cause(90, 10, -340, 6000, None) == "fixed_output" and import_cause(90, 10, -340, 6000, 0.0) == "fixed_output", "just started"
+    main = lambda per: PeakImport.main_cause({"causes": {"a": per}}, "a")  # noqa: E731
+    assert main({"following": 5, "fixed_output": 95}) == "following"
+    assert main({"following": 2, "fixed_output": 8}) == "fixed_output" and main({"following": 3, "fixed_output": 200}) == "fixed_output"
+    assert main({"following": 5, "fixed_output": 10, "limit": 40}) == "limit" and main({"not_discharging": 3}) == "not_discharging"
+    p = PeakImport()
+    for was, now_w in ((-500, -600), (-600, -500), (-500, -650), (-650, -640)):
+        p.add(at(1, 21), 0.2, 0.3, False, 20, {"a": import_cause(90, 10, now_w, 6000, was)})
+    v = p.view()[0]
+    assert v["causes"] == {"a": "following"} and "Garage following the house's use, a few seconds behind" in peak_text(v, {"a": "Garage"}, "£")
 
 
 def test_peak_import():
@@ -164,6 +179,7 @@ def test_levels_and_sized():
     assert sized_target(None, 5, 0.5, 20, 10, 15) is None and sized_target(10, 0, 0.5, 0, 10, 15) is None
     assert sized_target(10, None, 0.5, 20, 10, 15) == 68                     # 10 + 11.5/20
     assert sized_target(10, 8, 0.5, 20, 10, 15) == 48
+    assert sized_target(10, None, 0.5, 20, 10, 15, 0.8) == 82, "a fifth of what is stored is lost on the way out (#877)"
     assert sized_target(1, 50, 0.5, 20, 10, 15) == 10 and sized_target(100, 0, 0.5, 20, 10, 15) == 100
     assert yearly_cost(100, None) is None and yearly_cost(100, 0.25) == 219.0
 
@@ -206,7 +222,7 @@ def test_frost():
         log.add(datetime(2027, 1, 1, 20, tzinfo=UTC) + timedelta(days=i), 1, 0)
     assert len(log.nights) == FrostLog.KEEP_NIGHTS
     assert frost_floor_pct(2, 20, 10) == 20 and frost_floor_pct(0, 20, 10) == 0 and frost_floor_pct(5, 0, 10) == 0
-    assert frost_floor_pct(50, 20, 10) == 100
+    assert frost_floor_pct(50, 20, 10) == 100 and frost_floor_pct(2, 20, 10, 0.8) == 23     # 10 + 2 / 0.8 of 20 kWh (#877)
 
 
 # ---------------------------------------------------------------- appliance runs
@@ -290,6 +306,10 @@ def test_delay_value():
     assert delay_value(now + timedelta(hours=30), now, "hours", 0, 24, 0.5) == (24, "long")        # cut to its longest (#266)
     assert delay_value(now - timedelta(hours=1), now, None, 1, 24, 0) == (1, "short")             # raised to its shortest (#274)
     assert delay_value(now + timedelta(minutes=5), now, "s", 0, 86400, 1) == (300, "")            # in seconds, not minutes (#266)
+    from zoneinfo import ZoneInfo
+    home = ZoneInfo("Europe/London")            # both on the home's clock, the clocks changing between them (#860)
+    assert delay_value(datetime(2026, 3, 29, 5, tzinfo=home), datetime(2026, 3, 28, 23, tzinfo=home), "h", 0, 24, 1) == (5, "")
+    assert delay_value(datetime(2026, 10, 25, 5, tzinfo=home), datetime(2026, 10, 24, 23, tzinfo=home), "h", 0, 24, 1) == (7, "")
 
 
 # ---------------------------------------------------------------- the settings behind them
@@ -329,3 +349,23 @@ def test_calendar_spans_and_outage_window():
     nxt = outage_window(spans, at(8, 14), 6)
     assert nxt["summary"] == "all day" and nxt["start"] == "2026-12-10T00:00:00+00:00" and not nxt["active"]
     assert outage_window(spans, at(11, 1), 6) is None
+
+
+def test_a_level_that_only_moves_up_and_down_is_no_standby_loss():
+    """#849: only the falls were added up."""
+    log = LossLog()
+    for i in range(2000):
+        log.add("2026-12-01", "a", i * 10.0, 0, 0, 5.0 + 0.005 * (i % 2) - i * 0.0001, 0.0, None)      # 0.2 kWh lost in all
+        log.add("2026-12-01", "b", i * 10.0, 0, 0, 5.0 + i * 0.0001, 0.0, None)                        # rising: no loss
+    assert [log.view(x, "2026-12-02")["days"][0]["idle_kwh"] for x in ("a", "b")] == [pytest.approx(0.2, abs=0.02), 0.0]
+
+
+def test_the_hours_before_a_planned_cut_are_real_ones_over_a_clock_change():
+    """#857: an all-day cut on 30 March, 24 hours of notice: the clocks go forward on the 29th."""
+    from zoneinfo import ZoneInfo
+
+    from core.advice import calendar_spans, outage_window
+    london = ZoneInfo("Europe/London")
+    spans = calendar_spans({"c": {"events": [{"start": "2026-03-30", "end": "2026-03-31", "summary": "x"}]}}, "c")
+    active = [outage_window(spans, datetime(2026, 3, 28, h, m, tzinfo=london), 24)["active"] for h, m in ((22, 59), (23, 1))]
+    assert active == [False, True]

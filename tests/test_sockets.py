@@ -192,3 +192,61 @@ def test_a_sockets_usual_power():
     log.add("2026-12-14", 0, "a", 1.2, None)
     log.add("2026-12-15", 5, "a", 3.6, None)
     assert log.usual_w("a") == pytest.approx(100) and log.usual_w("b") is None
+
+
+def test_a_steady_load_that_went_quiet_is_counted_once_its_next_reading_comes():
+    """#872: a plug that sends only changes says nothing for hours at a steady 110 W; past the hour nothing was counted."""
+    from core.sockets import STEADY_MAX_S, SteadyGaps
+
+    g = SteadyGaps()
+    for i in range(361):                                        # an hour, 10 s apart, over two half-hours at two prices
+        g.hold("p", 110.0, i * 10.0, "2026-12-25", 28 + (i > 180), 0.28 if i <= 180 else 0.14)
+    parts = g.settle("p", 103.0)
+    assert [(p[0], p[1], p[3]) for p in parts] == [("2026-12-25", 28, 0.28), ("2026-12-25", 29, 0.14)]
+    assert sum(p[2] for p in parts) == pytest.approx(0.110) and g.settle("p", 103.0) == [], "once only"
+    for after, counted in ((0.0, 1), (300.0, 1), (None, 0)):     # switched off now, something else, or gone unavailable
+        g.hold("p", 110.0, 0.0, "d", 1, None)
+        g.hold("p", 110.0, 10.0, "d", 1, None)
+        assert len(g.settle("p", after)) == counted, after
+    g.hold("p", 20.0, 0.0, "d", 1, None)
+    g.hold("p", 20.0, 3000.0, "d", 1, None)                      # HomePower itself stood still: never counted across
+    g.hold("p", 20.0, 3010.0, "d", 1, None)
+    assert sum(p[2] for p in g.settle("p", 28.0)) == pytest.approx(20 * 10 / 3.6e6)
+    for after, kwh in ((110.0, 1.2), (0.0, 0.0)):                 # 17 hours: 12 at most, and only for about the same power
+        for i in range(int(STEADY_MAX_S / 60) + 300):
+            g.hold("p", 100.0, i * 60.0, "d", 1, None)
+        assert sum(p[2] for p in g.settle("p", after)) == pytest.approx(kwh), after
+    g.hold("p", 100.0, 0.0, "d", 1, None)
+    g.forget("p")
+    assert g.settle("p", 100.0) == []
+
+
+def test_the_held_energy_reaches_the_sockets_totals():
+    from datetime import datetime
+
+    from hp.coord_sockets import CoordSocketsMixin
+    from hp.core.energy import EnergyMeter
+
+    class C(CoordSocketsMixin):
+        def __init__(self):
+            self.meter = EnergyMeter()
+            self._init_sockets(None)
+    c, t = C(), datetime(2026, 12, 25, 14, 10)
+    c.set_sockets([sock("printer"), sock("lamp")])
+
+    def cycle(wall, w, stale=False):
+        c.socket_readings = {"printer": {"w": w, "stale": stale}}
+        c._account_sockets(t, wall, 0.2)
+    cycle(0, 110.0)
+    cycle(10, 110.0)
+    for i in range(2, 362):
+        cycle(i * 10, 110.0, stale=True)
+    before = c.meter.get("sock:printer_in")
+    cycle(3620, 108.0)
+    cycle(3630, 108.0)
+    assert before == pytest.approx(110 * 10 / 3.6e6) and c.meter.get("sock:printer_in") == pytest.approx(0.110, abs=0.001)
+    day = c.socket_log.day("2026-12-25", "printer")
+    assert day["kwh"][28] == pytest.approx(c.meter.get("sock:printer_in")) and day["cost"] == pytest.approx(day["kwh"][28] * 0.2)
+    cycle(3640, 108.0, stale=True)
+    c.set_sockets([sock("lamp")])
+    assert not c._socket_gaps._gaps, "a socket taken away leaves nothing behind"

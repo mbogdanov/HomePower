@@ -77,4 +77,27 @@ if (fld) {
   p2.remove();
   globalThis.setInterval = realSet; globalThis.clearInterval = realClear;
 }
+// Live updates with only the parts that changed (#873): put together they are the whole view, whatever the page changed itself
+// meanwhile; a HomePower that refuses them is asked for whole views
+{
+  const asked = [], cb = [];
+  let refuse = false;
+  const p = document.createElement("homepower-panel"); document.body.appendChild(p);
+  p.hass = { states: {}, callWS: async (m) => (m.type === "homepower/get" ? payload.get : {}),
+    connection: { subscribeMessage: (f, m) => { asked.push(m); cb.push(f); return refuse ? Promise.reject(new Error("extra keys not allowed")) : Promise.resolve(() => {}); } } };
+  await wait(150);
+  const whole = { ...payload.get.live, paused: false, grid_w: 100, extra: 1 };
+  cb[0](whole);
+  p.live = { ...p.live, paused: true }; p.live.backup = "typed here";            // as its own switches do before the server answers
+  cb[0]({ changed: { grid_w: 250 }, gone: ["extra"] });
+  must("a change goes onto what the server sent", p.live.grid_w === 250 && p.live.paused === false && p.live.backup === whole.backup
+    && !("extra" in p.live) && Object.keys(p.live).length === Object.keys(whole).length - 1, JSON.stringify([p.live.grid_w, p.live.paused, p.live.backup]));
+  cb[0]({ ...whole, grid_w: 7 });
+  must("a whole view replaces everything", p.live.grid_w === 7 && p.live.extra === 1);
+  must("changes are asked for", asked[0].changes === true, JSON.stringify(asked[0]));
+  refuse = true; p._subscribe(); await wait(20);
+  refuse = false; p._subscribe(); await wait(20);
+  must("refused: whole views are asked for next", asked[1].changes === true && !("changes" in asked[2]), JSON.stringify(asked));
+  p.remove();
+}
 process.exit(failures ? 1 : 0);

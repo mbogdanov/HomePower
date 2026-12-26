@@ -293,6 +293,7 @@ class EntityMeterSource:
         ages: dict[str, list[float]] = {}
         each: dict[str, float] = {}           # each channel's age (a circuit's, read as a socket is: core/meters.circuit_sockets)
         counting = False          # a kWh counter that has not moved yet: its power is not known until it does
+        kwh: dict[str, float] = {}
         averaged = False          # a grid channel is a kWh counter: its power is an average over minutes, not a moment
         for c in self.cfg.get("channels", []):
             st = self.hass.states.get(c["entity"])
@@ -302,6 +303,8 @@ class EntityMeterSource:
             unit = st.attributes.get("unit_of_measurement")
             raw[c["key"]] = self.reader.read(f"{self.cfg['meter_id']}:{c['key']}", st.state, unit, now)
             energy = unit_key(unit) in _ENERGY_KWH
+            if (up := self.reader.take_kwh(f"{self.cfg['meter_id']}:{c['key']}")) is not None:
+                kwh[c["key"]] = up
             counting |= raw[c["key"]] is None and energy and _number(st.state)
             averaged |= energy and c["role"] == "grid"
             seen = getattr(st, "last_reported", None) or st.last_updated
@@ -312,6 +315,7 @@ class EntityMeterSource:
         used = ages.get("grid") or ages.get("house") or ages.get("solar")
         r = combine(self.cfg, raw, {"age_s": max(used) if used else None, "averaged": averaged or None,
                                     "channel_age_s": {k: round(v) for k, v in each.items()} or None})
+        r.kwh = kwh
         r.waiting = counting and (not r.online or bool(r.missing))
         if not r.online:
             r.error = ("its sensors are energy (kWh) counters: the power is worked out once they move (15 minutes still counts as none)"
@@ -352,6 +356,11 @@ class EntityMeterSource:
         top = hi * scale if hi > 0 else float(self.cfg.get("rated_w") or 0) or (now or 0.0)
         # never below a few % of its size: a microinverter at 0 W (a Hoymiles' absolute limit takes 0) may stop and not restart
         return now, max(lo * scale, top * OpenDtuMeterSource.MIN_PCT / 100), top
+
+    def limit_step(self) -> float:
+        """The steps the limit goes in, in watts (10 % of an 800 W inverter: 80)."""
+        st, scale = self._limit_scale()
+        return max(0.0, _attr_float(st, "step", 0.0)) * scale
 
     async def limit_set(self, watts: float) -> None:
         st, scale = self._limit_scale()

@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from .core.insights import LoadProfile
     from .core.insights import PlanLog
     from .core.insights import UsageHistory
+    from .core.meter import MeterReader
     from .core.pv_health import PvHealth
     from .core.sanity import RateLearner
     from .core.settings import AppSettings
@@ -57,6 +58,11 @@ class AccountingMixin:
         _whole_draw: Any
         _house_now: Callable[[dict[str, Any]], int | None]
         _divert_power: Any
+        _meter: MeterReader
+        _meter_counts: Any
+        _grid_counter: int
+        grid_source_key: str
+        run_has: Any
         power_eff: Any
         meters: list[tuple[dict[str, Any], Any]]
         meter_readings: dict[str, Any]
@@ -102,20 +108,21 @@ class AccountingMixin:
         if not s.divert_entity:
             await self._divert_power(now_s, False, grid)       # no surplus load any more: its diverter back to its lowest (#367)
             return
-        # While paused HomePower switches nothing on, and lets go of the load if it is running.
-        soc = None if self.paused else self._combined(self.shown_actuals())["soc"]   # a short read failure does not flip the load
+        # While paused, or in a test run (#859), HomePower switches nothing on, and lets go of the load if it is running.
+        idle = self.paused or s.dry_run
+        soc = None if idle else self._combined(self.shown_actuals())["soc"]   # a short read failure does not flip the load
         # what the batteries export (paid export at a peak) is not spare solar: added back, so only solar's export runs the load (#610)
         if grid is not None:
             grid += sum(max(0.0, -(a.power_w or 0.0)) for a in actuals.values() if a.online)
-        cheap = bool((s.divert_cheap and self._cheap_now or self._paid_now) and not self.paused)
+        cheap = bool((s.divert_cheap and self._cheap_now or self._paid_now) and not idle)
         act = self.diverter.decide(now_s, soc, grid, s.divert_export_w, s.divert_min_soc, cheap=cheap)
         load = self.hass.states.get(s.divert_entity)
         if self._divert_restored and load is not None and load.state in ("on", "off"):
             self._divert_restored = False
             if load.state == "off" and self.diverter.on:      # it went off after all: free to be switched on again (#826)
                 self.diverter.on, self.manager.divert_on = False, ""
-        if act == "on" and load is not None and load.state == "unavailable":
-            self.diverter.on, act = False, None         # its switch does not answer: not taken as running, tried again (#826)
+        if act == "on" and (load is None or load.state == "unavailable"):
+            self.diverter.on, act = False, None         # its switch does not answer (#826), or is not there yet (#834): tried again
         if act:
             if act == "on":
                 self._divert_told_off.pop(s.divert_entity, None)
@@ -124,13 +131,20 @@ class AccountingMixin:
             else:
                 await self._divert_off(s.divert_entity, now_s)
             self.hass.async_create_task(self.manager.save_runtime())
-            self._log("divert", f"{s.divert_entity} switched {act} ({('paid to import' if self._paid_now else 'cheap rate' if s.divert_cheap and self._cheap_now else 'surplus solar') if act == 'on' else 'no surplus'})")
-        # a diverter's power following the spare solar (#367); at full power while it runs for the cheap rate or paid import
-        await self._divert_power(now_s, self.diverter.on, grid, cheap and soc is not None)
+            left = act == "off" and s.divert_entity not in self._divert_told_off
+            self._log("divert", f"{s.divert_entity} left on for its appliance run (no surplus)" if left else f"{s.divert_entity} switched {act} ({('paid to import' if self._paid_now else 'cheap rate' if s.divert_cheap and self._cheap_now else 'surplus solar') if act == 'on' else 'no surplus'})")
+        # a diverter's power following the spare solar (#367); at full power while it runs for the cheap rate or paid import, and
+        # while an appliance run has the load on (left at its lowest, the run would heat nothing, #840)
+        run = self.run_has(s.divert_entity)
+        await self._divert_power(now_s, self.diverter.on or run, grid, run or cheap and soc is not None, act == "on")
 
     async def _divert_off(self, ent: str, now_s: float) -> None:
         """The surplus load switched off, and remembered until its switch reads off: one that does not answer at that moment
         takes no command, without an error, and would run on the grid from then on (#826)."""
+        if self.run_has(ent):          # an appliance run has it on: left to that run, which switches it off at its end (#840)
+            self._divert_told_off.pop(ent, None)
+            self.manager.divert_on = ""
+            return
         self._divert_told_off[ent] = now_s
         await self._switch(ent, False)
 
@@ -154,6 +168,25 @@ class AccountingMixin:
             await self.hass.services.async_call("homeassistant", "turn_on" if on else "turn_off", {"entity_id": entity_id})
         except Exception:  # noqa: BLE001 - a missing entity must not affect battery control
             _LOGGER.debug("could not switch %s", entity_id, exc_info=True)
+
+    _grid_from: tuple[str, int] = ("", 0)          # the grid's source last used, and its _grid_counter
+
+    def _grid_counted(self, g_in: float, g_out: float) -> tuple[float, float]:
+        """With a grid meter that counts energy (kWh sensors), the grid energy is what its counters went up by, not the power
+        worked out from them added up again: that reads high with coarse steps and loses energy with slow ones (#848)."""
+        imp, exp = self._meter.take_kwh("imp"), self._meter.take_kwh("exp")
+        got: tuple[float | None, float | None] = (None, None)
+        # (no reading at the moment, a counter that has only just begun to move again: still the meter used last)
+        key, way = self._grid_from = (self.grid_source_key, self._grid_counter) if self.grid_source_key else self._grid_from
+        if key.startswith("meter."):
+            got = self._counts.get(key[6:], ({}, {}))[0].get("grid", got)
+        elif way:
+            got = (imp, exp) if way > 0 else (exp, imp)
+        new = (g_in if got[0] is None else got[0], g_out if got[1] is None else got[1])
+        totals = self.meter.totals
+        for end, was, now_kwh in (("grid_in", g_in, new[0]), ("grid_out", g_out, new[1])):
+            totals[end] = totals.get(end, 0.0) - was + now_kwh
+        return new
 
     def _grid_from_glow(self, g_in: float, g_out: float) -> tuple[float, float]:
         """While a Glow display's live feed sends the meter's own cumulative kWh, the grid energy is what those counters add
@@ -202,7 +235,8 @@ class AccountingMixin:
         steps: dict[str, tuple[float, float]] = {}
         for did, act in actuals.items():
             steps[did] = self.meter.add(f"bat:{did}", wall, act.power_w if act.online else None)
-        g_in, g_out = self.meter.add("grid", wall, grid)
+        self._counts = self._meter_counts()
+        g_in, g_out = self._grid_counted(*self.meter.add("grid", wall, grid))
         g_in, g_out = self._grid_from_glow(g_in, g_out)
         for did, act in actuals.items():
             if act.online and (act.pv_w or 0) > 50 and did not in self.manager.pv_seen:

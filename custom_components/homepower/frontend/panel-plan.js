@@ -17,7 +17,7 @@ export default (U) => {
       const before = out.length;
       this._alertBanner(a, out, nameOf, TEXT);
       const scope = a.startsWith("solaroffline") ? _t("plan.for_this_inverter_only") : a.startsWith("meter") ? _t("plan.for_this_meter_only") : a.startsWith("griddisagree") || a === "tariffdrift" ? "" : _t("plan.for_this_battery_only");
-      if (out.length > before) out[out.length - 1] = out[out.length - 1].replace(/<\/div>$/, ` <span style="white-space:nowrap"><button class="btn sm" data-act="alert-copy" data-key="${esc(a)}" title="${_t("plan.copy_this_alert_s_full_text")}">${_t("plan.copy")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" data-h="24" title="${_t("plan.silence_it_for_a_day_it", { scope })}">${_t("plan.snooze_1_day")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" data-h="168" title="${_t("plan.silence_it_for_7_days_it", { scope })}">${_t("plan.snooze_7_days")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" title="${_t("plan.stop_this_alert_until_you_bring", { scope })}">${_t("plan.suppress")}</button></span></div>`);
+      if (out.length > before) out[out.length - 1] = out[out.length - 1].replace(/<\/div>$/, ` <span style="display:inline-flex;flex-wrap:wrap;gap:4px"><button class="btn sm" data-act="alert-copy" data-key="${esc(a)}" title="${_t("plan.copy_this_alert_s_full_text")}">${_t("plan.copy")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" data-h="24" title="${_t("plan.silence_it_for_a_day_it", { scope })}">${_t("plan.snooze_1_day")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" data-h="168" title="${_t("plan.silence_it_for_7_days_it", { scope })}">${_t("plan.snooze_7_days")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" title="${_t("plan.stop_this_alert_until_you_bring", { scope })}">${_t("plan.suppress")}</button></span></div>`);
     }
     const sup = (this.live.suppressed || []).filter((x) => x.active).length;
     if (sup) out.push(`<div class="banner info">${_t("plan.suppressed_alert_active_settings_alerts_amp", { sup, p0: sup > 1 ? _t("plan.s_are") : _t("plan.is") })}</div>`);
@@ -557,7 +557,7 @@ export default (U) => {
     this._openModal(`<div class="overlay" data-close-bg><div class="modal" role="dialog" aria-label="${_t("plan.goal")}">
       <h2>${isNew ? _t("plan.add_goal") : _t("plan.edit_goal")}</h2><p class="lead">${_t("plan.be_at_a_charge_level_by")}</p>
       <div class="f"><label>${_t("plan.name")}</label><input type="text" id="gl-name" value="${esc(g.id)}" placeholder="${_t("plan.e_g_ready_for_the_morning")}"></div>
-      <h3>${_t("plan.which_batteries")}</h3><div class="checks">${devs.map((d) => `<label><input type="checkbox" name="gl-dev" value="${esc(d.device_id)}" ${sel.has(d.device_id) ? "checked" : ""}>${esc(d.name)}</label>`).join("")}</div>
+      <h3>${_t("plan.which_batteries")}</h3><div class="checks">${this._devChecks("gl-dev", sel)}</div>
       <div class="f"><span class="hint">${_t("plan.leave_all_unticked_for_every_battery")}</span></div>
       <div class="two"><div class="f"><label>${_t("plan.target_charge")}</label><input type="number" id="gl-target" min="1" max="100" value="${g.target_soc}"></div>
         <div class="f"><label>${_t("plan.be_there_by")}</label><input type="time" id="gl-by" value="${g.by}"></div></div>

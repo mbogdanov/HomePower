@@ -74,7 +74,7 @@ export default (U) => {
     const name = (did) => esc((this.data.devices.find((d) => d.device_id === did) || {}).name || did);
     let out = "";
     if (A.warranty) {     // the warranty tracker (#291)
-      const W = A.warranty, kind = (l) => (l.kind === "years" ? _t("insights.years", { limit: l.limit }) : l.kind === "cycles" ? _t("insights.cycles_2", { limit: l.limit }) : _t("insights.mwh", { limit: l.limit }));
+      const W = A.warranty, kind = (l) => (l.kind === "years" ? (l.limit === 1 ? _t("insights.years_one") : _t("insights.years", { limit: l.limit })) : l.kind === "cycles" ? _t("insights.cycles_2", { limit: l.limit }) : _t("insights.mwh", { limit: l.limit }));
       const day = (d) => (d ? esc(String(d).split("-").reverse().join("-")) : "–");     // day-month-year, as the dates are typed
       const rows = Object.entries(W.batteries || {}).flatMap(([did, x]) => x.limits.map((l) => `<tr><td>${name(did)}</td><td>${kind(l)}</td><td>${l.used_pct == null ? "–" : `${l.used_pct}%`}</td><td>${l.kind === "years" || l.reached ? day(l.reached) : x.rate_kwh_day == null ? _t("insights.not_known_yet") : _t("insights.not_at_this_rate")}</td><td class="sub" style="font-size:12px;color:var(--secondary-text-color)">${l.kind === "years" ? "" : x.own_counter ? _t("insights.its_own_counter") : _t("insights.homepower_s_count_since_it_first")}</td></tr>`)).join("");
       const miss = (W.unmatched || []).map(esc).join(", ");
@@ -93,7 +93,7 @@ export default (U) => {
         _t("insights.what_went_in_less_what_came", { p0: A.efficient_first ? _t("insights.the_most_efficient_battery_is_used") : _t("insights.settings_advice_and_extras_can_use") }));
     }
     if (A.peak_import) {
-      const causes = { reserve: _t("insights.at_its_lowest_allowed_charge"), limit: _t("insights.already_giving_all_it_can"), fixed_output: _t("insights.a_fixed_output_below_the_house"), not_discharging: _t("insights.not_discharging_its_own_schedule_or") };
+      const causes = { reserve: _t("insights.at_its_lowest_allowed_charge"), limit: _t("insights.already_giving_all_it_can"), fixed_output: _t("insights.a_fixed_output_below_the_house"), not_discharging: _t("insights.not_discharging_its_own_schedule_or"), following: _t("insights.following_the_house") };
       const rows = A.peak_import.map((r) => `<tr><td>${esc(fmtDay(r.day))}</td><td>${r.kwh} kWh</td><td>${money(r.cost)}</td><td>${esc(r.from)}</td><td>${r.stored_kwh} kWh</td><td>${Object.entries(r.causes).filter(([, c]) => c).map(([did, c]) => `${name(did)}: ${causes[c]}`).join("<br>")}</td></tr>`).join("");
       out += card("mdi:transmission-tower-import", _t("insights.standard_rate_import_with_charge_stored"), rows ? `<div class="tblw"><table class="tbl"><tr><th>${_t("insights.day")}</th><th>${_t("insights.imported")}</th><th>${_t("insights.cost")}</th><th>${_t("insights.from")}</th><th>${_t("insights.stored_then")}</th><th>${_t("insights.why_the_batteries_did_not_cover")}</th></tr>${rows}</table></div>` : `<p class="sub">${_t("insights.none_in_the_last_week")}</p>`,
         _t("insights.grid_energy_bought_outside_the_cheap"));
@@ -104,7 +104,7 @@ export default (U) => {
       let body;
       if (z.needs === "cheap_hours") body = `<p>${_t("insights.needs_the_cheap_rate_hours_settings", { lately })}</p>`;
       else if (z.target_pct == null) body = `<p>${_t("insights.still_learning_your_usual_use", { lately })}</p>`;
-      else body = `<p>${_t("insights.the_day_after_the_cheap_rate", { use_kwh: z.use_kwh, hours: z.hours, p0: z.solar_kwh != null ? _t("insights.less_kwh_of_solar_forecast_of", { solar_kwh: z.solar_kwh, p0: Math.round(z.share * 100) }) : "", margin_pct: z.margin_pct, target_pct: z.target_pct, floor_pct: z.floor_pct })}</p><p>${lately}${z.held_kwh ? ` ${_t("insights.charging_to_would_keep_about_kwh", { target_pct: z.target_pct, held_kwh: z.held_kwh })}` : ""}</p>`;
+      else body = `<p>${_t("insights.the_day_after_the_cheap_rate", { use_kwh: z.use_kwh, hours: z.hours, p0: z.solar_kwh != null ? _t("insights.less_kwh_of_solar_forecast_of", { solar_kwh: z.solar_kwh, p0: Math.round(z.share * 100) }) : "", margin_pct: z.margin_pct, p1: z.given_pct < 100 ? _t("insights.and_the_pct_lost_giving_it_back", { p0: 100 - z.given_pct }) : "", target_pct: z.target_pct, floor_pct: z.floor_pct })}</p><p>${lately}${z.held_kwh ? ` ${_t("insights.charging_to_would_keep_about_kwh", { target_pct: z.target_pct, held_kwh: z.held_kwh })}` : ""}</p>`;
       out += card("mdi:battery-arrow-up-outline", _t("insights.overnight_charge_for_the_next_day"), body,
         z.controlled ? (z.goal_follows ? _t("insights.a_goal_follows_your_usual_use") : _t("insights.for_batteries_homepower_controls_tick_follow")) : _t("insights.advice_only_the_batteries_are_monitor"));
     }
@@ -158,7 +158,7 @@ export default (U) => {
     }
     if (A.soiling) {       // dirty or shaded panels (#415)
       const S = A.soiling, wk = S.weeks.map((w) => `${esc(fmtWeek(w.week))}: ${w.ratio}`).join(" · ");
-      out += card("mdi:solar-panel", _t("insights.soiling_title"), `<p>${S.recent == null || S.usual == null ? _t("insights.soiling_waiting") : _t("insights.soiling_now", { recent: S.recent, usual: S.usual, drop: S.drop_pct })}${S.flagged ? ` <span style="color:var(--hp-warn)">${_t("insights.soiling_flagged")}</span>` : ""}</p>${wk ? `<p class="sub">${wk}</p>` : ""}`,
+      out += card("mdi:solar-panel", _t("insights.soiling_title"), `<p>${S.recent == null || S.usual == null ? _t("insights.soiling_waiting") : _t("insights.soiling_now", { recent: S.recent, usual: S.usual, drop: S.drop_pct })}${S.flagged ? ` <span style="color:var(--hp-warn)">${_t("insights.soiling_flagged")}</span>` : S.chance ? ` ${_t("insights.soiling_chance")}` : ""}</p>${wk ? `<p class="sub">${wk}</p>` : ""}`,
         _t("insights.soiling_foot"));
     }
     if (A.gauge) {         // a charge reading that jumped or stuck (#416)
@@ -191,18 +191,22 @@ export default (U) => {
   },
 
   // Each battery's own lifetime counters against what HomePower counted for it, day by day: a battery whose readings are
-  // being missed (dropping off the network while it works) shows here first.
+  // being missed (dropping off the network while it works) shows here first. A battery that reports no totals of its own is
+  // listed too, with what HomePower counted: left out, it looked like a battery lost (#861).
   _energyCheckCard() {
     const oc = this.live.own_check || {}, k1 = (v) => (v == null ? "–" : (+v).toFixed(1));     // (a figure missing: a dash, #629)
-    const rows = this.data.devices.filter((d) => oc[d.device_id]).map((d) => {
-      const x = oc[d.device_id], days = x.days.slice(-3).reverse();
+    if (!this.data.devices.some((d) => oc[d.device_id])) return "";
+    const total = this.live.energy || {};
+    const rows = this.data.devices.map((d) => {
+      const x = oc[d.device_id];
+      if (!x) return `<tr><td>${esc(d.name)}</td><td>${_t("insights.check_in_all")}</td><td>${_t("insights.check_not_reported")}</td><td>${_t("insights.kwh", { p0: k1(total[`bat:${d.device_id}_in`]), p1: k1(total[`bat:${d.device_id}_out`]) })}</td><td>${_t("insights.check_nothing_to_compare")}</td><td></td></tr>`;
+      const days = x.days.slice(-3).reverse();
       return days.map((r, i) => {
         // (charging alone short is energy missed too: AC-side charging reads more than at the cells, never less)
         const cls = r.counted_pct == null ? "" : r.counted_pct >= 80 && r.counted_pct <= 120 && !(r.in_pct != null && r.in_pct < 80) ? "ok" : "bad";
         return `<tr><td>${i ? "" : esc(d.name)}</td><td>${esc(fmtDay(r.day))}</td><td>${_t("insights.kwh", { p0: k1(r.own_in), p1: k1(r.own_out) })}</td><td>${_t("insights.kwh", { p0: k1(r.hp_in), p1: k1(r.hp_out) })}</td><td class="${cls}">${r.counted_pct == null ? _t("insights.too_little_to_judge") : r.counted_pct + "%"}</td><td>${i || x.round_trip == null ? "" : x.round_trip + "%"}</td></tr>`;
       }).join("");
     }).join("");
-    if (!rows) return "";
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.energy_check")}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.day")}</th><th>${_t("insights.the_battery_counted_in_out")}</th><th>${_t("insights.homepower_counted")}</th><th>${_t("insights.counted_by_homepower")}</th><th>${_t("insights.its_own_round_trip")}</th></tr>${rows}</table></div>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.batteries_that_keep_their_own_lifetime")}</p></div>`;
@@ -269,7 +273,8 @@ export default (U) => {
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.how_much_of_the_time_homepower")}</p></div>`;
   },
 
-  _ecoflowCard() {
+  // Batteries told only to Charge or Hold, picking their own rate, whatever their make (once EcoFlow only: #862).
+  _controlReportCard() {
     const rows = this.data.devices.map((d) => {
       const r = ((this.live.devices || {})[d.device_id] || {}).report;
       if (!r) return "";
@@ -277,7 +282,7 @@ export default (U) => {
       return `<tr><td>${esc(d.name)}</td><td>${_t("insights.of", { worked: r.worked, sent: r.sent })}</td><td>${r.avg_reaction_s == null ? "–" : r.avg_reaction_s + " s"}</td><td>${r.charge_rate_w ? fmtW(r.charge_rate_w) : "–"}</td><td>${r.follows_plan_pct == null ? "–" : r.follows_plan_pct + "%"}</td><td class="${cls}">${esc(r.advice)}</td></tr>`;
     }).join("");
     if (!rows) return "";
-    return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:clipboard-pulse"></ha-icon>${_t("insights.ecoflow_control_report")}</h2>
+    return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:clipboard-pulse"></ha-icon>${_t("insights.battery_control_report")}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.commands_that_worked")}</th><th>${_t("insights.average_reaction")}</th><th>${_t("insights.real_charge_rate")}</th><th>${_t("insights.followed_the_plan")}</th><th>${_t("insights.verdict")}</th></tr>${rows}</table></div>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.built_from_homepower_s_log_of")}</p></div>`;
   },
@@ -322,13 +327,13 @@ export default (U) => {
     const urls = (this._csvUrls ||= new Map());          // one blob per distinct content: not a new one (never freed) on every refresh
     if (!urls.has(csv)) {
       if (urls.size >= 12) { const [k, u] = urls.entries().next().value; URL.revokeObjectURL(u); urls.delete(k); }
-      urls.set(csv, URL.createObjectURL(new Blob([csv], { type: "text/csv" })));
+      urls.set(csv, URL.createObjectURL(U.csvBlob(csv)));
     }
     return `<a class="btn sm" download="${esc(file)}" href="${urls.get(csv)}">${_t("insights.download_csv")}</a>`;
   },
 
   _tariffCsv(t) {
-    const rows = [[_t("insights.tariff"), _t("insights.import_last_days", { days: t.days }), _t("insights.export_earned"), _t("insights.standing"), _t("insights.total")], ...t.tariffs.map((x) => [x.name, x.import_cost, x.export_earned, x.standing, x.total])];
+    const rows = [[_t("insights.tariff"), t.days === 1 ? _t("insights.import_last_days_one") : _t("insights.import_last_days", { days: t.days }), _t("insights.export_earned"), _t("insights.standing"), _t("insights.total")], ...t.tariffs.map((x) => [x.name, x.import_cost, x.export_earned, x.standing, x.total])];
     const m = t.monthly;
     if (m && m.months && m.months.length) {
       const names = Object.keys(m.totals);
@@ -359,11 +364,14 @@ export default (U) => {
 
   _trendCard() {
     const tr = this.live.trend || {};
-    const rows = this.data.devices.filter((d) => ((tr[d.device_id] || {}).days || []).some((r) => r[1] != null || r[2] != null)).map((d) => {
-      const x = tr[d.device_id], f = (i, dp) => x.days.slice(-14).map((r) => (r[i] == null ? "–" : r[i].toFixed(dp))).join(" ");
+    const has = (d, i) => ((tr[d.device_id] || {}).days || []).some((r) => r[i] != null);
+    if (!this.data.devices.some((d) => has(d, 1) || has(d, 2))) return "";
+    // (a battery that reports neither is listed too, saying so: left out, it looked like a battery lost, #863)
+    const rows = this.data.devices.map((d) => {
+      const x = tr[d.device_id], f = (i, dp) => (has(d, i) ? x.days.slice(-14).map((r) => (r[i] == null ? "–" : r[i].toFixed(dp))).join(" ") : _t("insights.check_not_reported"));
+      if (!has(d, 1) && !has(d, 2)) return `<tr><td>${esc(d.name)}</td><td>${f(1, 0)}</td><td>${f(2, 1)}</td><td>–</td></tr>`;
       return `<tr><td>${esc(d.name)}</td><td>${f(1, 0)}</td><td>${f(2, 1)}</td><td>${x.warning ? `<span style="color:var(--hp-err)">${esc(x.warning)}</span>` : x.days.length >= 5 ? _t("insights.steady") : "–"}</td></tr>`;     // (as many days as the check needs, core/insights.HealthTrend)
     }).join("");
-    if (!rows) return "";
     const series = this.data.devices.map((d, i) => ({ key: d.device_id, name: d.name, color: this._color(i), pts: (((tr[d.device_id] || {}).days) || []).filter((r) => r[1] != null).map((r) => ({ t: Date.parse(`${r[0]}T12:00Z`), v: r[1] })) })).filter((s) => s.pts.length >= 2);
     let chart = "";
     if (series.length) {
@@ -525,7 +533,7 @@ export default (U) => {
         ${L.daily && L.daily.self_consumption != null ? tile(_t("insights.solar_used_at_home_today"), `${L.daily.self_consumption}%`, _t("insights.not_exported_to_the_grid")) : ""}
         ${L.daily && L.daily.cheap_share != null ? tile(_t("insights.cheap_rate_share_today"), `${L.daily.cheap_share}%`, _t("insights.of_the_grid_energy_you_imported")) : ""}
         ${L.export && L.export.price_now != null && L.export.buyback != null ? tile(_t("insights.exporting_now_pays"), U.fmtPrice(cur, L.export.price_now), _t("insights.buying_back_costs", { cur: "", p0: U.fmtPrice(cur, L.export.buyback), p1: L.export.pays ? _t("insights.worth_exporting") : "", p2: L.export.on ? "" : _t("insights.paid_export_is_off") })) : ""}
-      </div>${this._solarForecastCard()}${this._tariffCard(cur)}${this._solarStringsCard()}${this._healthCard()}${this._energyCheckCard()}${this._readingsCard()}${this._energyGuideCard()}${this._ecoflowCard()}${this._planCard()}${this._shadowCard()}${this._adviceCards()}${this._monthlyCard()}${this._trendCard()}${this._gridEventsCard()}${this._whatifCard()}
+      </div>${this._solarForecastCard()}${this._tariffCard(cur)}${this._solarStringsCard()}${this._healthCard()}${this._energyCheckCard()}${this._readingsCard()}${this._energyGuideCard()}${this._controlReportCard()}${this._planCard()}${this._shadowCard()}${this._adviceCards()}${this._monthlyCard()}${this._trendCard()}${this._gridEventsCard()}${this._whatifCard()}
       <div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:battery-sync"></ha-icon>${_t("insights.batteries_since_homepower_started_recording")}</h2>
         <div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.charged")}</th><th>${_t("insights.discharged")}</th><th>${_t("insights.round_trip")}</th><th>${_t("insights.cycles")}</th></tr>${rows || ""}</table></div>
         <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.these_are_also_home_assistant_sensors")}</p></div>

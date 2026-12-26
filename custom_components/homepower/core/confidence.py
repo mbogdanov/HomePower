@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 MIN_SAMPLES = 4
+SHORT_PTS = 2         # a middle this near the target is the target: the plan is worked out again all the time
 
 
 def _pct(values: list[float], q: float) -> float:
@@ -38,11 +39,11 @@ def charge_ratios(plan_days: dict[str, dict[str, dict[str, list[float]]]], devic
 def goal_range(soc_now: float, capacity_wh: float, planned_wh: float, target: int, ratios: list[float]) -> dict[str, Any] | None:
     """Where the goal's batteries are likely to finish (% of their capacity): low / mid / high, the target, how many
     half-hours the range is drawn from, and whether the middle falls short. `planned_wh` = the charging planned before the
-    deadline. None with no capacity or too little history."""
+    deadline, less what is lost on the way in. None with no capacity or too little history."""
     if capacity_wh <= 0 or len(ratios) < MIN_SAMPLES:
         return None
 
     def at(q: float) -> int:
         return round(max(0.0, min(100.0, soc_now + 100 * planned_wh * _pct(ratios, q) / capacity_wh)))
     mid = at(0.5)
-    return {"low": at(0.1), "mid": mid, "high": at(0.9), "target": target, "slots": len(ratios), "short": mid < target}
+    return {"low": at(0.1), "mid": mid, "high": at(0.9), "target": target, "slots": len(ratios), "short": mid < target - SHORT_PTS}

@@ -29,6 +29,7 @@ MIN_STEP_PCT = 3.0           # (of the inverter's most output)
 OURS_TOL_W = 10.0
 OURS_TOL_PCT = 2.0
 EVERY_S = 30.0               # how often the limits are looked at
+SETTLE_S = 300.0             # how long an inverter (or its integration) may still show the limit it had before the last one sent
 
 
 class CurtailError(Exception):
@@ -55,6 +56,15 @@ def held_dump(held: dict[str, Held]) -> dict[str, dict[str, float | None]]:
     return {k: {"base": h.base, "set_to": h.set_to} for k, h in held.items()}
 
 
+def sent_from(v: Any) -> tuple[float, None, Held | None] | None:
+    """A limit sent before a restart and not shown by then: (the limit it showed, when: not known, held if it was put back)."""
+    try:
+        before = float(v["before"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (before, None, held_from(v.get("held"))) if 0 <= before < 1e6 else None
+
+
 @dataclass
 class Inverter:
     id: str
@@ -62,14 +72,15 @@ class Inverter:
     min_w: float             # the lowest limit it takes
     max_w: float             # its most output (the highest limit)
     solar_w: float | None    # what it gives now
+    step: float = 0.0        # the steps its limit goes in (W), where they are known
 
 
 def step_w(inv: Inverter) -> float:
-    return max(MIN_STEP_W, inv.max_w * MIN_STEP_PCT / 100)
+    return max(MIN_STEP_W, inv.max_w * MIN_STEP_PCT / 100, inv.step)
 
 
 def is_ours(inv: Inverter, h: Held) -> bool:
-    return inv.limit_w is None or abs(inv.limit_w - h.set_to) <= max(OURS_TOL_W, inv.max_w * OURS_TOL_PCT / 100)
+    return inv.limit_w is None or abs(inv.limit_w - h.set_to) <= max(OURS_TOL_W, inv.max_w * OURS_TOL_PCT / 100, inv.step / 2 + 1)
 
 
 def allowance(active: bool, export_price: float | None, export_limit_w: int | None) -> float | None:

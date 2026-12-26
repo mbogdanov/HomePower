@@ -9,13 +9,17 @@ string failing suddenly; this catches the whole array fading. A forecast service
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any
+from math import sqrt
+from statistics import median
+from typing import Any, cast
 
 MIN_FORECAST_KWH = 2.0       # days forecast below this are too dull to judge
 RECENT_DAYS = 14
 BASE_DAYS = 42               # the period before the recent one that sets the usual ratio
 MIN_RECENT, MIN_BASE = 5, 10
-DROP_PCT = 15.0              # a fall this large is flagged
+DROP_PCT = 15.0              # a fall this large is flagged ...
+CLEAR = 4.0                  # ... when it is also this many times what the days' own scatter makes of it: with a forecast 20 % out from
+#                              day to day a clean array was said to be dirty five times a year (#883)
 
 
 def _ratios(rows: dict[str, tuple[float | None, float | None]], first: date, last: date) -> list[float]:
@@ -35,8 +39,14 @@ def _top(ratios: list[float]) -> float:
     return s[min(len(s) - 1, int(len(s) * 0.75))]
 
 
+def _by_chance(recent: list[float], base: list[float]) -> float:
+    """How far apart (%) the two periods can easily be when nothing has changed: from how much the days differ within each."""
+    off = [abs(x / median(part) - 1) for part in (recent, base) for x in part]
+    return 100.0 * CLEAR * 1.483 * median(off) * sqrt(1 / len(recent) + 1 / len(base))
+
+
 def check(rows: dict[str, tuple[float | None, float | None]], today: str) -> dict[str, Any]:
-    """{"recent": ratio, "usual": ratio, "drop_pct", "flagged", "weeks": [{"week": first day, "ratio"}...]}; the ratios
+    """{"recent": ratio, "usual": ratio, "drop_pct", "flagged", "chance" (a large fall, but no larger than chance makes it), "weeks": [{"week": first day, "ratio"}...]}; the ratios
     None until there are enough good days. `rows`: day -> (forecast kWh, measured kWh); today itself is left out."""
     end = date.fromisoformat(today) - timedelta(days=1)
     recent = _ratios(rows, end - timedelta(days=RECENT_DAYS - 1), end)
@@ -44,6 +54,8 @@ def check(rows: dict[str, tuple[float | None, float | None]], today: str) -> dic
     r = _top(recent) if len(recent) >= MIN_RECENT else None
     u = _top(base) if len(base) >= MIN_BASE else None
     drop = round(100 * (1 - r / u), 1) if r is not None and u is not None and u > 0 else None
+    fell = drop is not None and drop >= DROP_PCT
+    flagged = fell and cast(float, drop) >= _by_chance(recent, base)
     weeks = []
     for w in range(7, -1, -1):
         a = end - timedelta(days=7 * w + 6)
@@ -51,7 +63,7 @@ def check(rows: dict[str, tuple[float | None, float | None]], today: str) -> dic
         if got:
             weeks.append({"week": a.isoformat(), "ratio": round(_top(got), 2), "days": len(got)})
     return {"recent": None if r is None else round(r, 2), "usual": None if u is None else round(u, 2), "drop_pct": drop,
-            "flagged": drop is not None and drop >= DROP_PCT, "weeks": weeks}
+            "flagged": flagged, "chance": fell and not flagged, "weeks": weeks}
 
 
 def message(v: dict[str, Any]) -> str:

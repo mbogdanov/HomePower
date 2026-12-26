@@ -126,14 +126,30 @@ def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
 
 # the live view last built for a cycle's push, (cycle token, coordinator, view): the pages open at once share it (#605); a
 # page's first push (cycle None) is built for it
-_VIEW: dict[str, tuple[object, Callable[[], Any], dict[str, Any]]] = {}
+_VIEW: dict[str, tuple[object, Callable[[], Any], dict[str, Any], dict[str, bytes]]] = {}
 
 
-@websocket_api.websocket_command({vol.Required("type"): "homepower/subscribe"})
+def _packed(view: dict[str, Any], into: dict[str, bytes]) -> dict[str, bytes]:
+    """Each part of the live view as JSON (worked out once for all the pages open), to tell which parts changed since the last
+    update. The parts themselves cannot be compared: some are HomePower's own lists, changed in place."""
+    if not into:
+        from homeassistant.helpers.json import json_bytes
+
+        try:
+            into.update({k: json_bytes(v) for k, v in view.items()})
+        except (TypeError, ValueError):          # something JSON has no form for: whole views, as Home Assistant sends them
+            return {}
+    return into
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/subscribe", vol.Optional("changes", default=False): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Push the live view whenever the control loop finishes a cycle."""
+    """Push the live view whenever the control loop finishes a cycle. With `changes` (a page that asks for them): the whole view
+    first, then only the parts that changed ({"changed": {...}, "gone": [...]}), well under half of it (#873)."""
+    sent: dict[str, bytes] = {}
+
     @callback
     def push(cycle: object = None) -> None:
         # Looked up every time: after the integration is reloaded there is a new control loop to follow.
@@ -142,7 +158,7 @@ async def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConn
         if coord:
             last = _VIEW.get("last")
             if cycle is not None and last is not None and last[0] is cycle and last[1]() is coord:
-                view = last[2]           # another page open on the same cycle: the view already built (#605)
+                view, packed = last[2], last[3]           # another page open on the same cycle: the view already built (#605)
             else:
                 try:
                     view = coord.view()
@@ -150,12 +166,20 @@ async def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConn
                 except Exception:  # noqa: BLE001 - never let a drawing bug escape into Home Assistant's dispatcher every cycle
                     coord._log_failure("live view", "could not build the panel's live view")
                     return
+                packed = {}
                 if cycle is not None:
-                    _VIEW["last"] = (cycle, weakref.ref(coord), view)     # (not keeping an unloaded one alive)
+                    _VIEW["last"] = (cycle, weakref.ref(coord), view, packed)     # (not keeping an unloaded one alive)
             from . import ASSET_TAG
             # Home Assistant subscribes a page again after a restart: the first push tells a page with older panel files
             view["asset_tag"] = ASSET_TAG
-            connection.send_message(websocket_api.event_message(msg["id"], view))
+            event = view
+            if msg.get("changes"):
+                now = _packed(view, packed)
+                if sent and now:
+                    event = {"changed": {k: view[k] for k, v in now.items() if sent.get(k) != v}, "gone": [k for k in sent if k not in now]}
+                sent.clear()
+                sent.update(now)
+            connection.send_message(websocket_api.event_message(msg["id"], event))
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATE, push)
     connection.send_result(msg["id"])

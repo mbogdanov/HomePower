@@ -334,7 +334,7 @@ async def main():
     await hass.async_block_till_done()
     assert not coord.heat_held and calls[-1] == {"entity_id": "water_heater.tank", "temperature": 50.0}, calls
     hass.states.async_remove("water_heater.tank")
-    # a thermostat taking whole degrees, then switched off while lowered: left alone, and not put back
+    # a thermostat taking whole degrees, then switched off while lowered: left alone, and put back once it is on again (#831)
     hass.services.async_register("climate", "set_temperature", set_temp)
     hass.states.async_set("climate.lounge", "heat", {"temperature": 20.5, "target_temp_step": 1, "min_temp": 7, "max_temp": 30})
     save(heat_entities="climate.lounge")
@@ -346,16 +346,16 @@ async def main():
     assert calls[n:] == [{"entity_id": "climate.lounge", "temperature": 19.0}], calls[n:]
     hass.states.async_set("climate.lounge", "off", {"temperature": 19.0, "target_temp_step": 1})
     await coord._heat_storage(now, 4100.0, agile)
-    assert "climate.lounge" not in coord.heat_held and len(calls) == n + 1
+    assert coord.heat_held["climate.lounge"].base == 20.5 and len(calls) == n + 1
     await coord._heat_storage(now, 4200.0, agile)       # (off: nothing)
     hass.states.async_set("climate.lounge", "heat", {"temperature": 19.0, "target_temp_step": 1})
     coord.heat_held["climate.lounge"] = __import__("custom_components.homepower.core.heatstore", fromlist=["x"]).Held(19.0, 19.0, "cut")
     await coord._release_heat()                          # (already at the user's own: nothing to send)
     hass.states.async_set("climate.lounge", "off", {"temperature": 18.0})
     coord.heat_held["climate.lounge"] = __import__("custom_components.homepower.core.heatstore", fromlist=["x"]).Held(20.0, 18.0, "cut")
-    await coord._release_heat()                          # (switched off: not switched on to put it back)
+    await coord._release_heat()                          # (switched off: not switched on to put it back, but kept for when it is on)
     await hass.async_block_till_done()
-    assert len(calls) == n + 1 and not coord.heat_held, calls[n:]
+    assert len(calls) == n + 1 and coord.heat_held.pop("climate.lounge").base == 20.0, calls[n:]
     coord._rates = lambda: flat
     save(heat_entities="")
     print("heat     :", [c["temperature"] for c in calls])
@@ -527,6 +527,10 @@ async def main():
     years = [m for _w, m in sent[n:] if m["message"].startswith("2026 (")]
     assert len(years) == 1, sent[n:]
     assert "2026" in coord.more_view(jan1)["year"], coord.more_view(jan1)
+    n = len(sent)
+    for year, day, late in ((2028, 9, 1), (2029, 20, 1)):                         # off on 1 January: sent late, not after weeks
+        await coord._more_messages(datetime(year, 1, day, 9, tzinfo=now.tzinfo))
+        assert len([1 for _w, m in sent[n:] if "in 2027" in m["message"] or "in 2028" in m["message"]]) == late, sent[n:]
     coord._event_state.pop("year_sent")
     coord.month_archive.months.clear()
     coord.ledger.days.pop("2026-03-05")

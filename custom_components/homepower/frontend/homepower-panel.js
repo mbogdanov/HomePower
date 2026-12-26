@@ -181,9 +181,18 @@ class HomePowerPanel extends HTMLElement {
   _subscribe() {
     // the old subscription (if any) is dropped first; it may already be dead (Home Assistant restarted), so failing is fine
     if (this._unsub) this._unsub.then?.((u) => { try { Promise.resolve(u()).catch(() => {}); } catch (e) { /* already gone */ } }, () => {});
-    const p = this._hass.connection.subscribeMessage((ev) => { this._checkVersion(ev.asset_tag); this.live = ev; this._liveAt = Date.now(); if (ev.paused !== undefined) this.data.paused = ev.paused; this._tick(true); this._followConfig(ev.config_tag); }, { type: "homepower/subscribe" });
+    const p = this._hass.connection.subscribeMessage((msg) => { const ev = this._received(msg); this._checkVersion(ev.asset_tag); this.live = ev; this._liveAt = Date.now(); if (ev.paused !== undefined) this.data.paused = ev.paused; this._tick(true); this._followConfig(ev.config_tag); }, this._allParts ? { type: "homepower/subscribe" } : { type: "homepower/subscribe", changes: true });
     this._unsub = p;
-    Promise.resolve(p).catch(() => { if (this._unsub === p) this._unsub = null; });   // refused (still starting): subscribe again later
+    Promise.resolve(p).catch(() => { this._allParts = !this._allParts; if (this._unsub === p) this._unsub = null; });   // refused (still starting): subscribe again later
+  }
+
+  // A live update: the whole view, or only its parts that changed since the last one (#873). They go onto what the server sent,
+  // not onto this.live, which this page may have changed itself meanwhile. (An older HomePower, its files updated and Home
+  // Assistant not restarted yet, refuses "changes": the next try asks for whole views.)
+  _received(msg) {
+    this._sent = msg.changed ? { ...this._sent, ...msg.changed } : msg;
+    for (const k of msg.gone || []) delete this._sent[k];
+    return { ...this._sent };
   }
 
   // Something was changed elsewhere (another tab, a phone, the Configure dialog): this page takes it over, so that its next

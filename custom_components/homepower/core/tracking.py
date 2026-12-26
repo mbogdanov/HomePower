@@ -58,10 +58,16 @@ class OwnCounters:
     def forget(self, did: str) -> None:
         self.days.pop(did, None)
 
-    def latest(self, days: tuple[str, ...]) -> dict[str, tuple[float, float]]:
-        """Each battery's own totals as last kept on the newest of these days it reported them (#695)."""
-        return {did: (kept[day]["own"][0], kept[day]["own"][1])
-                for did, kept in self.days.items() if (day := max((d for d in days if d in kept), default=None)) is not None}
+    def latest(self, since: str, read: dict[str, dict[str, dict[str, float]]]) -> dict[str, tuple[float, float]]:
+        """Each battery's own totals as last kept (#695): those from before the day `since` only while it has not been read on
+        a day after them (Home Assistant off, or the battery out of reach, for days: #878). Read without them, it has stopped
+        reporting them. `read`: Availability.days."""
+        out = {}
+        for did, kept in self.days.items():
+            day = max(kept, default="")
+            if day and (day >= since or not any(d > day and r["ok_s"] > 0 for d, r in read.get(did, {}).items())):
+                out[did] = (kept[day]["own"][0], kept[day]["own"][1])
+        return out
 
     def dump(self) -> dict[str, Any]:
         return self.days

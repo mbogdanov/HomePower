@@ -89,6 +89,7 @@ def test_hundredths_of_other_currencies_are_known():
     from core.rates import unit_kind
     for u in ("Rp./kWh", "Rp/kWh", "gr/kWh", "øre/kWh", "ct/kWh", "p/kWh"):
         assert unit_kind(u) == "pence", u
+    assert unit_kind("GBp/kWh") == unit_kind(" GBp / kWh") == "pence" and unit_kind("GBP/kWh") == unit_kind("gbp/kWh") == "main"        # (#856)
     for u in ("CHF/kWh", "PLN/kWh", "zł/kWh", "kr/kWh", "Kr./kWh", "DKK/kWh", "Ft/kWh", "Kč/kWh", "EUR/MWh"):
         assert unit_kind(u) == "main", u
 
@@ -306,6 +307,39 @@ def test_load_rule_blocks_discharge_but_not_override():
     assert r.wants["a"].mode is Mode.HOLD
     r = compute(world([dev()], overrides={"a": Desired(Mode.DISCHARGE, 1000)}, load_blocks={"discharge"}))
     assert r.wants["a"].mode is Mode.DISCHARGE
+
+
+def test_load_rule_holds_a_battery_on_its_own_control():
+    """#843: self-use follows the house, the car included."""
+    def mode(d, **kw):
+        r = compute(world([d], load_blocks=kw.pop("blocks", {"discharge"}), **kw))
+        return r.wants["a"].mode if "a" in r.wants else None
+    feeding = dev(power=-3000.0)
+    held = replace(dev(mode=Mode.HOLD, release=True), commanded=Mode.HOLD)
+    assert mode(feeding, grid_w=4000.0) is mode(feeding) is mode(held, grid_w=7000.0) is mode(held) is Mode.HOLD
+    assert mode(held, grid_w=7000.0, blocks=set()) is mode(held, grid_w=-500.0) is Mode.AUTO             # over, or solar to spare
+    assert mode(held, grid_w=-100.0) is Mode.HOLD and mode(dev(), grid_w=-100.0) is None                 # (no switching around nothing)
+    assert mode(feeding, grid_w=4000.0, blocks={"charge"}) is None
+    assert mode(dev(power=2000.0), grid_w=9000.0) is None                                                # charging itself
+    sunny = replace(held, actual=replace(held.actual, power_w=2500.0, pv_w=2500.0))
+    assert mode(sunny, grid_w=7000.0) is Mode.HOLD                                                       # held, charged by its own panels
+    assert mode(dev(power=-3000.0, controllable=False), grid_w=4000.0) is None
+    assert mode(replace(feeding, actual=replace(feeding.actual, off_grid=True)), grid_w=None) is None    # it runs the house
+    assert mode(feeding, grid_w=4000.0, schedules=[sched(mode=Mode.AUTO, power=None)]) is Mode.HOLD
+    assert mode(feeding, grid_w=4000.0, overrides={"a": Desired(Mode.AUTO)}) is Mode.AUTO                # the user's own word
+
+
+def test_a_dull_day_reserve_holds_a_battery_on_its_own_control():
+    """#844: not only the discharging HomePower asked for stops at the reserve."""
+    def told(soc, held=False, **kw):
+        d = dev(soc=soc, power=0.0 if held else -800.0, mode=Mode.HOLD if held else Mode.AUTO, release=held)
+        r = compute(world([replace(d, commanded=Mode.HOLD) if held else d], **{"reserve_floor_pct": 40, "grid_w": 0.0, **kw}))
+        return (r.wants["a"].mode, r.reasons["a"]) if "a" in r.wants else None
+    at = (Mode.HOLD, "held at the reserve of 40%")
+    assert told(41) == told(20) == told(42.5, True, grid_w=800.0) == told(41, grid_w=None) == at
+    assert told(43) is None and told(5, reserve_floor_pct=0) is None and told(None) is None
+    assert told(41, True, grid_w=-900.0)[0] is Mode.AUTO and told(43.5, True, grid_w=800.0)[0] is Mode.AUTO    # solar to spare; charged
+    assert told(12, reserve_floor_pct=10) is None                                   # (no higher than its own minimum)
 
 
 def test_backup_mode_charges_to_reserve_and_raises_discharge_floor():
@@ -623,6 +657,8 @@ def test_whatif_more_battery_and_more_solar():
     sunnier = simulate(days, t, 5, 2.5, reserve_pct=10, cheap_pct=0, solar_pct=200)
     assert sunnier["import_kwh"] < simulate(days, t, 5, 2.5, reserve_pct=10, cheap_pct=0)["import_kwh"]
     assert simulate(days, t, 5, 2.5, solar_pct=0)["export_kwh"] == 0
+    lossy = simulate(days, t, 5, 2.5, reserve_pct=10, cheap_pct=100, one_way=0.8)      # a battery that loses more saves less (#877)
+    assert lossy["cost"] > base["cost"] and lossy["import_kwh"] > base["import_kwh"]
     assert simulate(days, t, 0, 2.5, extra_kwh=5) == simulate(days, t, 0, 2.5)    # no battery to grow from: nothing changes
 
 

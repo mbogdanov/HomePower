@@ -11,7 +11,7 @@ Everything here only records and works out figures; the coordinator decides what
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from math import ceil
 from statistics import median
 from typing import Any
@@ -97,8 +97,8 @@ class LossLog:
         if stored_kwh is not None and power_w is not None and abs(power_w) < IDLE_W:
             if last is not None and 0 < wall - last[1] <= MAX_STEP_S:
                 r["idle_s"] = (r.get("idle_s") or 0.0) + wall - last[1]       # how long it sat idle: its drain is per hour of that
-                if stored_kwh < last[0]:
-                    r["idle"] = (r["idle"] or 0.0) + last[0] - stored_kwh
+                # its net fall: a level that moves a tenth up and down loses nothing (only the falls gave 9 % a day, #849)
+                r["idle"] = (r["idle"] or 0.0) + last[0] - stored_kwh
             self._idle[did] = (stored_kwh, wall)
         _trim(self.days, self.KEEP_DAYS)
 
@@ -124,7 +124,7 @@ class LossLog:
             rows.append({"day": day, "in_kwh": round(r["in"] or 0.0, 2), "out_kwh": round(r["out"] or 0.0, 2),
                          "loss_kwh": None if loss is None else round(loss, 2),
                          "cost": None if loss is None or price is None else round(loss * price, 3),
-                         "idle_kwh": round(r["idle"] or 0.0, 2), "idle_h": round((r.get("idle_s") or 0.0) / 3600, 2)})
+                         "idle_kwh": round(max(0.0, r["idle"] or 0.0), 2), "idle_h": round((r.get("idle_s") or 0.0) / 3600, 2)})
         if not rows:
             return {"days": [], "loss_kwh_day": None, "cost_day": None, "idle_kwh_day": None, "share": None,
                     "left_out": left_out} if left_out else None
@@ -272,13 +272,17 @@ class PowerEff:
 
 # ---------------------------------------------------------------- import at the standard rate while charge is stored (#257)
 
-CAUSES = ("reserve", "limit", "fixed_output", "not_discharging")
+CAUSES = ("reserve", "limit", "fixed_output", "not_discharging", "following")
+# "following" is counted when the output has just moved. On four real batteries an output that follows the house moves in 5 to 30 %
+# of the readings and a fixed one in 1 % at most, so this share of them tells the two apart (#874).
+FOLLOWS_W, FOLLOWS_SHARE, FOLLOWS_OF, FOLLOWS_MIN = 50.0, 0.15, 0.04, 3
 CAUSE_TEXT = {"reserve": "at its lowest allowed charge", "limit": "already giving all it can",
-              "fixed_output": "giving a fixed output below the house's use", "not_discharging": "not discharging (its own schedule or mode)"}
+              "fixed_output": "giving a fixed output below the house's use", "not_discharging": "not discharging (its own schedule or mode)",
+              "following": "following the house's use, a few seconds behind"}
 
 
-def import_cause(soc: float | None, floor_pct: float, power_w: float | None, max_discharge_w: float) -> str | None:
-    """Why a battery is not covering the house's import: None when it cannot tell (no charge level)."""
+def import_cause(soc: float | None, floor_pct: float, power_w: float | None, max_discharge_w: float, was_w: float | None = None) -> str | None:
+    """Why a battery is not covering the house's import: None when it cannot tell (no charge level). `was_w`: its power a cycle ago."""
     if soc is None:
         return None
     if soc <= floor_pct + 2:
@@ -286,6 +290,9 @@ def import_cause(soc: float | None, floor_pct: float, power_w: float | None, max
     p = -(power_w or 0.0)
     if max_discharge_w > 0 and p >= 0.9 * max_discharge_w:
         return "limit"
+    was = -(was_w or 0.0)
+    if min(p, was) > 30 and abs(p - was) > max(FOLLOWS_W, FOLLOWS_SHARE * max(p, was)):
+        return "following"
     return "fixed_output" if p > 30 else "not_discharging"
 
 
@@ -331,7 +338,13 @@ class PeakImport:
 
     @staticmethod
     def main_cause(r: dict[str, Any], did: str) -> str | None:
-        per = r["causes"].get(did) or {}
+        per = dict(r["causes"].get(did) or {})
+        moved, still = per.pop("following", 0), per.get("fixed_output", 0)
+        if moved >= FOLLOWS_MIN and moved >= FOLLOWS_OF * (moved + still):
+            per.pop("fixed_output", None)                 # between two moves it was following just the same
+            per["following"] = moved + still
+        elif moved:
+            per["fixed_output"] = moved + still
         return max(per, key=lambda c: (per[c], -CAUSES.index(c))) if per else None
 
     def view(self, days: int = 7) -> list[dict[str, Any]]:
@@ -450,13 +463,14 @@ def yearly_cost(watts: float, price: float | None) -> float | None:
 
 
 def sized_target(use_kwh: float | None, solar_kwh: float | None, share: float, capacity_kwh: float, floor_pct: float,
-                 margin_pct: float) -> int | None:
+                 margin_pct: float, given: float = 1.0) -> int | None:
     """The overnight charge level that covers the coming day's use after the cheap rate, less the solar that will reach the
-    batteries, plus a margin, on top of the batteries' floor (#258). None until the usual use is known."""
+    batteries, plus a margin, on top of the batteries' floor (#258). `given`: the part of the energy stored that comes out
+    again (#877). None until the usual use is known."""
     if use_kwh is None or capacity_kwh <= 0:
         return None
     need = max(0.0, use_kwh * (1 + margin_pct / 100) - max(0.0, solar_kwh or 0.0) * share)
-    return int(max(floor_pct, min(100, ceil(floor_pct + 100 * need / capacity_kwh))))
+    return int(max(floor_pct, min(100, ceil(floor_pct + 100 * need / given / capacity_kwh))))
 
 
 # ---------------------------------------------------------------- storm from a number (#261)
@@ -514,7 +528,8 @@ def outage_window(spans: list[tuple[datetime, datetime, str]], now: datetime, le
     if not ahead:
         return None
     a, b, name = ahead[0]
-    active = a - timedelta(hours=lead_h) <= now
+    # (in UTC: taken off the local time, the hours before it are one out over a clock change, #857)
+    active = a.astimezone(timezone.utc) - timedelta(hours=lead_h) <= now
     return {"start": a.isoformat(), "end": b.isoformat(), "summary": name, "active": active, "under_way": a <= now}
 
 
@@ -576,11 +591,12 @@ class FrostLog:
         return (round(median(cold), 2) if cold else None), len(cold)
 
 
-def frost_floor_pct(reserve_kwh: float, capacity_kwh: float, base_pct: float) -> int:
-    """The charge level that keeps `reserve_kwh` above the batteries' own floor."""
+def frost_floor_pct(reserve_kwh: float, capacity_kwh: float, base_pct: float, given: float = 1.0) -> int:
+    """The charge level that keeps `reserve_kwh` for the heater above the batteries' own floor. `given`: the part of what is
+    stored that comes out (#877)."""
     if capacity_kwh <= 0 or reserve_kwh <= 0:
         return 0
-    return int(min(100, ceil(base_pct + 100 * reserve_kwh / capacity_kwh)))
+    return int(min(100, ceil(base_pct + 100 * reserve_kwh / given / capacity_kwh)))
 
 
 # ---------------------------------------------------------------- appliance runs (#262)
@@ -691,7 +707,7 @@ def delay_value(start: datetime, now: datetime, unit: str | None, lo: float, hi:
     """What to set an appliance's own delay-start number to so that it starts at `start` (its unit: h, min or s), and "long"
     when that is cut to the longest delay it allows (it starts earlier than planned) or "short" when it is raised to its
     shortest (later than planned). Rounded down to its step, so otherwise it never starts later than planned."""
-    secs = max(0.0, (start - now).total_seconds())
+    secs = max(0.0, (start.astimezone(timezone.utc) - now.astimezone(timezone.utc)).total_seconds())     # real hours, over a clock change too (#860)
     u = str(unit or "h").strip().lower()
     v = secs / 3600 if u in ("h", "hr", "hrs", "hour", "hours") else secs if u in ("s", "sec", "secs", "second", "seconds") else secs / 60
     st = step if step > 0 else 1.0

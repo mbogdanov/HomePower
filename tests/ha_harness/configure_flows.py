@@ -148,6 +148,11 @@ async def main():
     print("sched edit:", r["type"], sc["start"], sc["source"], sc["power_w"], sc["target_soc"], sc["priority"], sc["enabled"])
     assert (sc["start"], sc["end"], sc["source"], sc["power_w"], sc["enabled"]) == ("11:00", "16:00", "both", 2500, False)
     assert sc["target_soc"] is None, "a cleared optional field is cleared"
+    sc["device_ids"] = ["gone"]                      # a battery that is not here: kept, never widened to every battery (#876)
+    r = await f.async_step_edit_schedule_form()
+    r = await f.async_step_edit_schedule_form(r["data_schema"]({"mode": "charge", "start": "11:00:00", "end": "16:00:00"}))
+    assert mgr.schedules["Sun"]["device_ids"] == ["gone"], mgr.schedules["Sun"]
+    mgr.schedules["Sun"]["device_ids"] = []
     assert sc["priority"] == 3 and sc["total_power_w"] == 4000, "fields the form does not show are kept"
 
     # ---- the heads-ups the panel shows on saving are shown here too (#368); none: the flow just closes

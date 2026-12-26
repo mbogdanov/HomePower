@@ -59,6 +59,14 @@ export default (U) => {
       <p class="sub" style="color:var(--secondary-text-color);font-size:13px;margin-top:16px">${_t("schedules.when_several_schedules_overlap_the_higher")}</p>${apps}`;
   },
 
+  // The batteries' boxes of a schedule's or goal's form. One it names that is not here (deleted meanwhile, or left out of a
+  // restore) stays, ticked: without it nothing would be ticked, which means every battery (#876).
+  _devChecks(name, sel) {
+    const devs = this.data.devices, gone = [...sel].filter((id) => !devs.some((d) => d.device_id === id));
+    return [...devs.map((d) => [d.device_id, d.name]), ...gone.map((id) => [id, _t("schedules.name_not_in_homepower", { name: id })])].map(([id, label]) =>
+      `<label><input type="checkbox" name="${name}" value="${esc(id)}" ${sel.has(id) ? "checked" : ""}>${esc(label)}</label>`).join("");
+  },
+
   _scheduleModal(s, isNew) {
     const devs = this.data.devices;
     const maxP = Math.max(1000, s.power_w || 0, ...devs.map((d) => Math.max(d.max_charge_w, d.max_discharge_w)));
@@ -69,7 +77,7 @@ export default (U) => {
       <h2>${isNew ? _t("schedules.add_schedule") : _t("schedules.edit_schedule")}</h2><p class="lead">${_t("schedules.what_should_your_batteries_do_and")}</p>
       <div class="f"><label>${_t("schedules.name")}</label><input type="text" id="s-name" value="${esc(s.id)}" placeholder="${_t("schedules.e_g_cheap_rate_overnight_charge")}"></div>
       <h3>${_t("schedules.which_batteries")}</h3>
-      <div class="checks">${devs.map((d) => `<label><input type="checkbox" name="s-dev" value="${esc(d.device_id)}" ${sel.has(d.device_id) ? "checked" : ""}>${esc(d.name)}</label>`).join("")}</div>
+      <div class="checks">${this._devChecks("s-dev", sel)}</div>
       <div class="f"><span class="hint">${_t("schedules.leave_all_unticked_to_apply_to")}</span></div>
       <h3>${_t("schedules.what_to_do")}</h3>
       <div class="seg-pick">${Object.entries(MODES).map(([k, m]) => `<label style="--c:${m.color}"><input type="radio" name="s-mode" value="${k}" ${s.mode === k ? "checked" : ""}><ha-icon icon="${m.icon}" style="color:${U.INK[k] || m.color}"></ha-icon><span>${m.label}</span></label>`).join("")}</div>

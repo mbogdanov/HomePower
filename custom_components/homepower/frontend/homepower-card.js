@@ -85,10 +85,17 @@ class HomePowerCard extends HTMLElement {
     const id = this._config && this._config.entity;
     if (id) return states[id];
     const known = this._autoId && states[this._autoId];       // found once, then looked up directly (the scan covers every entity)
-    if (known && known.attributes && known.attributes.homepower === true) return known;
-    const found = Object.values(states).find((s) => s.entity_id.startsWith("sensor.") && s.attributes && s.attributes.homepower === true && Array.isArray(s.attributes.batteries));
+    if (known && (known.state === "unavailable" || known.attributes && known.attributes.homepower === true)) return known;
+    const found = Object.values(states).find((s) => s.entity_id.startsWith("sensor.") && s.attributes && s.attributes.homepower === true && Array.isArray(s.attributes.batteries)) || this._silent(states);
     this._autoId = found ? found.entity_id : null;
     return found;
+  }
+
+  // Unavailable (no battery answers, HomePower is reloading), Home Assistant gives it no attributes to know it by: found by its
+  // name in Home Assistant's list of entities, so the card shows no reading and not that there is no such sensor (#865).
+  _silent(states) {
+    const e = Object.values((this._hass || {}).entities || {}).find((x) => x.platform === "homepower" && x.translation_key === "home_battery");
+    return e && states[e.entity_id];
   }
 
   _ring(soc) {
@@ -113,7 +120,7 @@ class HomePowerCard extends HTMLElement {
     const title = this._config.title || (one ? one.name : want) || _t("card.home_battery");
     if (!st) {
       body = `<div class="empty">${_t("card.no_homepower_battery_sensor_found_set")}</div>`;
-    } else if (want && !one) {
+    } else if (want && !one && st.state !== "unavailable") {
       body = `<div class="empty">${_t("card.no_battery_called", { p0: esc(want) })}</div>`;
     } else if (one) {
       const p = one.power_w || 0, kind = !one.online ? _t("card.offline") : Math.abs(p) < 20 ? _t("card.idle") : p > 0 ? _t("card.charging") : _t("card.discharging");

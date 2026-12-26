@@ -8,6 +8,7 @@ number is shown as the register holds it, so nothing is presented with a guessed
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 
 import re
@@ -19,7 +20,7 @@ _TEXT = re.compile(r"model name|serial number|software version|hardware version|
 _SIGNED = re.compile(r"power|control|setpoint|temperature", re.I)
 _WATTS = re.compile(r"^(pv power|3rd-party pv power|battery power|load power|grid power|rechargeable power|dischargeable power|"
                     r"rated power|maximum active power|total pv power|maximum charge power|maximum discharge power|ac grid-side output power|"
-                    r"battery pack power|pack \d+ power|backup active power|grid active power|active power \(pcs ac side\)|meter .*active power)", re.I)
+                    r"battery pack power|pack \d+ power|backup active power|grid active power|active power \(|battery charge/discharge (control|setpoint)|meter .*active power)", re.I)
 _PERCENT = re.compile(r"\b(soc|soh)\b|\(%", re.I)
 _ENUM_TAIL = re.compile(r"\s*\(([^()]*)\)\s*$")
 
@@ -52,6 +53,7 @@ _SCALED_1 = {10212: (0.001, "", 3), 10237: (0.001, "", 3), 10648: (0.001, "", 3)
 # One battery pack's own figures, by the end of its name: the scales its card already uses (drivers/anker.x1_pack; #720)
 _PACK = {"rated capacity": (0.1, "kWh", 1), "voltage": (0.1, "V", 1), "maximum temperature": (1, "°C", 0), "minimum temperature": (1, "°C", 0)}
 _PACK_NAME = re.compile(r"^Pack \d+ (.+)$")
+_COUNTS = (10040, 10041)         # how many PCS: a Solarbank answers 257 and 23297 here (seen on an E5000 Pro), which are no counts
 _SB_ENERGY = {10018, 10022, 10024, 10026, 10030, 10034, 10262, 10264}
 
 
@@ -142,7 +144,7 @@ def anker_rows(entries: Iterable[tuple[Any, ...]], values: dict[str, int], order
     rows = []
     for addr, n, name, access, kind in entries:
         words: list[Any] = [word(addr + i) for i in range(n)]   # none missing: checked below
-        if any(w is None for w in words):
+        if any(w is None for w in words) or (addr in _COUNTS and words[0] > 100):
             continue
         label, enum = _enum(name)
         real = {} if (not x1 and addr in (10074, 10077)) else _REAL_ENUMS.get(addr, {})      # a Solarbank's export limit is a plain on/off
@@ -212,6 +214,12 @@ def anker_rows(entries: Iterable[tuple[Any, ...]], values: dict[str, int], order
                     shown, unit = f"{v / gain:.2f}", "kWh"
                 else:
                     shown = f"{v} (raw: kWh x10 or x100, depends on the firmware)"
+            elif addr == 10060:              # its clock, in seconds since 1970
+                shown, unit = datetime.fromtimestamp(v, UTC).strftime("%d-%m-%Y %H:%M:%S"), "UTC"
+            elif addr == 10128:
+                shown, unit = str(v), "VA"
+            elif addr in (10075, 10078) and v == -1:
+                shown = "not set"
             elif addr in (10075, 10078):     # export / import limit: watts in fixed mode, percent of rated power in percent mode
                 mode = word(addr - 1)
                 shown, unit = str(v), "W" if (mode == 2 or (not x1 and mode == 1)) else "%" if mode == 1 else ""      # a Solarbank's limit is on/off, always in watts

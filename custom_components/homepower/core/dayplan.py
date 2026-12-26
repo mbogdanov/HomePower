@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from .rates import Slot
 
-ROUND_TRIP = 0.85
+ROUND_TRIP = 0.85             # energy back out of a battery for each unit put in, until its own is measured
 CHARGE_EFF = 0.9              # what is left of a kWh of spare solar once it has been stored
 DEFAULT_LOAD_W = 400.0        # the house's draw where its usual use has not been learned yet
 MIN_CHUNK_WH = 10.0
@@ -109,11 +109,12 @@ def _export_value(p: PlanSlot, house_cap_w: float, export_max_w: float, out_cap_
 def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[[datetime], float | None] | None,
              usage_wh: Callable[[datetime, float], float | None] | None, budget_wh: float, export_max_w: float,
              wear: float = 0.0, horizon_h: float = 24.0, discharge_max_w: float | None = None,
-             export_limit_w: float | None = None) -> DayPlan | None:
+             export_limit_w: float | None = None, round_trip: float = ROUND_TRIP) -> DayPlan | None:
     """`import_slots`: price slots (main units) covering at least now..now+horizon. `export_max_w`: the discharge power of the
     batteries that can be told to export; `discharge_max_w`: of all the batteries (what can run the house; None = no limit).
     `export_limit_w`: the house's export limit (None = none, 0 = no export at all): what can go out to the grid in a half-hour beyond the house's
-    load, whatever the batteries' power, so a limited half-hour is not given more energy than can leave (#686).
+    load, whatever the batteries' power, so a limited half-hour is not given more energy than can leave (#686). `round_trip`: the
+    batteries' own, where it has been measured (#880).
     Returns None without enough prices to plan."""
     house_cap_w = float("inf") if discharge_max_w is None else max(0.0, discharge_max_w)
     out_cap_w = float("inf") if export_limit_w is None else max(0.0, float(export_limit_w))
@@ -123,7 +124,7 @@ def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[
         return None
     cheapest = min(ahead, key=lambda s: (s.price, s.start))
     plan = DayPlan(until=cheapest.start if cheapest.start > now_u else now_u, budget_wh=max(0.0, budget_wh),
-                   threshold=max(0.0, cheapest.price) / ROUND_TRIP + max(0.0, wear), horizon_h=horizon_h)
+                   threshold=max(0.0, cheapest.price) / round_trip + max(0.0, wear), horizon_h=horizon_h)
     for s in ahead:
         if s is cheapest:
             break                                  # from here refilling is cheapest: the plan covers the time before it

@@ -121,6 +121,10 @@ console.log(ok6 ? "ok   every setting is in exactly one sub-tab" : "FAIL setting
 // the daily backups are listed by their day, day first (the file names stay year first)
 el._backups = [{ name: "homepower-2026-12-15.json", size: 1000 }]; el._lastHtml = null; el._render();
 const bkText = el.shadowRoot.textContent;
+el._backups = undefined; el._lastHtml = null; el._render();
+const bkWait = !el.shadowRoot.textContent.includes("None yet");
+el._backups = []; el._lastHtml = null; el._render();
+console.log(bkWait && el.shadowRoot.textContent.includes("None yet: one is written at each start and once a day") ? "ok   no backups is only said once the list is in (#870)" : "FAIL backups: none yet said too early, or not at all");
 const bkOk = bkText.includes("15-12-2026") && !bkText.includes("2026-12-15");
 console.log(bkOk ? "ok   backups listed day first" : "FAIL backups list: " + bkText.slice(bkText.indexOf("2026") - 20, bkText.indexOf("2026") + 20));
 // prices left blank, filled from the meter's price history (#612): said under the standard rate; not once both are typed

@@ -1065,6 +1065,37 @@ def test_setting_changes_ignore_live_figures():
     assert all(_PRIVATE_KEY.search(k) for k in ("wifiPassword", "pwd", "gpsLat", "longitude", "bmsSn", "ipAddr"))
 
 
+def test_ecoflow_state_of_health_stays_between_live_updates():
+    """#846: sent over the live feed only; each full reading (without it) made the sensor unknown again."""
+    import asyncio
+    d = eco(dict(ES5000))
+    assert asyncio.run(d.read()).soh is None
+    d.merge_push({"cmsBattSoh": 99.0})
+    for new, want in (({}, 99.0), ({"soh": 0}, 99.0), ({"soh": 98}, 98.0), ({}, 98.0)):
+        d.api, d._cache, d._pushed = FakeApi({**ES5000, **new}), None, 0.0
+        assert asyncio.run(d.read()).soh == want
+    assert d.changes == []
+
+
+def test_ecoflow_charge_level_keeps_the_live_feeds_decimals():
+    """#850: the cloud's whole number replaced them every five minutes: 99.7, 100, 99.7..."""
+    import asyncio
+    d = eco({"soc": 100, "powGetBpCms": 0})
+
+    def poll(soc):
+        d.api, d._cache, d._pushed = FakeApi({"soc": soc, "powGetBpCms": 0}), None, 0.0
+        return asyncio.run(d.read()).soc
+    assert poll(100) == 100
+    d.merge_push({"f32ShowSoc": 99.7})
+    assert poll(100) == poll(100) == 99.7 and poll(98) == 98 and poll(98.4) == 98.4        # (another level: the cloud's)
+    d.merge_push({"f32ShowSoc": 97.6})
+    d._fine = (97.6, d._fine[1] - 1000)
+    assert poll(98) == 98                                              # the live feed long quiet
+    d.merge_push({"f32ShowSoc": 98.0})
+    d.merge_push({"powGetBpCms": 5})
+    assert d._fine is None and poll(98) == 98
+
+
 def test_ecoflow_a_setting_changed_in_a_live_update_is_listed():
     """#314: with live updates, a change arriving in a push is folded in at once; the next poll would see no difference."""
     import asyncio
@@ -1469,6 +1500,24 @@ def test_details_solarbank_follows_the_published_modbus_document():
     assert rows["Total battery charge energy"]["value"] == "123.40" and rows["Total battery discharge energy"]["value"] == "100.00"
     assert rows["Total PV generation"]["value"] == "5.50" and rows["SOH"]["value"] == "98" and rows["SOH"]["unit"] == "%"
     assert [r for r in rows if r.startswith("Internal temperature")] and rows[[r for r in rows if r.startswith("Internal temperature")][0]]["value"] == "33.5"
+
+
+def test_details_powers_have_units_and_a_nonsense_count_is_left_out():
+    """Seen on a real E5000 Pro and X1 (#868): "Active power 330" with no W, "Number of PCS 257", the clock as bare seconds."""
+    from core.device_details import anker_rows, wanted
+
+    def rows(x1, pairs, **one):
+        vals = {k[1:]: v for k, v in one.items()}
+        for addr, v in pairs:
+            vals[str(addr)], vals[str(addr + 1)] = from_i32(v, "big")
+        return {r["addr"]: (r["value"], r["unit"]) for r in anker_rows(wanted(x1, 0), vals, "big", x1)}
+    sb = rows(False, ((10006, -330), (10071, -500), (10075, -1)), r10040=257, r10041=23297, r10074=0)
+    assert sb == {10006: ("-330", "W"), 10071: ("-500", "W"), 10074: ("off", ""), 10075: ("not set", "")}, sb
+    x1 = rows(True, ((10006, 452), (10071, 0), (10128, 6600), (10060, 1798278572)), r10040=1, r10041=1)
+    assert x1 == {10006: ("452", "W"), 10071: ("0", "W"), 10128: ("6600", "VA"), 10040: ("1", ""), 10041: ("1", ""),
+                  10060: ("26-12-2026 09:49:32", "UTC")}, x1
+    # a 32-bit value of no kind known is shown as the number it is
+    assert anker_rows([(19000, 2, "Something new", "RO", "input")], {"19000": 0, "19001": 1234}, "big", True)[0]["value"] == "1234"
 
 
 def test_details_x1_electrical_readings_and_firmware_rules():

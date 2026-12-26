@@ -19,7 +19,7 @@ from .dayplan import ROUND_TRIP, DayPlan
 from .events import GOAL_ID as EVENT_GOAL_ID
 from .goals import Goal, next_deadline
 from .insights import auto_target_soc
-from .grid import PEAK_MARGIN, apply_load_rules, backup_desired, export_guard, peak_shave, split_power
+from .grid import BACKUP_MARGIN, PEAK_MARGIN, apply_load_rules, backup_desired, export_guard, peak_shave, split_power
 from .limits import apply_totals, charge_ceiling, soc_guard
 from .models import Actual, Capabilities, Desired, DeviceConfig, Mode
 from .report import hold_for_dearer
@@ -97,6 +97,8 @@ class World:
     usage_wh: Callable[[datetime, float], float | None] | None = None   # learned household use: (from, hours) -> Wh
     solar_ceiling: dict[str, int] = field(default_factory=dict)   # battery -> highest charge that leaves room for the coming solar
     efficiency: dict[str, float] = field(default_factory=dict)    # battery -> charging efficiency (measured, else the default is used)
+    given: dict[str, float] = field(default_factory=dict)    # battery -> the part of its stored energy that comes out (measured, else all)
+    round_trip: float = ROUND_TRIP                 # energy back out for each unit put in, all batteries together (measured, else usual)
     wear: dict[str, float] = field(default_factory=dict)          # battery -> share multiplier for shared discharge (core/wear.py)
     cold_extra_wh: float = 0.0                     # extra energy expected tomorrow because it is colder than lately
     cold_note: str = ""                             # the temperatures behind that, for the plan
@@ -124,20 +126,20 @@ class Result:
 
 SELL_START_PTS = 5         # paid export starts only when this much can be bought back cheaply before a goal is due (it goes on with SOC_MARGIN)
 GOAL_TOLERANCE_PTS = 1.5   # an idle battery this close to a goal's target is left alone (see the goal planning below)
-ROUND_TRIP = 0.85          # energy back out of a battery for each unit put in (charge and discharge losses together)
 EXPORT_REASON = "paid export"
 EVENT_REASON = "grid event"
+LOAD_REASON = "held: a protected load is running"
 PAID_REASON = "paid to import"
 SOAK_REASON = "export price below zero"
 DISPATCH_REASON = "Intelligent Octopus dispatch (the house is on the cheap rate)"
 
 
-def export_pays(export_now: float | None, buyback: float | None, wear: float = 0.0) -> bool:
+def export_pays(export_now: float | None, buyback: float | None, wear: float = 0.0, round_trip: float = ROUND_TRIP) -> bool:
     """Is a kWh sent out now worth more than the kWh bought back later at the cheapest coming price, allowing for the losses
     of putting it back into the battery and the wear of cycling it?"""
     if export_now is None or buyback is None:
         return False
-    return export_now > max(0.0, buyback) / ROUND_TRIP + max(0.0, wear)
+    return export_now > max(0.0, buyback) / round_trip + max(0.0, wear)
 
 
 def _soc(d: DevIn) -> float:
@@ -187,6 +189,12 @@ def own_charge_limit(act: Actual) -> int | None:
     return int(lim) if isinstance(lim, (int, float)) and not isinstance(lim, bool) and 0 < lim <= 100 else None
 
 
+def _given(w: World, devs: list[DevIn]) -> float:
+    """The part of these batteries' stored energy that comes out again, by their size (#877)."""
+    cap = sum(d.config.caps.capacity_wh for d in devs)
+    return sum(d.config.caps.capacity_wh * w.given.get(d.config.device_id, 1.0) for d in devs) / cap if cap > 0 else 1.0
+
+
 def _auto_target(w: World, g: Goal, devs: list[DevIn], deadline: datetime, res: Result) -> int:
     """The goal's target follows the household's usual use after the deadline (up to the next cheap period),
     never above the target the user set. Falls back to that target until the usage has been learned."""
@@ -197,7 +205,7 @@ def _auto_target(w: World, g: Goal, devs: list[DevIn], deadline: datetime, res: 
     use = w.usage_wh(deadline, hours) if w.usage_wh else None
     cap = sum(d.config.caps.capacity_wh for d in devs)
     floor = max((max(_floor(d.config.caps, w), d.kept_pct) for d in devs), default=0)
-    auto = auto_target_soc(use, cap, floor, w.settings.auto_margin)
+    auto = auto_target_soc(use, cap, floor, w.settings.auto_margin, given=_given(w, devs))
     if auto is None:
         res.notes.append(f"goal '{g.id}': still learning your usual use, so it aims for {g.target_soc}% for now")
         return g.target_soc
@@ -253,7 +261,7 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
             target = adjust_target_for_forecast(
                 target, _goal_solar_kwh(w, deadline), sum(d.config.caps.capacity_wh for d in devs) / 1000, w.settings.forecast_share)
         if w.cold_extra_wh > 0 and not (g.auto_target and w.settings.temp_load):     # (its usual use already follows the temperature, #288)
-            pts = boost_points(w.cold_extra_wh, sum(d.config.caps.capacity_wh for d in devs))
+            pts = boost_points(w.cold_extra_wh, sum(d.config.caps.capacity_wh for d in devs), given=_given(w, devs))
             top = g.target_soc if g.auto_target else 100          # an auto target stays within the target the user set
             if pts and min(top, target + pts) > target:
                 target = min(top, target + pts)
@@ -306,13 +314,13 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
                     did, c = d.config.device_id, d.config.caps
                     free = [(_free_wh(x, d, allocs, w.now, deadline), x.price) for x in slots if x.start > w.now or x is slots[0]]
                     back = min((p for f, p in free if f >= max(MIN_REMAINING_WH, SOC_MARGIN / 100 * c.capacity_wh)), default=None)
-                    now_or_never = slots[0].start <= w.now and (back is None or back / ROUND_TRIP >= slots[0].price)
+                    now_or_never = slots[0].start <= w.now and (back is None or back / w.round_trip >= slots[0].price)
                     if now_or_never and _soc(d) < tgt(d) + 1:
                         settled.add(did)
                     # (selling starts only with clearly room for more than that: the sun lifts the charge over that point again and again)
                     if d.commanded is not Mode.DISCHARGE:
                         back = min((p for f, p in free if f >= max(MIN_REMAINING_WH, SELL_START_PTS / 100 * c.capacity_wh)), default=None)
-                    if now_or_never or w.export_price_now is None or back is None or w.price_scale * back / ROUND_TRIP >= w.export_price_now:
+                    if now_or_never or w.export_price_now is None or back is None or w.price_scale * back / w.round_trip >= w.export_price_now:
                         kept[did] = max(kept.get(did, 0), tgt(d))
                 names = {d.config.device_id: d.config.name for d in devs}
                 for did in unmet:                  # (by its name, as the other notes: not the id the user never sees)
@@ -399,7 +407,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
                  d.config.caps.max_discharge_w) for d in exporters])
         export_ok = bool(export_w)
     else:
-        export_ok = S.export_discharge and export_pays(w.export_price_now, w.buyback_price, S.wear_cost)
+        export_ok = S.export_discharge and export_pays(w.export_price_now, w.buyback_price, S.wear_cost, w.round_trip)
     # While importing pays, the batteries fill up and stay full: exporting from a full one would be charged straight back (a
     # flip between full-power export and charge every cycle, wearing the battery for nothing)
     export_ok = export_ok and not paid
@@ -500,7 +508,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
     selling = [did for did, x in res.wants.items() if x.mode is Mode.DISCHARGE and res.reasons[did].startswith((EXPORT_REASON, EVENT_REASON))]
     sold_w = sum(p if (p := res.wants[did].power_w) is not None else by_id[did].config.caps.max_discharge_w for did in selling)
     alone = before
-    sun_pays = not paid and (w.grid_event or S.export_discharge and export_pays(w.export_price_now, w.buyback_price, S.wear_cost))
+    sun_pays = not paid and (w.grid_event or S.export_discharge and export_pays(w.export_price_now, w.buyback_price, S.wear_cost, w.round_trip))
     room = w.day_plan.room_wh if w.day_plan is not None and not w.grid_event else 0.0
     full = room is not None and room <= SOC_MARGIN / 100 * sum(d.config.caps.capacity_wh for d in w.devices if d.controllable and d.actual.online)
     waiting: set[str] = set()
@@ -623,6 +631,26 @@ def _compute(w: World, show_watched: bool = False) -> Result:
         if res.reasons[did] not in ("manual override", "backup reserve"):
             guarded = apply_load_rules(guarded, w.load_blocks)
         res.wants[did] = guarded
+
+    # ---- 3b. a battery on its own control follows the house, and would run the car as well, or go below a reserve kept for a
+    # dull day or a frosty night: held while such a load is busy (#843) and at that reserve (#844). Not with solar to spare (it
+    # goes into the battery), nor while it charges itself; not with the grid down.
+    if "discharge" in w.load_blocks or w.reserve_floor_pct:
+        for d in w.devices:
+            did, caps, wanted = d.config.device_id, d.config.caps, res.wants.get(d.config.device_id)
+            if (wanted is not None and (wanted.mode is not Mode.AUTO or res.reasons[did] in ("manual override", "backup reserve"))
+                    or not d.controllable or not d.actual.online or d.actual.off_grid or Mode.HOLD not in caps.supported_modes):
+                continue
+            is_held, soc = d.commanded is Mode.HOLD, d.actual.soc
+            # (held, its own panels may still charge it: that is no reason to let it go, and hold it again the next cycle)
+            flow = meter_net_w(d.actual) if is_held else d.actual.power_w or 0.0
+            reserve = (w.reserve_floor_pct > caps.min_soc and soc is not None        # (released a little higher than it is held)
+                       and soc < w.reserve_floor_pct + BACKUP_MARGIN + (1 if is_held else 0))
+            if "discharge" not in w.load_blocks and not reserve:
+                continue
+            if is_held or flow < -50 if before is None else flow <= 50 and before > (-150 if is_held else 50):
+                res.wants[did] = Desired(Mode.HOLD)
+                res.reasons[did] = LOAD_REASON if "discharge" in w.load_blocks else f"held at the reserve of {w.reserve_floor_pct}%"
 
     # ---- 4. grid guards for batteries nobody has instructed (not on a reading too old to steer by: stuck on export, the
     # export guard would charge from the grid for good; on import, peak shaving would discharge to the floor)

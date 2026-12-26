@@ -10,13 +10,14 @@ from typing import TYPE_CHECKING, Any
 import asyncio
 import time as _time
 
-from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, ext_solar, solar_only
+from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, counted, ext_solar, solar_only
 from .core.models import Actual
 from .core.sanity import REVERSED_MIN_W, cannot_export
 from .coord_base import _LOGGER, OFFLINE_ALERT_AFTER_S, OTHER_SOLAR, _cancelling
 from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
+    from .core.insights import Diverter
     from homeassistant.core import HomeAssistant
 
     from .core.alerts import AlertTracker
@@ -51,6 +52,7 @@ class CoordMetersMixin:
         _live_grid: Any
         _grid_taken: Any
         grid_shift: float
+        diverter: Diverter
 
     def set_meters(self, meters: list[tuple[dict[str, Any], Any]]) -> None:
         """The smart meters to read (manager.build_meters): readings of a removed meter are forgotten."""
@@ -247,6 +249,15 @@ class CoordMetersMixin:
                 out[m["meter_id"]] = {"online": False, "channels": {}}
         return out
 
+    def _meter_counts(self) -> dict[str, tuple[dict[str, tuple[float, float]], dict[str, float]]]:
+        """What the smart meters' energy counters went up by this cycle: by role, and by channel (each taken once, #848)."""
+        out = {}
+        for m, _src in self.meters:
+            r = self.meter_readings.get(m["meter_id"])
+            if r is not None and r.online and r.kwh:
+                out[m["meter_id"]], r.kwh = (counted(m, r.kwh), r.kwh), {}
+        return out
+
     def _account_meters(self, wall: float) -> None:
         """Each smart meter's own energy totals (its Energy dashboard sensors): its grid, solar and house power added up (its
         circuits' are added up as sockets' are, coord_sockets).
@@ -256,13 +267,20 @@ class CoordMetersMixin:
         for m, _src in list(getattr(self, "meters", [])):
             r = getattr(self, "meter_readings", {}).get(m["meter_id"])
             ok = r is not None and r.online and not (r.error or "").startswith("last reading kept")
+            counts = getattr(self, "_counts", {}).get(m["meter_id"], ({}, {}))[0]
+
+            def add(key: str, role: str, w: float | None, counts: dict[str, tuple[float, float]] = counts) -> None:
+                if role in counts:                 # energy counters: what they counted (#848)
+                    self.meter.count(key, *counts[role])
+                else:
+                    self.meter.add(key, wall, w)
             gkey, skey = meter_energy_keys(m["meter_id"])
             if (METER_KINDS.get(m.get("kind")) or {}).get("driver") in ("anker_meter", "x1_meter"):
                 self._count_meter_grid(m, r.info if ok and r is not None else None, gkey, wall)
             else:
-                self.meter.add(gkey, wall, r.grid_w if ok and r is not None else None)
-            self.meter.add(skey, wall, r.solar_w if ok and r is not None else None)
-            self.meter.add(meter_house_key(m["meter_id"]), wall, r.house_w if ok and r is not None else None)    # None: none
+                add(gkey, "grid", r.grid_w if ok and r is not None else None)
+            add(skey, "solar", r.solar_w if ok and r is not None else None)
+            add(meter_house_key(m["meter_id"]), "house", r.house_w if ok and r is not None else None)    # None: none
 
     def _count_meter_grid(self, m: dict[str, Any], info: dict[str, Any] | None, gkey: str, wall: float = 0.0) -> None:
         """An Anker meter's grid energy from its own kWh counters, added as they rise. Only the rise is added (to HomePower's
@@ -304,6 +322,10 @@ class CoordMetersMixin:
         raw = d.get("curtail")
         kept: dict[Any, Any] = raw if isinstance(raw, dict) else {}
         self.curtail_held: dict[str, curtail.Held] = {k: h for k, v in kept.items() if isinstance(k, str) and (h := curtail.held_from(v))}
+        # the limit before the last one sent, when (None: before a restart), what was held if it was a put-back (#835)
+        sent = d.get("curtail_sent")
+        self._curtail_sent: dict[str, tuple[float, float | None, curtail.Held | None]] = {
+            k: x for k, v in (sent.items() if isinstance(sent, dict) else ()) if isinstance(k, str) and (x := curtail.sent_from(v))}
         self._curtail_at = -1e18
         self._curtail_over = 0
         self._curtail_set = -1e18           # (the clock when a limit was last changed)
@@ -314,6 +336,11 @@ class CoordMetersMixin:
         from .core.curtail import held_dump
 
         return held_dump(getattr(self, "curtail_held", {}))
+
+    def curtail_sent_dump(self) -> dict[str, Any]:
+        from .core.curtail import held_dump
+
+        return {k: {"before": b, "held": held_dump({k: h})[k] if h else None} for k, (b, _at, h) in self._curtail_sent.items()}
 
     def _limiters(self) -> dict[str, Any]:
         """The meters whose solar inverter takes an output limit HomePower can set: meter id -> its reader."""
@@ -338,7 +365,7 @@ class CoordMetersMixin:
 
         held: dict[str, curtail.Held] = getattr(self, "curtail_held", {})
         s = self.settings
-        if not s.solar_curtail and not held:
+        if not s.solar_curtail and not held and not self._curtail_sent:
             return
         if wall - self._curtail_at < curtail.EVERY_S:
             return
@@ -346,6 +373,9 @@ class CoordMetersMixin:
         srcs = self._limiters()
         if not srcs and not held:
             return
+        load = self.hass.states.get(s.divert_entity) if s.divert_entity and self.diverter.starting else None
+        if load is not None and load.state != "unavailable":
+            return                 # the spare solar is about to go to the surplus load: not cut from under it (#839)
         exp = self._export_price_now(rates, now)          # (its own price: import prices need not be known, #713)
         active = bool(s.solar_curtail and not getattr(self, "paused", False) and not s.dry_run)
         allow = curtail.allowance(active, exp, s.engine.export_limit_w)
@@ -353,16 +383,27 @@ class CoordMetersMixin:
             self._curtail_why = curtail.reason(exp, s.engine.export_limit_w)
             self._curtail_code = curtail.reason_code(exp)
         invs: list[curtail.Inverter] = []
+        waiting = False
         for mid, src in srcs.items():
             r = self.meter_readings.get(mid)
-            if mid not in held and (allow is None or (r is not None and r.info.get("asleep"))):
+            if mid not in held and (allow is None and mid not in self._curtail_sent or r is not None and r.info.get("asleep")):
                 continue                                    # nothing to do with this one: not asked, or asleep for the night
             try:
                 lim, lo, hi = await asyncio.wait_for(src.limit_get(), CURTAIL_TIMEOUT_S)
+                step = src.limit_step() if hasattr(src, "limit_step") else 0.0
             except Exception as err:  # noqa: BLE001 - one inverter that cannot be read is left alone, never stops control
                 self._log_failure(f"curtail {mid}", "could not read the output limit of %s: %s", mid, err)
                 continue
-            invs.append(curtail.Inverter(mid, lim, lo, hi, r.solar_w if r is not None and r.online else None))
+            if self._curtail_late(mid, lim, wall):          # it does not show the last limit sent yet (#835)
+                if allow is not None or mid not in held:
+                    waiting = True
+                    continue
+                lim = None                                  # no reason to limit it any more: put back without waiting
+            invs.append(curtail.Inverter(mid, lim, lo, hi, r.solar_w if r is not None and r.online else None, step))
+        if waiting and allow is not None:
+            return                                          # nothing is cut or raised by a grid reading it is still to change
+        for mid in [m for m in self._curtail_sent if m not in srcs]:
+            del self._curtail_sent[mid]
         for mid in [m for m in held if m not in srcs]:
             held.pop(mid)        # (removed, or no longer limited: delete_meter / save_meter put its limit back, or could not)
         actions, new_held, self._curtail_over = curtail.decide(allow, self._curtail_grid(), invs, held, self._curtail_over)
@@ -378,9 +419,35 @@ class CoordMetersMixin:
                     new_held.pop(mid, None)                 # never set: nothing to put back
                 continue
             self._curtail_set = _time.monotonic()
+            was = next(i.limit_w for i in invs if i.id == mid)
+            if was is None or abs(was - watts) <= 1:
+                self._curtail_sent.pop(mid, None)
+            else:
+                self._curtail_sent[mid] = (was, wall, None if mid in new_held else held.get(mid))
             what = f"limited to {watts:.0f} W ({self._curtail_why})" if mid in new_held else f"put back to {watts:.0f} W"
             self._log("solar", f"{names.get(mid, mid)} output {what}")
         self.curtail_held = new_held
+
+    def _curtail_late(self, mid: str, lim: float | None, wall: float) -> bool:
+        """The inverter still shows the limit it had before the last one sent: OpenDTU shows a limit once the inverter has
+        answered by radio, a cloud's number minutes later. Not the user's own change meanwhile. One put back that never shows
+        it is put back again (#835)."""
+        from .core.curtail import SETTLE_S
+
+        sent = self._curtail_sent.get(mid)
+        if sent is None or lim is None:
+            return False
+        before, at, put_back = sent
+        if at is None:
+            at = wall
+            self._curtail_sent[mid] = (before, at, put_back)
+        if abs(lim - before) <= 1:
+            if wall - at < SETTLE_S:
+                return True
+            if put_back is not None:
+                self.curtail_held[mid] = put_back
+        del self._curtail_sent[mid]
+        return False
 
     async def release_curtail(self, only: str | None = None) -> None:
         """Every output limit HomePower lowered put back (or one meter's, `only`, before it is removed). A limit that cannot be
@@ -399,10 +466,13 @@ class CoordMetersMixin:
                 continue
             try:
                 lim, _lo, hi = await asyncio.wait_for(src.limit_get(), CURTAIL_TIMEOUT_S)
-                inv = curtail.Inverter(mid, lim, 0.0, hi, None)
-                if curtail.is_ours(inv, h):
+                inv = curtail.Inverter(mid, lim, 0.0, hi, None, src.limit_step() if hasattr(src, "limit_step") else 0.0)
+                sent = self._curtail_sent.pop(mid, None)
+                if curtail.is_ours(inv, h) or sent is not None and lim is not None and abs(lim - sent[0]) <= 1:
                     await asyncio.wait_for(src.limit_set(curtail.back_to(inv, h)), CURTAIL_TIMEOUT_S)
                     self._log("solar", f"{names.get(mid, mid)} output limit put back to {curtail.back_to(inv, h):.0f} W")
+                    if lim is not None and abs(lim - curtail.back_to(inv, h)) > 1:
+                        self._curtail_sent[mid] = (lim, None, h)       # (a start before it shows waits for it)
                 held.pop(mid)
             except Exception:  # noqa: BLE001 - stopping must still finish
                 _LOGGER.warning("could not put the output limit of %s back", mid, exc_info=True)

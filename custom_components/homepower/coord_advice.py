@@ -18,13 +18,14 @@ from datetime import date, datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
+from .core import recent
 from .core.advice import (FrostLog, HouseNights, LossLog, PeakImport, PowerEff, RunLog, calendar_spans, frost_floor_pct, import_cause,
                           max_gust, night_low, night_of, outage_window, peak_text, sized_target, storm_from_number, yearly_cost)
 from .core.meter import unit_key
 from .core.models import Actual
 from .core.rates import RateTable, to_main_units
 from .core.weather import to_celsius
-from .coord_base import _LOGGER, _real, answer
+from .coord_base import ASK_AGAIN_S, _LOGGER, _real, answer
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -67,6 +68,7 @@ class AdviceMixin:
         _combined: Any
         _house_now: Any
         _floor_pct: Any
+        _given: Any
         _usage_wh: Any
         _forecast_by_day: Any
         _state_temp: Any
@@ -92,9 +94,12 @@ class AdviceMixin:
         self.out_log = OutLog(d.get("out_log"))             # each battery's lifetime energy out by day, for the warranty (#291)
         self._advice_last: dict[str, float] = {}          # meter totals at the last cycle (each step's energy is the difference)
         self._advice_wall: float | None = None
+        self._advice_was: dict[str, float | None] = {}      # each battery's power a cycle ago
         self._paid_per_kwh: dict[str, float] = {}         # what this cycle's charging cost each battery (0 for its share of solar)
-        self._storm_until = -1e18
-        self._advice_weather: dict[str, Any] = {}          # from the hourly forecast: gusts, the night's low, Energy's price sensor
+        # _advice_weather is from the hourly forecast: gusts, the night's low, Energy's price sensor, planned power cuts
+        self._advice_weather: dict[str, Any]
+        self._load_seen, self._event_seen, self._storm_until, self._advice_weather, self._dispatch_last = recent.load(
+            d.get("recent"), dt_util.utcnow(), _time.monotonic())
         self._advice_weather_at = -1e18
         self._advice_busy = False
         self.frost_view: dict[str, Any] = {}
@@ -104,7 +109,10 @@ class AdviceMixin:
     def advice_dump(self) -> dict[str, Any]:
         return {"losses": self.losses.dump(), "peak_import": self.peak_import.dump(), "nights": self.nights.dump(),
                 "frost": self.frost.dump(), "runs": self.appliance_runs.dump(), "power_eff": self.power_eff.dump(),
-                "out_log": self.out_log.dump(), **self.extras_dump()}
+                "out_log": self.out_log.dump(), "recent": recent.dump(dt_util.utcnow(), _time.monotonic(), self._load_seen,
+                                                                      self._event_seen, self._storm_until, self._advice_weather,
+                                                                      self._dispatch_last),
+                **self.extras_dump()}
 
     def _forget_advice(self, did: str) -> None:
         self.losses.forget(did)
@@ -146,7 +154,8 @@ class AdviceMixin:
             if act.soc is not None:
                 floor = self._floor_pct(a)
                 usable += max(0.0, act.soc - floor) / 100 * c.capacity_wh / 1000
-                causes[did] = import_cause(act.soc, floor, act.power_w, c.max_discharge_w)
+                causes[did] = import_cause(act.soc, floor, act.power_w, c.max_discharge_w, self._advice_was.get(did))
+        self._advice_was = {did: act.power_w for did, act in actuals.items() if act.online}
         grid_kwh = self._step("grid_in")
         self.peak_import.add(now, grid_kwh, price, self._cheap_now, usable, causes)
         socks = {s["socket_id"]: (None if (r := self.socket_readings.get(s["socket_id"]) or {}).get("stale") else r.get("w"))
@@ -314,7 +323,7 @@ class AdviceMixin:
             return
         self._advice_busy, self._advice_weather_at = True, _time.monotonic()
         try:
-            now, out, was = dt_util.now(), cast("dict[str, Any]", {}), self._advice_weather
+            now, out, was, again = dt_util.now(), cast("dict[str, Any]", {}), self._advice_weather, False
             if gusts:
                 out["gust"] = max_gust(await self._forecast_list(s.storm_number_entity, "hourly"), now)
                 out["gust_for"], out["gust_at"] = s.storm_number_entity, now
@@ -340,10 +349,17 @@ class AdviceMixin:
                     reply = await answer(self.hass.services.async_call(
                         "calendar", "get_events", {"entity_id": s.outage_calendar, "start_date_time": now.isoformat(),
                                                    "end_date_time": (now + timedelta(days=14)).isoformat()}, blocking=True, return_response=True))
+                    if s.outage_calendar not in (reply or {}):        # one that is unavailable, or not loaded yet, is left out of
+                        raise LookupError("no answer from it")        # the reply: that is not "no cuts planned" (#851)
                     out["outages"], out["outages_for"] = calendar_spans(reply, s.outage_calendar), s.outage_calendar
                 except Exception:  # noqa: BLE001 - a calendar that cannot be read: the last cuts read are kept
                     _LOGGER.debug("planned power cuts unavailable from %s", s.outage_calendar, exc_info=True)
                     out["outages"], out["outages_for"] = self._advice_weather.get("outages"), self._advice_weather.get("outages_for")
+                    again = True
+            again = again or any(st is None or st.state in ("unavailable", "unknown") for st in (
+                self.hass.states.get(e) for e, used in ((s.storm_number_entity, gusts), (s.weather_entity, frost)) if used))
+            if again:
+                self._advice_weather_at -= WEATHER_EVERY_S - ASK_AGAIN_S
             if s.setup_hints and "energy" in self.hass.config.components:       # (the Energy dashboard is set up)
                 out["energy_price"] = await self._energy_price_entity()
             self._advice_weather = out
@@ -399,7 +415,7 @@ class AdviceMixin:
         cap = sum(a.config.caps.capacity_wh for a in ctl or self.adapters) / 1000
         base = max((a.config.caps.min_soc for a in ctl or self.adapters), default=0)
         cold = night is not None and low is not None and low <= s.frost_below_c
-        pct = frost_floor_pct(kwh or 0.0, cap, base) if cold else 0
+        pct = frost_floor_pct(kwh or 0.0, cap, base, self._given(ctl)) if cold else 0
         self.frost_view = {"night": night, "low_c": low, "below_c": s.frost_below_c, "reserve_kwh": kwh, "nights": n,
                            "guess": guess, "active": bool(pct), "pct": pct}
         return pct
@@ -471,12 +487,14 @@ class AdviceMixin:
         use = self._usage_wh(end, hours)
         cap = sum(a_.config.caps.capacity_wh for a_ in self.adapters) / 1000
         floor = round(sum(self._floor_pct(a_) * a_.config.caps.capacity_wh for a_ in self.adapters) / (cap * 1000)) if cap else 0
+        given = self._given()
         solar = self._forecast_by_day(now).get(end.date().isoformat())
         s = self.settings
-        target = sized_target(None if use is None else use / 1000, solar, s.engine.forecast_share, cap, floor, s.sized_margin_pct)
+        target = sized_target(None if use is None else use / 1000, solar, s.engine.forecast_share, cap, floor, s.sized_margin_pct, given)
         held = round(max(0.0, levels["top_pct"] - target) / 100 * cap, 1) if levels and target is not None else None
         return {"from": end.isoformat(), "hours": round(hours, 1), "use_kwh": None if use is None else round(use / 1000, 1),
                 "solar_kwh": None if solar is None else round(solar, 1), "share": s.engine.forecast_share, "margin_pct": s.sized_margin_pct,
+                "given_pct": round(100 * given),
                 "floor_pct": floor, "target_pct": target, "levels": levels, "held_kwh": held,
                 "goal_follows": any(g.enabled and g.auto_target for g in self.goals),
                 "controlled": any(a_.config.extra.get("control_enabled", True) and len(a_.config.caps.supported_modes) > 1 for a_ in self.adapters)}

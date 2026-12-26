@@ -570,10 +570,11 @@ class HomePowerOptionsFlow(config_entries.OptionsFlow):
             v = cur.get(key)
             return vol.Optional(key, description={"suggested_value": v}) if v not in (None, "") else vol.Optional(key)
 
-        known = set(mgr.devices)
+        # one it names that is not here (left out of a restore) stays picked: with none picked it would be for every battery (#876)
         devices: list[sel.SelectOptionDict] = [{"value": d["device_id"], "label": d["name"]} for d in mgr.devices.values()]
+        devices += [{"value": x, "label": f"{x} (not in HomePower)"} for x in cur.get("device_ids", []) if x not in mgr.devices]
         fields: dict[str, Any] = {
-            vol.Optional("devices", default=[x for x in cur.get("device_ids", []) if x in known]): sel.SelectSelector(
+            vol.Optional("devices", default=list(cur.get("device_ids", []))): sel.SelectSelector(
                 sel.SelectSelectorConfig(options=devices, multiple=True, mode=sel.SelectSelectorMode.DROPDOWN)),
             vol.Required("mode", default=cur.get("mode", "charge")): _dropdown(MODE_OPTIONS),
             vol.Required("start", default=f"{cur.get('start', '23:30')}:00"): sel.TimeSelector(),

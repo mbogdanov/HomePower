@@ -67,6 +67,11 @@ def test_rate_learner_uses_the_median_and_ignores_tapering():
     assert not r.observe("e", False, 3000, 50)            # not asked to charge
     assert not r.observe("e", True, 3000, 99)             # nearly full: it tapers
     assert RateLearner({"e": 2800}).rates == {"e": 2800}  # kept across restarts
+    for soc in range(80, 97):                             # it slows towards the top: still 3 kW the next night (#885)
+        assert not r.observe("e", True, 1200, soc)
+    assert r.rates["e"] == 3000
+    assert [r.observe("n", True, 1200, 90) for _ in range(6)][-1] and r.rates["n"] == 1200        # nothing known yet: better than a guess
+    assert [r.observe("n", True, 2800, 40) for _ in range(12)].count(True) == 1 and r.rates["n"] == 2800
 
 
 def test_slow_battery_gets_one_cycle_of_grace():
@@ -117,6 +122,7 @@ def test_charge_is_called_unreliable_only_after_repeated_failures_and_can_be_res
     for i in range(2):
         t.start("e", "charge", 0, "t", 40, 0)
         t.observe("e", 700, 40, 0, None)
+        t.cancel("e")                                                       # handed back: the next one is another instruction
     assert t.verdict("e") == "unknown"
     t.start("e", "charge", 0, "t", 40, 0)
     t.observe("e", 700, 40, 0, None)
@@ -125,6 +131,31 @@ def test_charge_is_called_unreliable_only_after_repeated_failures_and_can_be_res
     assert t.verdict("e") == "unknown"
     assert CommandTrace(t.dump()).results == t.results                      # survives a restart
     assert CommandTrace({"e": [{"bad": 1}, "junk"]}).results["e"] == []     # damaged rows are dropped
+
+
+def test_a_command_sent_again_is_the_same_try():
+    """#884: every retry (2 minutes apart) began the 10 minutes afresh."""
+    from hp.core.traces import CommandTrace
+    t = CommandTrace()
+    recs = []
+    for s in range(0, 3000, 10):                                            # it never answers, for 50 minutes
+        if s % 120 == 0:
+            t.start("e", "charge", s, f"t{s}", 40, 0)
+        recs.append(t.observe("e", s, 40, 0, "auto"))
+    assert [(r["ok"], r["at"]) for r in recs if r] == [(False, "t0")] and t.verdict("e") == "unknown"        # one try, not five
+    t.start("e", "hold", 3000, "h", 40, 0)                                  # another instruction, then Charge again
+    t.start("e", "charge", 3010, "c", 40, 0)
+    assert t.observe("e", 3700, 40, 0, "auto")["at"] == "c"
+    for n in range(3):                                                      # one that takes five minutes: noted as five minutes
+        t.cancel("s")
+        for s in range(0, 400, 10):
+            if s % 120 == 0 and s < 300:
+                t.start("s", "charge", s, "t", 40, 0)
+            t.observe("s", s, 40, 2000 if s >= 300 else 0, None)
+    assert [r["reaction_s"] for r in t.results["s"]] == [300, 300, 300] and t.grace("s", 120) == 3
+    t.start("o", "charge", 0, "old", 40, 0)                                 # out of reach since: a new watch
+    t.start("o", "charge", 5000, "new", 40, 0)
+    assert t.observe("o", 5010, 42, 900, None)["at"] == "new"
 
 
 def test_explain_idle_mentions_a_waiting_first_command():
