@@ -140,6 +140,12 @@ const plan = p._planCard();
 must("plan versus actual card", plan.includes("Plan versus actual") && plan.includes("Followed the plan 87%") && plan.includes("stroke-dasharray") && !plan.includes("NaN"));
 must("weather text", p._weatherText().includes("-2 °C") && p._weatherText().includes("0.80 kWh") && p._weatherText().includes("raising"));
 const ovw = p._overview();
+p.live.devices.a.limits = [100, 5, null, false];
+const lim = p._overview();
+p.live.devices.a.limits = null;
+must("a battery's own limits: set in its maker's app, not in Anker's (#864)", lim.includes("set in its maker's app: it charges to 100% at most") && !lim.includes("set in the Anker app: it charges"));
+const EN = (await import("../custom_components/homepower/frontend/i18n/en.js")).default;
+must("help for every battery that picks its own charge rate does not name one make (#864)", !EN["diag.this_can_take_up_to_two"].includes("EcoFlow") && !EN["schedules.follows_your_grid_meter_charges_with"].includes("(EcoFlow)"));
 must("battery chips: why idle, measured rate, confirm button, charge not working, changes",
   ovw.includes("Why idle") && ovw.includes("measured") && ovw.includes('data-act="confirm-first"') && ovw.includes("Charge not working") && ovw.includes("Settings changed (1)"));
 { const was = p.live.health, id = p.data.devices[0].device_id, e = [["a", 73], ["b", 70], ["c", 29]];

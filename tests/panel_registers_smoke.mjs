@@ -87,5 +87,13 @@ ok("label shown in the watch table and log, with a label button", els["watch-res
 p.data = { devices: [{ device_id: "x1", name: "My X1" }] };
 p.live = { trend: { x1: { days: [["2026-11-01", 31, 0.2], ["2026-11-02", 33, 0.3], ["2026-11-03", 34, 0.2]], warning: null } } };
 ok("temperature chart drawn", p._trendCard().includes("<path") && p._trendCard().includes("Hottest temperature each day"));
+ok("no temperature or pack voltages reported by any battery: no card", (() => { const kept = p.live; p.live = { trend: { x1: { days: [["2026-11-01", null, null]], warning: null } } }; const c = p._trendCard(); p.live = kept; return c === ""; })());
+p.data = { devices: [{ device_id: "x1", name: "My X1" }, { device_id: "sb", name: "My Solarbank" }, { device_id: "eco", name: "My EcoFlow" }, { device_id: "new", name: "Just added" }] };
+const quiet = ["01", "02", "03", "04", "05"].map((d) => [`2026-11-${d}`, null, null]);
+p.live = { trend: { ...p.live.trend, sb: { days: [["2026-11-01", 21, null], ["2026-11-02", null, null]], warning: null }, eco: { days: quiet, warning: null } } };
+const tc = p._trendCard();
+ok("a battery that reports neither is listed, and not called steady (#863)", ["My EcoFlow", "Just added"].every((n) => tc.includes(`<tr><td>${n}</td><td>not reported</td><td>not reported</td><td>–</td></tr>`)));
+ok("a battery that reports only its temperature shows it, and no pack voltages (#863)", tc.includes("<td>My Solarbank</td><td>21 –</td><td>not reported</td>"));
+ok("the temperature card's note is not for the X1 alone (#863)", !tc.includes("Read from Anker X1 batteries") && tc.includes("or a battery passes 65 °C"));
 ok("csv links", p._tariffCsv({ days: 30, tariffs: [{ name: "A", import_cost: 1, export_earned: 0, standing: 0, total: 1 }], monthly: null }).includes("tariff-comparison.csv")
   && p._csvLink("x.csv", [["a", 'b"c']]).includes('download="x.csv"'));

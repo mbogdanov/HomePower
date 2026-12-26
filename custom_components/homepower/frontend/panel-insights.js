@@ -364,11 +364,14 @@ export default (U) => {
 
   _trendCard() {
     const tr = this.live.trend || {};
-    const rows = this.data.devices.filter((d) => ((tr[d.device_id] || {}).days || []).some((r) => r[1] != null || r[2] != null)).map((d) => {
-      const x = tr[d.device_id], f = (i, dp) => x.days.slice(-14).map((r) => (r[i] == null ? "–" : r[i].toFixed(dp))).join(" ");
+    const has = (d, i) => ((tr[d.device_id] || {}).days || []).some((r) => r[i] != null);
+    if (!this.data.devices.some((d) => has(d, 1) || has(d, 2))) return "";
+    // (a battery that reports neither is listed too, saying so: left out, it looked like a battery lost, #863)
+    const rows = this.data.devices.map((d) => {
+      const x = tr[d.device_id], f = (i, dp) => (has(d, i) ? x.days.slice(-14).map((r) => (r[i] == null ? "–" : r[i].toFixed(dp))).join(" ") : _t("insights.check_not_reported"));
+      if (!has(d, 1) && !has(d, 2)) return `<tr><td>${esc(d.name)}</td><td>${f(1, 0)}</td><td>${f(2, 1)}</td><td>–</td></tr>`;
       return `<tr><td>${esc(d.name)}</td><td>${f(1, 0)}</td><td>${f(2, 1)}</td><td>${x.warning ? `<span style="color:var(--hp-err)">${esc(x.warning)}</span>` : x.days.length >= 5 ? _t("insights.steady") : "–"}</td></tr>`;     // (as many days as the check needs, core/insights.HealthTrend)
     }).join("");
-    if (!rows) return "";
     const series = this.data.devices.map((d, i) => ({ key: d.device_id, name: d.name, color: this._color(i), pts: (((tr[d.device_id] || {}).days) || []).filter((r) => r[1] != null).map((r) => ({ t: Date.parse(`${r[0]}T12:00Z`), v: r[1] })) })).filter((s) => s.pts.length >= 2);
     let chart = "";
     if (series.length) {
