@@ -1549,7 +1549,7 @@ Islands.
   planned ones apart, each with its districts; your own postcode's stay at the top. No postcode is needed with it on.
 - The list comes straight from the operator, with no service in between. Its whole list is read and searched here, so your
   postcode is not sent; it is also left out of the debug file, the diagnostics download and a setup copy.
-- It is read at most **once an hour**. **Refresh now** in Settings reads it at once, at most **once a minute**; beside it is
+- It is read at most **once an hour**. **Refresh now**, on the tab and in Settings, reads it at once, at most **once a minute**; beside it is
   when a list was last received, and why the last look failed if it did. A list more than two hours old is marked as such and never shown as "no power cuts".
 - Being listed does not always mean your home is off, and small cuts may not be listed. No power and nothing listed: call **105**.
 - It informs only: no battery is charged or held because of it. For that, see [Planned power cuts](#advice-and-extras-optional) and backup mode.

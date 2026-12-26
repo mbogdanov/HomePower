@@ -89,5 +89,12 @@ view({}); el._pcPatch(); answer = new Error("less than a minute ago");
 btn().click(); await sleep(30);
 check(R.getElementById("dno-msg").textContent === "less than a minute ago" && !btn().disabled, "refused: the reason, and the button back");
 const same = btn(); el._pcPatch(); check(btn() === same, "nothing changed: not drawn again");
+// the same button on the tab (#888)
+view({}); show("powercuts");
+check(btn() && !btn().disabled, "the tab has Refresh too");
+answer = new Error("less than a minute ago"); btn().click(); check(btn().disabled, "pressed: it waits"); await sleep(30);
+check(R.getElementById("dno-msg").textContent === "less than a minute ago" && !btn().disabled, "refused on the tab: the reason, and the button back");
+answer = { ...base, status: "clear", cuts: [], received: "2026-12-26T12:34:00+00:00", manual_from: at(60) }; btn().click(); await sleep(30);
+check(/No power cuts are listed/.test(text()) && /12:34/.test(text()) && btn().disabled && !R.getElementById("dno-msg").textContent, "read: the new list on the tab, the button waiting its minute");
 el.remove();
 console.log(failures ? `${failures} FAILED` : "all ok"); process.exit(failures ? 1 : 0);

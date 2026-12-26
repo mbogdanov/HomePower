@@ -19,13 +19,18 @@ export default (U) => {
       + (v.error ? hint(_t("powercuts.failed", { when: at(v.asked), error: esc(v.error) }), true) : "");
   },
 
-  // Settings: the last list and the Refresh button, which waits until a minute after the last look (the backend refuses too)
+  // The Refresh button, on the tab (#888) and in Settings: it waits until a minute after the last look (the backend refuses too)
+  _pcButton(v) {
+    const now = Math.max(Date.now(), Date.parse(this.live.now) || 0);      // (this device's clock may be behind)
+    const wait = v.busy || (v.manual_from && now < Date.parse(v.manual_from));
+    return `<button class="btn sm" data-act="powercuts-refresh" ${wait ? "disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon>${_t("powercuts.refresh")}</button>`;
+  },
+
+  // Settings: the last list and the button
   _pcBox() {
     const v = this.live.powercuts;
     if (!v) return hint(_t("powercuts.save_first"));
-    const now = Math.max(Date.now(), Date.parse(this.live.now) || 0);      // (this device's clock may be behind)
-    const wait = v.busy || (v.manual_from && now < Date.parse(v.manual_from));
-    return `${this._pcReceived(v)}<div class="presets" style="margin-top:8px"><button class="btn sm" data-act="powercuts-refresh" ${wait ? "disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon>${_t("powercuts.refresh")}</button></div>
+    return `${this._pcReceived(v)}<div class="presets" style="margin-top:8px">${this._pcButton(v)}</div>
       ${v.next ? hint(_t("powercuts.refresh_hint", { next: at(v.next) })) : ""}`;
   },
 
@@ -36,14 +41,15 @@ export default (U) => {
   },
 
   async _pcRefresh(btn) {
-    const msg = () => this.shadowRoot.getElementById("dno-msg");
+    let err = "";
     btn.disabled = true;
-    msg().textContent = "";
     try {
       this.live.powercuts = await this._hass.callWS({ type: "homepower/powercuts/refresh" });
-    } catch (e) { if (msg()) msg().textContent = e.message || String(e); }
-    this._pcHtml = null;
-    this._pcPatch();
+    } catch (e) { err = e.message || String(e); }
+    this._pcHtml = this._lastHtml = null;      // (the button was changed by hand: drawn again even when the page would be the same)
+    if (this.tab === "powercuts") this._render(); else this._pcPatch();
+    const msg = this.shadowRoot.getElementById("dno-msg");
+    if (msg) msg.textContent = err;
   },
 
   _pcCut(c) {
@@ -60,7 +66,7 @@ export default (U) => {
   // The Power cuts tab
   _powercutsView() {
     const v = this.live.powercuts, go = `<button class="btn sm" data-act="open-setting" data-k="dno_postcode"><ha-icon icon="mdi:cog"></ha-icon>${_t("powercuts.settings")}</button>`;
-    const head = `<div class="bar-actions"><h2>${_t("panel.power_cuts")}</h2>${go}</div>`;
+    const head = `<div class="bar-actions"><h2>${_t("panel.power_cuts")}</h2><div style="display:flex;gap:8px">${v ? this._pcButton(v) : ""}${go}</div></div>${v ? `<div class="err" id="dno-msg" style="min-height:0;margin:0"></div>` : ""}`;
     if (!v) return `${head}<div class="card empty"><ha-icon icon="mdi:transmission-tower-off"></ha-icon><h3>${_t("powercuts.save_first")}</h3>${_t("powercuts.uk_only")}</div>`;
     const every = v.all && !v.postcode;      // no postcode: there is nothing to say about one home
     const postcode = esc(v.postcode), quiet = v.status === "clear" || v.status === "near";

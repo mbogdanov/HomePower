@@ -145,7 +145,7 @@ const replies = (m) => {        // as tests/panel_dom/panel_dom.mjs answers
   }
 };
 const hass = { states: {}, language: "en", locale: { language: "en" },
-  callWS: async (m) => JSON.parse(JSON.stringify(replies(m) ?? {})),
+  callWS: async (m) => JSON.parse(JSON.stringify(m.type === "homepower/powercuts/refresh" ? payload.get.live.powercuts : replies(m) ?? {})),
   callService: async () => {},
   connection: { subscribeMessage: (cb) => { setTimeout(() => cb(payload.get.live), 10); return Promise.resolve(() => {}); } } };
 
