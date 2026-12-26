@@ -59,6 +59,20 @@ el.setConfig({});
 el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t10", attributes: { ...sensor.attributes, soc: null, stored_kwh: null, flow_w: null,
   batteries: [{ name: "Shed", soc: null, power_w: null, online: false }] } } } };
 must("no battery reading: the flow is a dash, not Idle 0 W", /<b>–<\/b><span>now \(no battery reading\)<\/span>/.test(el.shadowRoot.innerHTML) && !/Idle/.test(el.shadowRoot.innerHTML), el.shadowRoot.innerHTML.slice(0, 1500));
+// unavailable (every battery offline, or HomePower reloading) Home Assistant gives the sensor no attributes: no reading, not no sensor (#865)
+const silent = { entity_id: "sensor.homepower_home_battery", state: "unavailable", last_updated: "t11", attributes: { friendly_name: "Home battery" } };
+el.hass = { states: { "sensor.homepower_home_battery": silent } };
+must("the sensor known goes unavailable: no reading, not 'no sensor found'", /no battery online/.test(el.shadowRoot.textContent) && !/sensor found/.test(el.shadowRoot.textContent), el.shadowRoot.textContent);
+two.hass = { states: { "sensor.homepower_home_battery": silent } };
+must("one battery's card then: not 'no battery called'", /no battery online/.test(two.shadowRoot.textContent) && !/battery called/.test(two.shadowRoot.textContent), two.shadowRoot.textContent);
+const late = document.createElement("homepower-card"); document.body.appendChild(late); late.setConfig({});
+const entities = { "light.x": { entity_id: "light.x", platform: "hue" }, "sensor.renamed": { entity_id: "sensor.renamed", platform: "homepower", translation_key: "home_battery" } };
+late.hass = { entities, states: { "sensor.renamed": { ...silent, entity_id: "sensor.renamed" } } };
+must("a dashboard opened while it is unavailable finds it by Home Assistant's list of entities", /no battery online/.test(late.shadowRoot.textContent), late.shadowRoot.textContent);
+late.hass = { entities, states: { "sensor.renamed": { ...sensor, entity_id: "sensor.renamed", last_updated: "t12" } } };
+must("and draws it once it is back", /62%/.test(late.shadowRoot.textContent), late.shadowRoot.textContent);
+late.hass = { entities: {}, states: {} };
+must("gone altogether: says there is no such sensor", /No HomePower battery sensor found/.test(late.shadowRoot.textContent), late.shadowRoot.textContent);
 const entry = (w.customCards || []).find((c) => c.type === "homepower-card");
 must("listed in the card picker, with a preview", !!entry && entry.preview === true && !!entry.name, JSON.stringify(entry));
 // The whole page as a card (#691): Home Assistant offers only dashboards as the default, so a dashboard of this card can be one.

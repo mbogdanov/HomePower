@@ -74,7 +74,7 @@ export default (U) => {
     const name = (did) => esc((this.data.devices.find((d) => d.device_id === did) || {}).name || did);
     let out = "";
     if (A.warranty) {     // the warranty tracker (#291)
-      const W = A.warranty, kind = (l) => (l.kind === "years" ? _t("insights.years", { limit: l.limit }) : l.kind === "cycles" ? _t("insights.cycles_2", { limit: l.limit }) : _t("insights.mwh", { limit: l.limit }));
+      const W = A.warranty, kind = (l) => (l.kind === "years" ? (l.limit === 1 ? _t("insights.years_one") : _t("insights.years", { limit: l.limit })) : l.kind === "cycles" ? _t("insights.cycles_2", { limit: l.limit }) : _t("insights.mwh", { limit: l.limit }));
       const day = (d) => (d ? esc(String(d).split("-").reverse().join("-")) : "–");     // day-month-year, as the dates are typed
       const rows = Object.entries(W.batteries || {}).flatMap(([did, x]) => x.limits.map((l) => `<tr><td>${name(did)}</td><td>${kind(l)}</td><td>${l.used_pct == null ? "–" : `${l.used_pct}%`}</td><td>${l.kind === "years" || l.reached ? day(l.reached) : x.rate_kwh_day == null ? _t("insights.not_known_yet") : _t("insights.not_at_this_rate")}</td><td class="sub" style="font-size:12px;color:var(--secondary-text-color)">${l.kind === "years" ? "" : x.own_counter ? _t("insights.its_own_counter") : _t("insights.homepower_s_count_since_it_first")}</td></tr>`)).join("");
       const miss = (W.unmatched || []).map(esc).join(", ");
@@ -93,7 +93,7 @@ export default (U) => {
         _t("insights.what_went_in_less_what_came", { p0: A.efficient_first ? _t("insights.the_most_efficient_battery_is_used") : _t("insights.settings_advice_and_extras_can_use") }));
     }
     if (A.peak_import) {
-      const causes = { reserve: _t("insights.at_its_lowest_allowed_charge"), limit: _t("insights.already_giving_all_it_can"), fixed_output: _t("insights.a_fixed_output_below_the_house"), not_discharging: _t("insights.not_discharging_its_own_schedule_or") };
+      const causes = { reserve: _t("insights.at_its_lowest_allowed_charge"), limit: _t("insights.already_giving_all_it_can"), fixed_output: _t("insights.a_fixed_output_below_the_house"), not_discharging: _t("insights.not_discharging_its_own_schedule_or"), following: _t("insights.following_the_house") };
       const rows = A.peak_import.map((r) => `<tr><td>${esc(fmtDay(r.day))}</td><td>${r.kwh} kWh</td><td>${money(r.cost)}</td><td>${esc(r.from)}</td><td>${r.stored_kwh} kWh</td><td>${Object.entries(r.causes).filter(([, c]) => c).map(([did, c]) => `${name(did)}: ${causes[c]}`).join("<br>")}</td></tr>`).join("");
       out += card("mdi:transmission-tower-import", _t("insights.standard_rate_import_with_charge_stored"), rows ? `<div class="tblw"><table class="tbl"><tr><th>${_t("insights.day")}</th><th>${_t("insights.imported")}</th><th>${_t("insights.cost")}</th><th>${_t("insights.from")}</th><th>${_t("insights.stored_then")}</th><th>${_t("insights.why_the_batteries_did_not_cover")}</th></tr>${rows}</table></div>` : `<p class="sub">${_t("insights.none_in_the_last_week")}</p>`,
         _t("insights.grid_energy_bought_outside_the_cheap"));
@@ -104,7 +104,7 @@ export default (U) => {
       let body;
       if (z.needs === "cheap_hours") body = `<p>${_t("insights.needs_the_cheap_rate_hours_settings", { lately })}</p>`;
       else if (z.target_pct == null) body = `<p>${_t("insights.still_learning_your_usual_use", { lately })}</p>`;
-      else body = `<p>${_t("insights.the_day_after_the_cheap_rate", { use_kwh: z.use_kwh, hours: z.hours, p0: z.solar_kwh != null ? _t("insights.less_kwh_of_solar_forecast_of", { solar_kwh: z.solar_kwh, p0: Math.round(z.share * 100) }) : "", margin_pct: z.margin_pct, target_pct: z.target_pct, floor_pct: z.floor_pct })}</p><p>${lately}${z.held_kwh ? ` ${_t("insights.charging_to_would_keep_about_kwh", { target_pct: z.target_pct, held_kwh: z.held_kwh })}` : ""}</p>`;
+      else body = `<p>${_t("insights.the_day_after_the_cheap_rate", { use_kwh: z.use_kwh, hours: z.hours, p0: z.solar_kwh != null ? _t("insights.less_kwh_of_solar_forecast_of", { solar_kwh: z.solar_kwh, p0: Math.round(z.share * 100) }) : "", margin_pct: z.margin_pct, p1: z.given_pct < 100 ? _t("insights.and_the_pct_lost_giving_it_back", { p0: 100 - z.given_pct }) : "", target_pct: z.target_pct, floor_pct: z.floor_pct })}</p><p>${lately}${z.held_kwh ? ` ${_t("insights.charging_to_would_keep_about_kwh", { target_pct: z.target_pct, held_kwh: z.held_kwh })}` : ""}</p>`;
       out += card("mdi:battery-arrow-up-outline", _t("insights.overnight_charge_for_the_next_day"), body,
         z.controlled ? (z.goal_follows ? _t("insights.a_goal_follows_your_usual_use") : _t("insights.for_batteries_homepower_controls_tick_follow")) : _t("insights.advice_only_the_batteries_are_monitor"));
     }
@@ -158,7 +158,7 @@ export default (U) => {
     }
     if (A.soiling) {       // dirty or shaded panels (#415)
       const S = A.soiling, wk = S.weeks.map((w) => `${esc(fmtWeek(w.week))}: ${w.ratio}`).join(" · ");
-      out += card("mdi:solar-panel", _t("insights.soiling_title"), `<p>${S.recent == null || S.usual == null ? _t("insights.soiling_waiting") : _t("insights.soiling_now", { recent: S.recent, usual: S.usual, drop: S.drop_pct })}${S.flagged ? ` <span style="color:var(--hp-warn)">${_t("insights.soiling_flagged")}</span>` : ""}</p>${wk ? `<p class="sub">${wk}</p>` : ""}`,
+      out += card("mdi:solar-panel", _t("insights.soiling_title"), `<p>${S.recent == null || S.usual == null ? _t("insights.soiling_waiting") : _t("insights.soiling_now", { recent: S.recent, usual: S.usual, drop: S.drop_pct })}${S.flagged ? ` <span style="color:var(--hp-warn)">${_t("insights.soiling_flagged")}</span>` : S.chance ? ` ${_t("insights.soiling_chance")}` : ""}</p>${wk ? `<p class="sub">${wk}</p>` : ""}`,
         _t("insights.soiling_foot"));
     }
     if (A.gauge) {         // a charge reading that jumped or stuck (#416)
@@ -333,7 +333,7 @@ export default (U) => {
   },
 
   _tariffCsv(t) {
-    const rows = [[_t("insights.tariff"), _t("insights.import_last_days", { days: t.days }), _t("insights.export_earned"), _t("insights.standing"), _t("insights.total")], ...t.tariffs.map((x) => [x.name, x.import_cost, x.export_earned, x.standing, x.total])];
+    const rows = [[_t("insights.tariff"), t.days === 1 ? _t("insights.import_last_days_one") : _t("insights.import_last_days", { days: t.days }), _t("insights.export_earned"), _t("insights.standing"), _t("insights.total")], ...t.tariffs.map((x) => [x.name, x.import_cost, x.export_earned, x.standing, x.total])];
     const m = t.monthly;
     if (m && m.months && m.months.length) {
       const names = Object.keys(m.totals);

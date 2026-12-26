@@ -657,6 +657,8 @@ def test_whatif_more_battery_and_more_solar():
     sunnier = simulate(days, t, 5, 2.5, reserve_pct=10, cheap_pct=0, solar_pct=200)
     assert sunnier["import_kwh"] < simulate(days, t, 5, 2.5, reserve_pct=10, cheap_pct=0)["import_kwh"]
     assert simulate(days, t, 5, 2.5, solar_pct=0)["export_kwh"] == 0
+    lossy = simulate(days, t, 5, 2.5, reserve_pct=10, cheap_pct=100, one_way=0.8)      # a battery that loses more saves less (#877)
+    assert lossy["cost"] > base["cost"] and lossy["import_kwh"] > base["import_kwh"]
     assert simulate(days, t, 0, 2.5, extra_kwh=5) == simulate(days, t, 0, 2.5)    # no battery to grow from: nothing changes
 
 

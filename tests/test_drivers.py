@@ -1502,6 +1502,24 @@ def test_details_solarbank_follows_the_published_modbus_document():
     assert [r for r in rows if r.startswith("Internal temperature")] and rows[[r for r in rows if r.startswith("Internal temperature")][0]]["value"] == "33.5"
 
 
+def test_details_powers_have_units_and_a_nonsense_count_is_left_out():
+    """Seen on a real E5000 Pro and X1 (#868): "Active power 330" with no W, "Number of PCS 257", the clock as bare seconds."""
+    from core.device_details import anker_rows, wanted
+
+    def rows(x1, pairs, **one):
+        vals = {k[1:]: v for k, v in one.items()}
+        for addr, v in pairs:
+            vals[str(addr)], vals[str(addr + 1)] = from_i32(v, "big")
+        return {r["addr"]: (r["value"], r["unit"]) for r in anker_rows(wanted(x1, 0), vals, "big", x1)}
+    sb = rows(False, ((10006, -330), (10071, -500), (10075, -1)), r10040=257, r10041=23297, r10074=0)
+    assert sb == {10006: ("-330", "W"), 10071: ("-500", "W"), 10074: ("off", ""), 10075: ("not set", "")}, sb
+    x1 = rows(True, ((10006, 452), (10071, 0), (10128, 6600), (10060, 1798278572)), r10040=1, r10041=1)
+    assert x1 == {10006: ("452", "W"), 10071: ("0", "W"), 10128: ("6600", "VA"), 10040: ("1", ""), 10041: ("1", ""),
+                  10060: ("26-12-2026 09:49:32", "UTC")}, x1
+    # a 32-bit value of no kind known is shown as the number it is
+    assert anker_rows([(19000, 2, "Something new", "RO", "input")], {"19000": 0, "19001": 1234}, "big", True)[0]["value"] == "1234"
+
+
 def test_details_x1_electrical_readings_and_firmware_rules():
     from core.device_details import _x1_energy_gain, anker_rows, wanted
     # Only 1.0.18.x counts energy in 0.1 kWh; every other firmware reported so far (16, 17, 19, including 19.17) in 0.01 kWh.

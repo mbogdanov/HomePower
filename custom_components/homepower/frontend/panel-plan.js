@@ -557,7 +557,7 @@ export default (U) => {
     this._openModal(`<div class="overlay" data-close-bg><div class="modal" role="dialog" aria-label="${_t("plan.goal")}">
       <h2>${isNew ? _t("plan.add_goal") : _t("plan.edit_goal")}</h2><p class="lead">${_t("plan.be_at_a_charge_level_by")}</p>
       <div class="f"><label>${_t("plan.name")}</label><input type="text" id="gl-name" value="${esc(g.id)}" placeholder="${_t("plan.e_g_ready_for_the_morning")}"></div>
-      <h3>${_t("plan.which_batteries")}</h3><div class="checks">${devs.map((d) => `<label><input type="checkbox" name="gl-dev" value="${esc(d.device_id)}" ${sel.has(d.device_id) ? "checked" : ""}>${esc(d.name)}</label>`).join("")}</div>
+      <h3>${_t("plan.which_batteries")}</h3><div class="checks">${this._devChecks("gl-dev", sel)}</div>
       <div class="f"><span class="hint">${_t("plan.leave_all_unticked_for_every_battery")}</span></div>
       <div class="two"><div class="f"><label>${_t("plan.target_charge")}</label><input type="number" id="gl-target" min="1" max="100" value="${g.target_soc}"></div>
         <div class="f"><label>${_t("plan.be_there_by")}</label><input type="time" id="gl-by" value="${g.by}"></div></div>

@@ -402,6 +402,14 @@ async def main():
     assert set(v) >= {"losses", "efficient_first", "peak_import", "sized", "base_load", "frost", "storm"}, set(v)
     assert v["losses"]["a"]["loss_kwh_day"] == 0.3 and v["sized"]["target_pct"] is not None and v["sized"]["levels"]["top_pct"] == 96
     assert v["sized"]["held_kwh"] is not None and v["base_load"]["sockets"][0]["name"] == "Fridge" and all(x["name"] != "Desk" for x in v["base_load"]["sockets"]) and v["base_load"]["risen"]["now_w"] == 650
+    # what the batteries lose on the way out counts once it is measured: 64 % there and back is 80 % one way (#877)
+    full, real_overall = coord.readiness(), coord.health.overall
+    assert v["sized"]["given_pct"] == 100, v["sized"]
+    coord.health.overall = lambda *_a: 64.0
+    w, less = coord.advice_view(datetime.combine(now.date(), time(12), now.tzinfo), late)["sized"], coord.readiness()
+    assert w["given_pct"] == 80 and w["target_pct"] >= v["sized"]["target_pct"], (v["sized"], w)
+    assert (full is None) == (less is None) and (full is None or (less["usable_kwh"] == full["usable_kwh"] and less["hours"] <= full["hours"])), (full, less)
+    coord.health.overall = real_overall
     assert v["base_load"]["price"] is not None and v["base_load"]["unmetered_year"] is not None
     assert coord.advice_view(now, None)["sized"]["needs"] == "cheap_hours" and coord.advice_view(now, None)["base_load"]["price"] is None
     assert coord._avg_price(RateTable(offpeak_start=time(1), offpeak_end=time(2)), now) is None      # no prices at all

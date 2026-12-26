@@ -73,3 +73,35 @@ def test_a_damaged_saved_load_profile_starts_afresh_instead_of_stopping_goals():
     p = LoadProfile()
     p.record(start, float("nan"))
     assert p._cur is None                                        # a NaN load is not learned
+
+
+def test_a_profile_from_before_the_backup_ports_counted_is_made_whole_once():
+    """#875: 500 W on the backup ports joined the learned use in #784 a quarter at a time, so a weekend's stayed too low for a month."""
+    from datetime import date, datetime, timedelta, timezone
+
+    old, first = LoadProfile(), date(2026, 11, 30)                       # a Monday; four weeks of a house at 400 W
+    noon = lambda d: datetime(d.year, d.month, d.day, 12, 5, tzinfo=timezone.utc)  # noqa: E731
+    days = [first + timedelta(days=i) for i in range(28)]
+    counted = {}
+    for d in days:
+        since = d >= date(2026, 12, 24)                                 # the version that counts them: Thursday the 24th on
+        for i in range(10):
+            old.record(noon(d) + timedelta(seconds=10 * i), 900 if since else 400)
+        counted[d.isoformat()] = {"port": [0.25] * 48} if since else {}
+    old.record(noon(first + timedelta(days=28)) + timedelta(hours=1), 0)
+    data = old.dump()
+    del data["ports"]
+    socks = {d.isoformat(): {"desk": {"kwh": [0.2] * 48}, "rack": {"kwh": [0.05] * 48}, "tv": {"kwh": [1.0] * 48}} for d in days}
+    socks["2026-12-28"] = {"desk": {"kwh": [9.0] * 48}}                   # today, half over: left out
+    p = LoadProfile(data)
+    assert round(p.avg["we"][24]) == 619 and round(p.avg["wd"][24]) == 619       # (two days each, of 500 W more)
+    p.with_ports(socks, {"desk", "rack"}, counted, "2026-12-28")
+    assert round(p.avg["we"][24]) == 900 and round(p.avg["wd"][24]) == 900 and p.avg["wd"][3] == 0.0, "never invented for a half-hour not learned"
+    again = LoadProfile(p.dump())
+    again.with_ports(socks, {"desk", "rack"}, counted, "2026-12-28")
+    assert round(again.avg["we"][24]) == 900, "once only"
+    fresh = LoadProfile()
+    assert not fresh.ports_missing and fresh.dump()["ports"] is True and not LoadProfile({}).ports_missing
+    lone = LoadProfile(data)
+    lone.with_ports({}, set(), {}, "2026-12-28")
+    assert round(lone.avg["we"][24]) == 619 and lone.dump()["ports"] is True

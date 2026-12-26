@@ -72,6 +72,11 @@ def test_spare_solar_goes_straight_out_while_selling_pays(sun):
     flips, _, charged, sent, r = run([13], sun=sun, minutes=60)
     assert flips <= 3 and sum(charged) < 100 and sent >= .95 * (sun - 300), (flips, charged, sent)
     assert r.reasons["0"] == "held: spare solar earns more going out now than stored"
+    # not where buying it back costs more: with 30 % coming back, 0.08 is 0.27 (#880)
+    d = [DevIn(DeviceConfig("a", "a", "x", Capabilities(10000, 3000, 3000, 10), extra={"control_enabled": True}), Actual(online=True, soc=12, power_w=0.0), controllable=True)]
+    for back, held in ((.85, True), (.3, False)):
+        w = World(now=T0, devices=d, settings=Settings(export_discharge=True), price_now=.25, buyback_price=.08, export_price_now=.2, grid_w=-float(sun), round_trip=back)
+        assert ("a" in compute(w).wants) is held, back
 
 
 def test_the_day_plan_stores_spare_solar_only_as_far_as_it_earns_more():

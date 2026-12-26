@@ -91,6 +91,18 @@ def test_a_warranty_ending_past_the_year_9999_has_no_date_rather_than_failing():
     assert rows[0]["kind"] == "years" and rows[0]["reached"] is None and rows[0]["used_pct"] == 0.0
 
 
+def test_a_line_of_spaces_is_refused_at_once():
+    import time
+
+    from core.baddata import parse as bad_parse
+    t0 = time.monotonic()
+    for f in (parse, bad_parse):
+        with pytest.raises(ValueError):
+            f(" " * 3000 + "x")
+    assert parse("   My battery : 10 years, from 15-01-2026")[0].who == "My battery"
+    assert time.monotonic() - t0 < 5          # (it took minutes: every way of splitting the spaces was tried, #879)
+
+
 def test_sample_lines():
     # each battery's sample: a note (nothing tracked), with the day it was added and common terms, that reads once the # goes
     line = sample_line("Garage", date(2025, 6, 5))

@@ -87,6 +87,20 @@ def test_a_battery_at_its_goal_is_kept_there_when_nothing_clearly_cheaper_comes_
     assert r.reasons["a"] == GOAL and r.wants["a"].mode is Mode.HOLD, r
 
 
+def test_what_buying_back_costs_goes_by_the_batteries_own_round_trip():
+    """#880: with 60 % coming back, a kWh given away now and bought back for 0.20 costs 0.33."""
+    goal = [Goal("g", frozenset(), 80, time(7))]
+    w = world([dev(soc=80)], rates=table(lambda t: .25 if t < T0 + timedelta(hours=1) else .20), goals=goal)
+    assert "a" not in compute(w).wants
+    assert compute(replace(w, round_trip=.6)).reasons["a"] == GOAL
+    # selling: down to the floor while it pays to buy it back in the night, else only to what the goal asks for
+    w = replace(world([dev(soc=90)], settings=Settings(export_discharge=True), goals=goal, export_price_now=.1), buyback_price=.05)
+    assert compute(w).wants["a"].reserve_soc == 10 and compute(replace(w, round_trip=.6)).wants["a"].reserve_soc == 80
+    # and no selling at all, nor sun sent out, where even the cheapest price is not worth it
+    assert compute(replace(w, goals=[])).wants["a"].mode is Mode.DISCHARGE
+    assert "a" not in compute(replace(w, goals=[], round_trip=.4)).wants
+
+
 def test_paid_export_keeps_what_the_goal_would_buy_back_dearer():
     st, goal = Settings(export_discharge=True), [Goal("g", frozenset(), 80, time(23, 30))]
     r = compute(world([dev(soc=90)], settings=st, goals=goal, export_price_now=.2, export_better=True))

@@ -46,6 +46,8 @@ class LoadProfile:
             if isinstance(a_k, list) and isinstance(n_k, list) and len(a_k) == 48 and len(n_k) == 48:
                 self.avg[k] = [max(0.0, finite(x)) for x in a_k]
                 self.n[k] = [max(0, int(finite(x))) for x in n_k]
+        # saved before the sockets on the batteries' backup ports counted in it (#784): with_ports adds what is missing, once
+        self.ports_missing = bool(d) and d.get("ports") is not True and any(any(n) for n in self.n.values())
         self._cur: list[Any] | None = None    # [(kind, slot, date), sum, count]
         # the half-hour under way when it was saved: picked up again, so a restart inside it adds to the same visit rather
         # than blending a second one for the same half-hour (#334)
@@ -88,6 +90,25 @@ class LoadProfile:
         self._cur[1] += load_w
         self._cur[2] += 1
 
+    def with_ports(self, sockets: dict[str, dict[str, Any]], on_ports: set[str], counted: dict[str, dict[str, list[float]]], today: str) -> None:
+        """The learned use made whole (#875): a profile from before the backup ports' sockets counted in it (#784) took in their
+        use a quarter at a time, so a weekend's stayed too low for a month. `sockets`: each day's {socket: {"kwh": 48 half-hours}}
+        (SocketLog.days), `on_ports`: the sockets on the ports, `counted`: UsageHistory.days, whose "port" says which days'
+        readings had them already."""
+        from .energy import is_day
+
+        if not self.ports_missing:
+            return
+        self.ports_missing = False
+        days = [d for d in sorted(sockets) if d < today and is_day(d)]
+        for kind in ("wd", "we"):
+            mine = [d for d in days if (date.fromisoformat(d).weekday() >= 5) == (kind == "we")]
+            had = [counted[d]["port"] for d in mine if "port" in counted.get(d, {})]
+            for i in range(48):
+                if mine and self.n[kind][i]:
+                    kwh = sum(v["kwh"][i] for d in mine for sid, v in sockets[d].items() if sid in on_ports) / len(mine)
+                    self.avg[kind][i] += kwh * 2000 * (1 - self.ALPHA) ** sum(1 for p in had if p[i] > 0)
+
     def known(self, t: datetime) -> bool:
         kind, i = self._slot(t)
         return self.n[kind][i] >= self.MIN_VISITS
@@ -111,6 +132,8 @@ class LoadProfile:
         # The visit in progress is saved as it is (not folded: folding it on every save, every few minutes, would turn one
         # half-hour into many "visits"); loaded again, it carries on, or is folded once the next half-hour begins (#334)
         out: dict[str, Any] = {"avg": {k: [round(x, 1) for x in v] for k, v in self.avg.items()}, "n": {k: list(v) for k, v in self.n.items()}}
+        if not self.ports_missing:
+            out["ports"] = True
         if self._cur is not None:
             (kind, i, day), total, count = self._cur
             out["cur"] = [kind, i, day.isoformat(), round(total, 1), count]
@@ -118,11 +141,12 @@ class LoadProfile:
 
 
 def auto_target_soc(usage_wh: float | None, capacity_wh: float, floor_pct: float, margin: float = 1.15,
-                    lo: int = 20, hi: int = 100) -> int | None:
-    """The charge level that covers `usage_wh` of expected use on top of the battery's own floor."""
+                    lo: int = 20, hi: int = 100, given: float = 1.0) -> int | None:
+    """The charge level that covers `usage_wh` of expected use on top of the battery's own floor. `given`: the part of the
+    energy stored that comes out again (#877)."""
     if usage_wh is None or capacity_wh <= 0:
         return None
-    pct = floor_pct + 100 * usage_wh * margin / capacity_wh
+    pct = floor_pct + 100 * usage_wh * margin / given / capacity_wh
     return int(max(lo, min(hi, round(pct + 0.4999))))
 
 
@@ -562,14 +586,15 @@ class BatteryFigures:
     min_soc: float
     load_w: float | None = None
     max_charge_w: float = 0.0
+    one_way: float = 1.0       # the part of the energy kept going in, and again coming out (measured; 1 until it is)
 
 
 def combine(items: list[BatteryFigures], load_w: float | None = None, draw_w: float | None = None) -> dict[str, Any]:
     """Totals across every online battery: charge level (capacity weighted), stored and usable energy, flow, and how long
     the battery would last at the current draw / take to fill. `draw_w`: the house and the sockets on the batteries' backup
-    ports, which the house's figure `load_w` leaves out (#784)."""
+    ports, which the house's figure `load_w` leaves out (#784). What each battery loses on the way counts in both (#877)."""
     draw_w = load_w if draw_w is None else draw_w
-    on: list[Any] = [BatteryFigures(b.capacity_wh, max(0.0, min(100.0, b.soc)), b.online, b.power_w, b.min_soc, b.load_w, b.max_charge_w)
+    on: list[Any] = [BatteryFigures(b.capacity_wh, max(0.0, min(100.0, b.soc)), b.online, b.power_w, b.min_soc, b.load_w, b.max_charge_w, b.one_way)
           for b in items if b.online and b.soc is not None and b.capacity_wh > 0]    # a bad reading cannot push totals out of range
     if not on:
         return {"online": 0, "total": len(items), "soc": None, "stored_kwh": None, "usable_kwh": None, "capacity_kwh": None,
@@ -579,8 +604,8 @@ def combine(items: list[BatteryFigures], load_w: float | None = None, draw_w: fl
     usable = sum(b.capacity_wh * max(0.0, b.soc - b.min_soc) / 100 for b in on)
     flow = sum(b.power_w or 0.0 for b in on)
     draw = max(0.0, -flow) if flow < -20 else (draw_w if draw_w and draw_w > 20 else None)
-    runtime = usable / draw if draw else None
-    room = sum(b.capacity_wh * (100 - b.soc) / 100 for b in on)
+    runtime = sum(b.capacity_wh * max(0.0, b.soc - b.min_soc) / 100 * b.one_way for b in on) / draw if draw else None
+    room = sum(b.capacity_wh * (100 - b.soc) / 100 / b.one_way for b in on)
     full = room / flow if flow > 20 else None
     return {"online": len(on), "total": len(items), "soc": round(100 * stored / cap, 1), "stored_kwh": round(stored / 1000, 2),
             "usable_kwh": round(usable / 1000, 2), "capacity_kwh": round(cap / 1000, 2), "flow_w": round(flow),

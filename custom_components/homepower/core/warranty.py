@@ -19,7 +19,7 @@ from typing import Any
 
 from .energy import finite, is_day
 
-_HEAD = re.compile(r"^\s*(?P<who>[^:#][^:]*?)\s*:\s*(?P<rest>.*)$")
+_HEAD = re.compile(r"^\s*(?P<who>[^:#\s][^:]*?)\s*:\s*(?P<rest>.*)$")
 _THOUSANDS = re.compile(r"(?<![\d.,/-])(\d{1,3})((?:,\d{3})+)(?![\d,])")
 _DMY = re.compile(r"(?<![\d.])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?![\d])")
 _YMD = re.compile(r"(?<![\d.])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])")

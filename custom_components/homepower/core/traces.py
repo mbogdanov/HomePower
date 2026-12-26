@@ -22,9 +22,16 @@ class CommandTrace:
             if isinstance(rows, list):
                 self.results[did] = [r for r in rows if isinstance(r, dict) and isinstance(r.get("mode"), str) and "ok" in r][-KEEP:]
         self._open: dict[str, dict[str, Any]] = {}
+        self._failed: dict[str, str] = {}       # battery -> the instruction that had no effect, while it is still being repeated
 
     def start(self, did: str, mode: str, now_s: float, at: str, soc: float | None, power_w: float | None) -> None:
-        """A command was sent. Charge is only worth watching when there was room to charge: the caller checks that."""
+        """A command was sent. Charge is only worth watching when there was room to charge: the caller checks that.
+        The same instruction sent again (the battery does not show it yet) is part of the watch under way, and one try however
+        often it is repeated: started again each time, the watch never ended for a battery that never answers (#884)."""
+        t = self._open.get(did)
+        if self._failed.get(did) == mode or t is not None and t["mode"] == mode and now_s - t["t0"] < 2 * WINDOW_S:
+            return
+        self._failed.pop(did, None)
         self._open[did] = {"mode": mode, "t0": now_s, "at": at, "soc0": soc, "peak_w": max(0.0, power_w or 0.0), "soc": soc}
 
     def observe(self, did: str, now_s: float, soc: float | None, power_w: float | None, mode: str | None) -> dict[str, Any] | None:
@@ -42,6 +49,8 @@ class CommandTrace:
         if not reacted and elapsed < WINDOW_S:
             return None
         del self._open[did]
+        if not reacted:
+            self._failed[did] = t["mode"]
         rec = {"at": t["at"], "mode": t["mode"], "ok": bool(reacted), "reaction_s": round(elapsed) if reacted else None,
                "peak_w": round(t["peak_w"]), "soc_before": t["soc0"], "soc_after": t["soc"]}
         if not reacted and t["mode"] == "charge" and t["soc0"] is not None and t["soc0"] >= NEAR_FULL:
@@ -52,11 +61,12 @@ class CommandTrace:
 
     def cancel(self, did: str) -> None:
         self._open.pop(did, None)
+        self._failed.pop(did, None)
 
     def reset(self, did: str, mode: str = "charge") -> None:
         """A fresh test proved it works: forget the failures so Charge is offered again."""
         self.results[did] = [r for r in self.results.get(did, []) if r["mode"] != mode]
-        self._open.pop(did, None)
+        self.cancel(did)
 
     def verdict(self, did: str, mode: str = "charge") -> str:
         """'works' (it reacted lately), 'unreliable' (several tries, no reaction) or 'unknown' (too little evidence)."""
@@ -78,7 +88,7 @@ class CommandTrace:
 
     def forget(self, did: str) -> None:
         self.results.pop(did, None)
-        self._open.pop(did, None)
+        self.cancel(did)
 
     def dump(self) -> dict[str, Any]:
         return {k: list(v) for k, v in self.results.items()}

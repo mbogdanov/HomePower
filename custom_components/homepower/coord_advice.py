@@ -68,6 +68,7 @@ class AdviceMixin:
         _combined: Any
         _house_now: Any
         _floor_pct: Any
+        _given: Any
         _usage_wh: Any
         _forecast_by_day: Any
         _state_temp: Any
@@ -93,6 +94,7 @@ class AdviceMixin:
         self.out_log = OutLog(d.get("out_log"))             # each battery's lifetime energy out by day, for the warranty (#291)
         self._advice_last: dict[str, float] = {}          # meter totals at the last cycle (each step's energy is the difference)
         self._advice_wall: float | None = None
+        self._advice_was: dict[str, float | None] = {}      # each battery's power a cycle ago
         self._paid_per_kwh: dict[str, float] = {}         # what this cycle's charging cost each battery (0 for its share of solar)
         # _advice_weather is from the hourly forecast: gusts, the night's low, Energy's price sensor, planned power cuts
         self._advice_weather: dict[str, Any]
@@ -152,7 +154,8 @@ class AdviceMixin:
             if act.soc is not None:
                 floor = self._floor_pct(a)
                 usable += max(0.0, act.soc - floor) / 100 * c.capacity_wh / 1000
-                causes[did] = import_cause(act.soc, floor, act.power_w, c.max_discharge_w)
+                causes[did] = import_cause(act.soc, floor, act.power_w, c.max_discharge_w, self._advice_was.get(did))
+        self._advice_was = {did: act.power_w for did, act in actuals.items() if act.online}
         grid_kwh = self._step("grid_in")
         self.peak_import.add(now, grid_kwh, price, self._cheap_now, usable, causes)
         socks = {s["socket_id"]: (None if (r := self.socket_readings.get(s["socket_id"]) or {}).get("stale") else r.get("w"))
@@ -412,7 +415,7 @@ class AdviceMixin:
         cap = sum(a.config.caps.capacity_wh for a in ctl or self.adapters) / 1000
         base = max((a.config.caps.min_soc for a in ctl or self.adapters), default=0)
         cold = night is not None and low is not None and low <= s.frost_below_c
-        pct = frost_floor_pct(kwh or 0.0, cap, base) if cold else 0
+        pct = frost_floor_pct(kwh or 0.0, cap, base, self._given(ctl)) if cold else 0
         self.frost_view = {"night": night, "low_c": low, "below_c": s.frost_below_c, "reserve_kwh": kwh, "nights": n,
                            "guess": guess, "active": bool(pct), "pct": pct}
         return pct
@@ -484,12 +487,14 @@ class AdviceMixin:
         use = self._usage_wh(end, hours)
         cap = sum(a_.config.caps.capacity_wh for a_ in self.adapters) / 1000
         floor = round(sum(self._floor_pct(a_) * a_.config.caps.capacity_wh for a_ in self.adapters) / (cap * 1000)) if cap else 0
+        given = self._given()
         solar = self._forecast_by_day(now).get(end.date().isoformat())
         s = self.settings
-        target = sized_target(None if use is None else use / 1000, solar, s.engine.forecast_share, cap, floor, s.sized_margin_pct)
+        target = sized_target(None if use is None else use / 1000, solar, s.engine.forecast_share, cap, floor, s.sized_margin_pct, given)
         held = round(max(0.0, levels["top_pct"] - target) / 100 * cap, 1) if levels and target is not None else None
         return {"from": end.isoformat(), "hours": round(hours, 1), "use_kwh": None if use is None else round(use / 1000, 1),
                 "solar_kwh": None if solar is None else round(solar, 1), "share": s.engine.forecast_share, "margin_pct": s.sized_margin_pct,
+                "given_pct": round(100 * given),
                 "floor_pct": floor, "target_pct": target, "levels": levels, "held_kwh": held,
                 "goal_follows": any(g.enabled and g.auto_target for g in self.goals),
                 "controlled": any(a_.config.extra.get("control_enabled", True) and len(a_.config.caps.supported_modes) > 1 for a_ in self.adapters)}

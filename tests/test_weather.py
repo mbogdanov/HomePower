@@ -90,6 +90,34 @@ def test_the_model_refuses_to_guess_without_a_real_link():
     assert ColdModel(m.dump()).days == m.days
 
 
+def test_a_link_seen_by_chance_or_from_a_few_odd_days_is_not_believed():
+    """#881: seven days with a link of 0.6 say nothing yet, nor do ten early days counted another way."""
+    import random
+    r, found, slopes = random.Random(4), 0, []
+    for _ in range(200):
+        temps = [r.uniform(0, 12) for _ in range(7)]
+        log, usage = _history(temps=temps, slope_kwh=0.0)
+        for rec in usage.values():
+            rec["load"] = [x + r.gauss(0, 2) / 48 for x in rec["load"]]
+        m = ColdModel()
+        m.fit(log, usage, "2026-12-31")
+        found += m.k is not None
+    assert found <= 12, found                                                     # (41 before)
+
+    def with_car(slope):            # 24 kWh more on the three coldest of 30 days: a car charged
+        temps = [r.uniform(0, 12) for _ in range(30)]
+        log, usage = _history(temps=temps, slope_kwh=slope)
+        cold = sorted(range(30), key=temps.__getitem__)[:3]
+        for i, day in enumerate(sorted(usage)):
+            usage[day]["load"] = [x + r.gauss(0, 1) / 48 + (0.5 if i in cold else 0) for x in usage[day]["load"]]
+        m = ColdModel()
+        m.fit(log, usage, "2026-12-31")
+        return m.k
+    none = [with_car(0.0) for _ in range(40)]                                         # (93 in 100 by the amounts alone, of 1.2 kWh each)
+    assert sum(k is not None for k in none) <= 12 and all(k is None or k < 600 for k in none)
+    assert all(k is not None and 600 < k < 1300 for k in [with_car(0.8) for _ in range(40)])
+
+
 def test_extra_use_only_when_tomorrow_is_colder_than_lately_and_the_boost_is_capped():
     log, _ = _history(temps=[8] * 10)
     recent = recent_degree_days(log, "2026-12-31")
@@ -98,18 +126,19 @@ def test_extra_use_only_when_tomorrow_is_colder_than_lately_and_the_boost_is_cap
     assert cold_extra_wh(800, 12, recent) == 0                                    # warmer: never negative
     assert cold_extra_wh(None, 0, recent) == 0 and cold_extra_wh(800, None, recent) == 0 and cold_extra_wh(800, 0, None) == 0
     assert boost_points(6400, 10000) == 25 and boost_points(2000, 10000) == 20 and boost_points(0, 10000) == 0
+    assert boost_points(1000, 10000, given=0.8) == 12 and boost_points(6400, 10000, given=0.8) == 25                    # (#877)
 
 
 # ------------------------------------------------------------------ the goal target
-def _run(goal, extra_wh, note="-2 C forecast vs about 8 C lately", **kw):
+def _run(goal, extra_wh, note="-2 C forecast vs about 8 C lately", given=None, use=3000.0, **kw):
     from hp.core.engine import DevIn, Settings, World, compute
     from hp.core.models import Actual, Capabilities, DeviceConfig, Mode
     from hp.core.rates import RateTable
     cfg = DeviceConfig("a", "a", "x", Capabilities(10000, 3000, 3000, 10), extra={"control_enabled": True})
     rates = RateTable([], 0.30, 0.07, time(0), time(5))
     w = World(now=datetime(2026, 11, 11, 0, 30, tzinfo=UTC), devices=[DevIn(cfg, Actual(online=True, soc=50, power_w=0, mode=Mode.AUTO))],
-              settings=Settings(import_limit_w=None, **kw), goals=[goal], rates=rates, cold_extra_wh=extra_wh, cold_note=note,
-              usage_wh=lambda t, h: 3000.0)
+              settings=Settings(import_limit_w=None, **kw), goals=[goal], rates=rates, cold_extra_wh=extra_wh, cold_note=note, given=given or {},
+              usage_wh=lambda t, h: use)
     return compute(w)
 
 
@@ -118,6 +147,14 @@ def test_a_cold_day_raises_a_fixed_goal_target_and_says_why():
     assert r.wants["a"].target_soc == 90 and any("raised to 90%" in n and "-2 C" in n for n in r.notes)
     assert _run(Goal("g", frozenset(), 70, time(7)), 0).wants["a"].target_soc == 70
     assert _run(Goal("g", frozenset(), 70, time(7)), 9000).wants["a"].target_soc == 95        # at most 25 points
+
+
+def test_a_target_allows_for_what_the_batteries_lose_giving_it_back():
+    """#877: 80 % of what is stored comes out: 2 kWh more use is 25 points, not 20, and the usual use needs as much more."""
+    assert _run(Goal("g", frozenset(), 60, time(7)), 2000, given={"a": 0.8}).wants["a"].target_soc == 85
+    auto = Goal("g", frozenset(), 100, time(7), auto_target=True)
+    whole, lossy = (_run(auto, 0, given=given, use=5500.0).wants["a"].target_soc for given in ({}, {"a": 0.8}))
+    assert abs((lossy - 10) - (whole - 10) / 0.8) <= 1.5, (whole, lossy)
 
 
 def test_a_usual_use_that_follows_the_temperature_is_not_raised_again():
@@ -209,6 +246,15 @@ def test_the_status_says_what_is_missing():
         c._temp_last, c._weather_at = None, -1e9             # nothing known: said so
         await c._refresh_weather()
         assert c.weather["tomorrow_c"] is None and "no forecast temperature" in c.weather["status"]
+        # a fortnight of days and no link in them: that is said, not that it is still learning (#881)
+        c.temp_log, c.usage.days = _history(slope_kwh=0.0)
+        for i, rec in enumerate(c.usage.days.values()):
+            rec["load"] = [x + 0.01 * (i % 2) for x in rec["load"]]
+        c.hass.services.async_call, c._weather_at = svc, -1e9
+        real_fit = c.cold_model.fit
+        c.cold_model.fit = lambda log, usage, today: real_fit(log, usage, "2026-12-31")       # (the stubbed today is before them)
+        await c._refresh_weather()
+        assert "no clear link" in c.weather["status"] and "14 days" in c.weather["status"] and c.weather["extra_wh"] == 0, c.weather
         c2, _ = _weather_coord(weather_boost=False, weather_entity="weather.home")
         await c2._refresh_weather()
         assert c2.weather["status"] == "off"

@@ -46,6 +46,21 @@ def readings_disagree(a: float | None, b: float | None, min_w: float = DISAGREE_
     return gap > min_w and gap > share * max(abs(a), abs(b))
 
 
+# Readings of one grid taken seconds apart, while the batteries or a cooker swing it by a kilowatt, differ by over 300 W time and
+# again but as often up as down: over the hour the middle difference and the average one stay near nothing. A meter on some of
+# the house's circuits is off in one direction. (A week of a real house's grid meter against its Glow: 98 % of the time judged
+# right, 78 % by the single samples alone, #871.)
+SWING_MIN_SAMPLES, SWING_MEDIAN_W, SWING_MEAN_W = 30, 100.0, 200.0
+
+
+def same_but_swinging(both: list[tuple[float, float]]) -> bool:
+    """Two readings whose samples differ only by when each was taken."""
+    if len(both) < SWING_MIN_SAMPLES:
+        return False
+    gaps = sorted(x - y for x, y in both)
+    return abs(gaps[len(gaps) // 2]) <= SWING_MEDIAN_W and abs(sum(gaps) / len(gaps)) <= SWING_MEAN_W
+
+
 def mirror_images(a: float | None, b: float | None, min_w: float = DISAGREE_MIN_W) -> bool:
     """Two readings of the same thing that are each other turned round (+1.2 kW against -1.2 kW, give or take): one of them
     reads the wrong way round, rather than measuring something else."""
@@ -91,6 +106,7 @@ class RateLearner:
     MIN_SAMPLES = 6
     KEEP = 20
     MIN_W = 500          # slower than this is a battery tapering or being throttled, not its rate
+    SLOWS_PCT = 80       # one charging hard slows from about here: with a rate known, readings above do not change it (#885)
 
     def __init__(self, data: dict[str, Any] | None = None) -> None:
         self.rates: dict[str, int] = {k: int(v) for k, v in (data.items() if isinstance(data, dict) else ())
@@ -99,7 +115,7 @@ class RateLearner:
 
     def observe(self, did: str, charging_wanted: bool, power_w: float | None, soc: float | None) -> bool:
         """Returns True when the learned rate for this battery changed (so the caller can save it)."""
-        if not charging_wanted or power_w is None or power_w < self.MIN_W or (soc is not None and soc >= 97):
+        if not charging_wanted or power_w is None or power_w < self.MIN_W or (soc is not None and soc >= (self.SLOWS_PCT if did in self.rates else 97)):
             return False
         s = self._samples.setdefault(did, [])
         s.append(float(power_w))
@@ -267,6 +283,7 @@ def judge_grid_sources(samples: list[dict[str, float]], names: dict[str, str], p
         # way round one of them is, so counting those would hide a meter that is turned round behind its "agreeing" ones
         telling = [(x, y) for x, y in both if min(abs(x), abs(y)) >= DISAGREE_MIN_W]
         mirrored = k != ref and len(telling) >= 3 and sum(1 for x, y in telling if mirror_images(x, y)) >= 0.6 * len(telling)
+        swinging = a is not None and a < 0.9 and same_but_swinging(both)
         if k == ref:
             verdict = "reference"
         elif a is None:
@@ -275,6 +292,8 @@ def judge_grid_sources(samples: list[dict[str, float]], names: dict[str, str], p
             verdict = ("reads the wrong way round: " + reverse_fix(k, flipped)) if k.startswith("meter.") or k == "inuse" else "reads the wrong way round"
         elif a >= 0.9:
             verdict = "agrees"
+        elif swinging:
+            verdict = "agrees on average (single readings are taken seconds apart, while the power swings)"
         elif undecided:
             verdict = ("disagrees with the reading in use: one of the two does not measure the whole house (with a third reading, "
                        "such as a Glow display, HomePower can tell which)")
@@ -285,7 +304,7 @@ def judge_grid_sources(samples: list[dict[str, float]], names: dict[str, str], p
         else:
             verdict = "does not match: check the sensor picked in Settings > Grid meter"
         out.append({"key": k, "name": names.get(k, k), "now_w": round(vals[-1]), "avg_w": round(sum(vals) / len(vals)),
-                    "agree_pct": None if a is None else round(100 * a), "ok": k == ref or (a is not None and a >= 0.9 and not mirrored),
+                    "agree_pct": None if a is None else round(100 * a), "ok": k == ref or (a is not None and (a >= 0.9 or swinging) and not mirrored),
                     "verdict": verdict})
     out.sort(key=lambda x: (x["key"] != ref, x["ok"], x["name"]))
     return {"reference": ref, "reference_name": names.get(ref, ref), "sources": out}

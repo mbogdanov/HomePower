@@ -473,6 +473,8 @@ class ForecastMixin:
                 status = "off"
             elif tomorrow_c is None:
                 status = "no forecast temperature: pick a weather entity or sensor"
+            elif self.cold_model.k is None and self.cold_model.r is not None:
+                status = f"no clear link between the cold and your use in {self.cold_model.days} days: nothing is added"
             elif self.cold_model.k is None:
                 status = (f"still learning how cold affects your use ({self.cold_model.days} usable days; needs 7 with a spread of "
                           "temperatures and an outdoor temperature sensor or weather entity)")

@@ -15,13 +15,15 @@ from typing import Any
 import re
 from datetime import date, timedelta
 
-from .energy import finite, is_day
+from .energy import MAX_GAP_S, finite, is_day
 from .serde import ValidationError, _flag
 
 SOCKET_MAX_W = 25_000.0     # more than one circuit can carry: a misread, not a socket
 NOISE_W = 15.0              # a plug's reading drifting a little below 0 at rest: 0
 STALE_S = 3600.0            # drawing power, yet no update for this long: its last figure is not counted as "now" (a plug at
                             # rest, or a steady load, may send nothing for long stretches: only a reported 0 is trusted for ever)
+STEADY_MAX_S = 12 * 3600.0  # ... until its next reading shows it was alive: then its load was steady all along (SteadyGaps), this long at most
+STEADY_W, STEADY_SHARE = 10.0, 0.2
 KEEP_DAYS = 35
 _ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 _ICON = re.compile(r"mdi:[a-z0-9-]{1,60}")
@@ -148,6 +150,40 @@ def branches(sockets: list[dict[str, Any]], readings: dict[str, dict[str, Any]],
     over = house_w is not None and measured > house_w + max(50.0, 0.1 * house_w)
     return {"branches": list(out.values()), "measured_w": round(measured, 1), "other_w": None if other is None else round(other, 1),
             "over": over}
+
+
+class SteadyGaps:
+    """A plug that sends only changes says nothing for hours while its load is steady, which looks just like one that has gone
+    dead: its energy past STALE_S is held back here, and counted once its next reading comes (#872: a 3D printer on standby and
+    printing lost a fifth of its day): a sensor's value stands until it sends another. It is dropped when the sensor goes
+    unavailable, or when a different power comes only after more than STEADY_MAX_S (a plug taken out and put back)."""
+
+    def __init__(self) -> None:
+        self._gaps: dict[str, dict[str, Any]] = {}
+
+    def forget(self, sid: str) -> None:
+        self._gaps.pop(sid, None)
+
+    def hold(self, sid: str, w: float, now_s: float, day: str, slot: int, price: float | None) -> None:
+        """One more cycle with only the old reading `w`."""
+        g = self._gaps.setdefault(sid, {"w": w, "since": now_s, "last": now_s, "parts": []})
+        dt, g["last"] = now_s - g["last"], now_s
+        if not 0 < dt <= MAX_GAP_S or now_s - g["since"] > STEADY_MAX_S:
+            return
+        kwh = w * dt / 3.6e6
+        if g["parts"] and g["parts"][-1][:2] == [day, slot] and g["parts"][-1][3] == price:
+            g["parts"][-1][2] += kwh
+        else:
+            g["parts"].append([day, slot, kwh, price])
+
+    def settle(self, sid: str, w: float | None) -> list[list[Any]]:
+        """Its next reading is in (None: it went unavailable): the held energy, [day, slot, kWh, price] by half hour and price."""
+        g = self._gaps.pop(sid, None)
+        if g is None or w is None:
+            return []
+        if g["last"] - g["since"] > STEADY_MAX_S and abs(w - g["w"]) > max(STEADY_W, STEADY_SHARE * g["w"]):
+            return []
+        return list(g["parts"])
 
 
 class SocketLog:

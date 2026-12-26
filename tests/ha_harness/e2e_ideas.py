@@ -503,7 +503,7 @@ async def planning_extras(h):
                                 Alloc("a", now, now + dtm.timedelta(hours=1), 3000, 0.1, "Other"),     # another goal's: not G's (#313)
                                 Alloc("a", now + dtm.timedelta(hours=9), now + dtm.timedelta(hours=10), 2000, 0.1, "G")]
     r = coord._goal_ranges(now, acts)["G"]
-    assert r["mid"] == 68 and r["slots"] == 48 and r["short"], r                    # 10 kWh battery, 2 kWh planned at 90%
+    assert r["mid"] == 67 and r["slots"] == 48 and r["short"], r                    # 10 kWh battery, 2 kWh planned at 90%, 92% of it kept (#877)
     assert coord._goal_ranges(now, {"a": Actual(online=False)})["G"] is None        # nothing online: nothing to say
     await mgr.delete_goal("G")
     await mgr.delete_goal("Off")

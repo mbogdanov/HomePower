@@ -23,4 +23,5 @@ def test_range():
     assert short["mid"] == 65 and short["short"]
     assert goal_range(95, 10000, 5000, 100, [1.0] * 5)["high"] == 100                 # never over full
     assert goal_range(40, 10000, 5000, 90, [1.0] * 3) is None                          # still learning
+    assert not goal_range(40, 10000, 5000, 92, [1.0] * 5)["short"] and goal_range(40, 10000, 5000, 93, [1.0] * 5)["short"], "a point or two is on target"
     assert goal_range(40, 0, 5000, 90, [1.0] * 5) is None

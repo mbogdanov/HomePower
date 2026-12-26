@@ -96,6 +96,7 @@ def test_effective_config_uses_the_measured_rate_and_drops_charge_that_does_not_
     for _ in range(3):
         c.traces.start("e", "charge", 0, "t", 40, 0)
         c.traces.observe("e", 700, 40, 0, "hold")                     # never charged
+        c.traces.cancel("e")                                          # handed back until the next night
     got = c._effective_config(cfg).caps
     assert Mode.CHARGE not in got.supported_modes and Mode.HOLD in got.supported_modes
     c.traces.reset("e")
@@ -459,7 +460,13 @@ def test_export_keep_level_covers_the_usual_use_until_the_cheapest_price():
     c.adapters = [FakeAdapter(eco_cfg(power_control=True), None)]          # 5 kWh, minimum 10 %
     rates = RateTable([Slot(t0 + timedelta(hours=i), t0 + timedelta(hours=i + 1), 0.07 if i == 4 else 0.3) for i in range(6)])
     c.profile = types.SimpleNamespace(expected_wh=lambda start, hours: 500.0 * hours)   # 0.5 kW until the cheap slot 4 h away
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: None)              # no round trip measured yet
     assert c._export_keep_pct(rates, t0) == 10 + 40                        # 2 kWh of 5 kWh, above the battery's minimum
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: 64.0)             # 80 % one way: 2.5 kWh stored gives those 2 (#877)
+    assert c._export_keep_pct(rates, t0) == 10 + 50
+    c.adapters = []
+    assert c._given() == 1.0
+    c.adapters = [FakeAdapter(eco_cfg(power_control=True), None)]
     c.profile = types.SimpleNamespace(expected_wh=lambda start, hours: None)          # not learned yet: the setting holds
     assert c._export_keep_pct(rates, t0) == 20
     assert c._export_keep_pct(None, t0) == 20
@@ -1264,6 +1271,19 @@ def test_an_export_sensor_in_another_unit_than_the_import_one_is_read_in_its_own
     assert price("p/kWh", 25.0, "p/kWh", 15.0, "pence") == (0.25, 0.15)
 
 
+def test_the_round_trip_is_the_batteries_own_once_measured():
+    """#880: by their size; one not measured yet counts at the usual 85 %."""
+    c = bare()
+    c.adapters = [types.SimpleNamespace(config=types.SimpleNamespace(device_id=d, caps=Capabilities(wh, 3000, 3000, 10), extra={})) for d, wh in (("a", 30000), ("b", 10000))]
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: {"a": 65.0}.get(did))
+    assert abs(c._round_trip() - (0.65 * 3 + 0.85) / 4) < 1e-9
+    assert c._given(c.adapters[1:]) == 1.0 and abs(c._given() - (0.65 ** 0.5 * 3 + 1) / 4) < 1e-9          # (of some of them: #877)
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: None)
+    assert c._round_trip() == 0.85
+    c.adapters = []
+    assert c._round_trip() == 0.85
+
+
 def test_the_day_plan_leaves_the_reserve_out_of_what_it_plans_with():
     """#710: energy below a dull day's, frost or backup reserve is never discharged, so it is not there to plan with."""
     from datetime import datetime, timedelta, timezone
@@ -1278,6 +1298,10 @@ def test_the_day_plan_leaves_the_reserve_out_of_what_it_plans_with():
     c.profile = types.SimpleNamespace(expected_wh=lambda t, h: 400.0 * h)
     table = RateTable([Slot(t0 + timedelta(hours=i), t0 + timedelta(hours=i + 1), 0.1 if i == 9 else 0.3) for i in range(12)])
     act = {"a": Actual(online=True, soc=60.0)}
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: 64.0)
+    assert c._day_plan(table, t0, act).budget_wh == 4000, "80 % of what is stored comes out (#877)"
+    assert abs(c._day_plan(table, t0, act).threshold - 0.1 / 0.64) < 1e-9, "and buying it back costs as much more (#880)"
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: None)
     assert c._day_plan(table, t0, act).budget_wh == 5000
     assert c._day_plan(table, t0, act, 40).budget_wh == 2000
     assert c._day_plan(table, t0, act, 80).budget_wh == 0

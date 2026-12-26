@@ -31,6 +31,13 @@ def run(c):
     return asyncio.run(c)
 
 
+def test_limits_with_a_register_missing_are_not_shown():
+    from core.reserve import limits_shown
+    assert limits_shown((100, 5, 20, True)) == [100, 5, 20, True] and limits_shown((100, 5, None, False)) == [100, 5, None, False]
+    assert limits_shown(None) is None and limits_shown((None, 5, 20, True)) is None and limits_shown((100, 0xFFFF, 20, True)) is None
+    assert limits_shown((100, 5, 0xFFFF, True)) == [100, 5, None, False], "a reserve that is no level (#869)"
+
+
 def test_what_may_be_sent():
     assert [percent(v) for v in (0, 55.0, 100, 101, -1, None, True, "5")] == [0, 55, 100, None, None, None, None, None]
     plain, sw = Reserve(20, 10, 80, 5), Reserve(30, on=False, can_switch=True)

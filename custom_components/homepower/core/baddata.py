@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 _D = r"(?:\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{1,2}-\d{1,2})(?:[ T]\d{1,2}[:.]\d{2})?"
-_LINE = re.compile(rf"^\s*(?P<who>[^:]+?)\s*:\s*(?P<a>{_D})\s*(?:to|-|–)\s*(?P<b>{_D})\s*(?:#\s*(?P<note>.*))?$", re.IGNORECASE)
+_LINE = re.compile(rf"^\s*(?P<who>[^:\s][^:]*?)\s*:\s*(?P<a>{_D})\s*(?:to|-|–)\s*(?P<b>{_D})\s*(?:#\s*(?P<note>.*))?$", re.IGNORECASE)
 _DMY = re.compile(r"^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$")
 EXAMPLE = "battery: 20-11-2026 to 03-12-2026 13:00"
 MAX_LINES = 50
@@ -121,6 +121,8 @@ class BadData:
 
     def week(self, did: str, week: str) -> bool:
         """... that ISO week ('2026-W48')?"""
+        if did not in self.by_did:           # nothing marked for it, as nearly always (asked for every week kept, each cycle)
+            return False
         try:
             y, w = week.split("-W")
             d = datetime.combine(date.fromisocalendar(int(y), int(w), 1), time())

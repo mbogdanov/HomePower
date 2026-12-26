@@ -43,8 +43,12 @@ def test_matching_counters_a_quiet_day_and_a_counter_reset_are_not_a_gap():
     assert oc.rows("r")[-1]["own_in"] == 2 and oc.rows("r")[-1]["counted_pct"] == 100
     oc.update("2026-11-30", "s", None, (1.0, 1.0))                 # it reports no counters: nothing kept
     assert oc.rows("s") == [] and oc.round_trip("s") is None
-    assert oc.latest(("2026-11-28", "2026-11-29")) == {"a": (15.0, 13.0)}        # the newest of the days asked for; none older
-    assert oc.latest(("2026-11-30", "2026-12-01")) == {"q": (5.5, 5.4), "r": (5002.0, 401.0)}
+    # as last kept, however long ago, unless the battery has been read since without them (#695, #878)
+    a, all_ = (15.0, 13.0), oc.latest("2026-12-05", {})
+    assert all_ == {"a": a, "q": (5.5, 5.4), "r": (5002.0, 401.0)}
+    assert oc.latest("2026-12-05", {"a": {"2026-12-03": {"ok_s": 0.0}}}) == all_                         # out of reach since
+    assert "a" not in oc.latest("2026-12-05", {"a": {"2026-12-03": {"ok_s": 50.0}}})                       # it stopped reporting them
+    assert oc.latest("2026-11-01", {"a": {"2026-12-03": {"ok_s": 50.0}}})["a"] == a                      # a day's gap says nothing
     oc.forget("a")
     assert oc.rows("a") == []
     assert OwnCounters("junk").days == {} and OwnCounters({"a": {"d": {"own0": "x"}}}).days == {}

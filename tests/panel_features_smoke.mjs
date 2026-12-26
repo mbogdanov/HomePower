@@ -81,6 +81,13 @@ must("schedule modal offers the charge source", els.modal.innerHTML.includes('id
 p.data.schedules = [{ id: "Sun", device_ids: [], start: "10:00", end: "15:00", mode: "charge", power_w: 2000, source: "solar", days: [0,1,2,3,4,5,6], enabled: true, priority: 0 }];
 must("schedule card says solar only", p._schedules().includes("solar only"));
 
+// a battery it names that is not here stays ticked: with none ticked, saving would make it for every battery (#876)
+for (const [form, box] of [["_scheduleModal", "s-dev"], ["_goalModal", "gl-dev"]]) {
+  p[form]({ id: "x", device_ids: ["go<ne"], start: "10:00", end: "15:00", by: "07:00", target_soc: 90, mode: "charge", power_w: 2000, days: [0], enabled: true }, false);
+  const boxes = els.modal.innerHTML.match(new RegExp(`<label><input type="checkbox" name="${box}".*?</label>`, "g")) || [];
+  must(`${form}: a missing battery stays ticked`, boxes.length === 3 && boxes.filter((b) => b.includes("checked")).length === 1 && boxes[2].includes('value="go&lt;ne" checked>go&lt;ne (not in HomePower)'));
+}
+
 // ---- solar-aware goals, panels on a battery, export price
 p._goalModal({ id: "g", device_ids: [], target_soc: 90, by: "16:00", days: [0,1,2,3,4,5,6], use_forecast: false, auto_target: false, source: "both", max_power_w: null, enabled: true }, false);
 must("goal modal offers the charge source", els.modal.innerHTML.includes('id="gl-source"') && els.modal.innerHTML.includes('value="both" selected'));
@@ -379,10 +386,17 @@ p.live.alerts = [];
   // the warranty: its dates day-month-year, as they are typed (never month first)
   p.live.advice = { warranty: { batteries: { a: { limits: [{ kind: "years", limit: 10, used_pct: 9.5, reached: "2036-01-15" }], own_counter: true, out_kwh: 1, rate_kwh_day: 1 } }, unmatched: [] } };
   const wa = p._adviceCards();
+  p.live.advice.warranty.batteries.a.limits[0].limit = 1;
+  must("advice: a warranty of 1 year, not 1 years (#866)", /<td>1 year<\/td>/.test(p._adviceCards()) && wa.includes("<td>10 years</td>"));
   must("advice: warranty dates are day-month-year", wa.includes("15-01-2036") && !wa.includes("2036-01-15") && !/Jan|01\/15/.test(wa), wa.slice(0, 300));
   p.live.advice = { ...baseAdvice };
   must("advice: losses card", ad.includes("Battery losses") && ad.includes("0.8 kWh") && ad.includes("£0.11") && ad.includes("16% of what went in") && ad.includes("The most efficient battery is used first"));
   must("advice: standard-rate import card", ad.includes("Standard-rate import with charge stored") && ad.includes("22:00") && ad.includes("A: not discharging (its own schedule or mode)"));
+  must("advice: what is lost giving it back is said once measured (#877)", !ad.includes("lose giving it back") && (() => {
+    p.live = { ...p.live, advice: { ...baseAdvice, sized: { ...baseAdvice.sized, given_pct: 80 } } };
+    const h = p._adviceCards(); p.live = { ...p.live, advice: baseAdvice };
+    return h.includes("plus 15% and the 20% the batteries lose giving it back: charging to about <b>62%</b>");
+  })());
   must("advice: sized charge card", ad.includes("about <b>62%</b>") && ad.includes("reached about 96%") && ad.includes("6.8 kWh less") && ad.includes("monitor-only"));
   must("advice: always-on load card", ad.includes("580 W") && ad.includes("Server &lt;b&gt;") && ad.includes("460 W") && ad.includes("£1150.00 a year") && ad.includes("Risen to about 650 W"));
   must("advice: appliance runs card", ad.includes("Washer") && ad.includes("Running: 0.2 kWh so far") && ad.includes("No run recorded yet."));
@@ -437,8 +451,9 @@ p.live.alerts = [];
   must("more: nothing yet", mx2.includes("Needs at least 5 whole days") && mx2.includes("Needs a few weeks") && mx2.includes("No jump or stuck reading") && mx2.includes("Nothing recorded yet."));
   const stx2 = p._settingsView();
   must("more: heating lowered, Octopus waiting", stx2.includes("climate.hall lowered to 18") && stx2.includes("Reading today"));
-  p.live.advice = { ...p.live.advice, bill: { rows: [], drift: { days: 7, own_kwh: 70, sup_kwh: 70, kwh_pct: 0, cost_pct: null }, limit_pct: 10 }, heat: { entities: [], held: {} } };
+  p.live.advice = { ...p.live.advice, soiling: { recent: 0.7, usual: 0.9, drop_pct: 22, flagged: false, chance: true, weeks: [] }, bill: { rows: [], drift: { days: 7, own_kwh: 70, sup_kwh: 70, kwh_pct: 0, cost_pct: null }, limit_pct: 10 }, heat: { entities: [], held: {} } };
   must("more: bill within the limit", p._adviceCards().includes("Within 10%."));
+  must("more: a fall that may be chance (#883)", p._adviceCards().includes("may be chance") && !p._adviceCards().includes("worth a look at the panels"));
   p.live.advice = { ...p.live.advice, octopus: undefined, heat: undefined };
   must("more: Octopus off", p._settingsView().includes("public price list"));
   p.live.advice = keepAdvice;
@@ -455,6 +470,8 @@ p.live.alerts = [];
   must("advice: empty losses and imports say so", empty.includes("No whole day recorded yet.") && empty.includes("None in the last week.") && !empty.includes("a year"));
   p.live.advice = { frost: { low_c: null, reserve_kwh: null, active: false }, storm: { value: null } };
   must("settings: frost and storm notes", p._frostText().includes("No forecast low") && p._frostText().includes("Still learning") && p._stormText() === "");
+  p.live.advice = { frost: { low_c: -2, reserve_kwh: 3, nights: 1, guess: false } };
+  must("settings: a frost reserve from 1 night, not 1 nights (#866)", p._frostText().includes("on 1 night as cold"));
   p.live.advice = { frost: { low_c: -2, reserve_kwh: 12, guess: true, active: true, pct: 60 }, storm: { value: 30, on: false } };
   must("settings: frost guessed, storm reading", p._frostText().includes("for 6 hours") && p._frostText().includes("Keeping 60% now") && p._stormText().includes("Now 30."));
   p.live.advice = {};

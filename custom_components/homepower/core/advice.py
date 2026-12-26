@@ -272,13 +272,17 @@ class PowerEff:
 
 # ---------------------------------------------------------------- import at the standard rate while charge is stored (#257)
 
-CAUSES = ("reserve", "limit", "fixed_output", "not_discharging")
+CAUSES = ("reserve", "limit", "fixed_output", "not_discharging", "following")
+# "following" is counted when the output has just moved. On four real batteries an output that follows the house moves in 5 to 30 %
+# of the readings and a fixed one in 1 % at most, so this share of them tells the two apart (#874).
+FOLLOWS_W, FOLLOWS_SHARE, FOLLOWS_OF, FOLLOWS_MIN = 50.0, 0.15, 0.04, 3
 CAUSE_TEXT = {"reserve": "at its lowest allowed charge", "limit": "already giving all it can",
-              "fixed_output": "giving a fixed output below the house's use", "not_discharging": "not discharging (its own schedule or mode)"}
+              "fixed_output": "giving a fixed output below the house's use", "not_discharging": "not discharging (its own schedule or mode)",
+              "following": "following the house's use, a few seconds behind"}
 
 
-def import_cause(soc: float | None, floor_pct: float, power_w: float | None, max_discharge_w: float) -> str | None:
-    """Why a battery is not covering the house's import: None when it cannot tell (no charge level)."""
+def import_cause(soc: float | None, floor_pct: float, power_w: float | None, max_discharge_w: float, was_w: float | None = None) -> str | None:
+    """Why a battery is not covering the house's import: None when it cannot tell (no charge level). `was_w`: its power a cycle ago."""
     if soc is None:
         return None
     if soc <= floor_pct + 2:
@@ -286,6 +290,9 @@ def import_cause(soc: float | None, floor_pct: float, power_w: float | None, max
     p = -(power_w or 0.0)
     if max_discharge_w > 0 and p >= 0.9 * max_discharge_w:
         return "limit"
+    was = -(was_w or 0.0)
+    if min(p, was) > 30 and abs(p - was) > max(FOLLOWS_W, FOLLOWS_SHARE * max(p, was)):
+        return "following"
     return "fixed_output" if p > 30 else "not_discharging"
 
 
@@ -331,7 +338,13 @@ class PeakImport:
 
     @staticmethod
     def main_cause(r: dict[str, Any], did: str) -> str | None:
-        per = r["causes"].get(did) or {}
+        per = dict(r["causes"].get(did) or {})
+        moved, still = per.pop("following", 0), per.get("fixed_output", 0)
+        if moved >= FOLLOWS_MIN and moved >= FOLLOWS_OF * (moved + still):
+            per.pop("fixed_output", None)                 # between two moves it was following just the same
+            per["following"] = moved + still
+        elif moved:
+            per["fixed_output"] = moved + still
         return max(per, key=lambda c: (per[c], -CAUSES.index(c))) if per else None
 
     def view(self, days: int = 7) -> list[dict[str, Any]]:
@@ -450,13 +463,14 @@ def yearly_cost(watts: float, price: float | None) -> float | None:
 
 
 def sized_target(use_kwh: float | None, solar_kwh: float | None, share: float, capacity_kwh: float, floor_pct: float,
-                 margin_pct: float) -> int | None:
+                 margin_pct: float, given: float = 1.0) -> int | None:
     """The overnight charge level that covers the coming day's use after the cheap rate, less the solar that will reach the
-    batteries, plus a margin, on top of the batteries' floor (#258). None until the usual use is known."""
+    batteries, plus a margin, on top of the batteries' floor (#258). `given`: the part of the energy stored that comes out
+    again (#877). None until the usual use is known."""
     if use_kwh is None or capacity_kwh <= 0:
         return None
     need = max(0.0, use_kwh * (1 + margin_pct / 100) - max(0.0, solar_kwh or 0.0) * share)
-    return int(max(floor_pct, min(100, ceil(floor_pct + 100 * need / capacity_kwh))))
+    return int(max(floor_pct, min(100, ceil(floor_pct + 100 * need / given / capacity_kwh))))
 
 
 # ---------------------------------------------------------------- storm from a number (#261)
@@ -577,11 +591,12 @@ class FrostLog:
         return (round(median(cold), 2) if cold else None), len(cold)
 
 
-def frost_floor_pct(reserve_kwh: float, capacity_kwh: float, base_pct: float) -> int:
-    """The charge level that keeps `reserve_kwh` above the batteries' own floor."""
+def frost_floor_pct(reserve_kwh: float, capacity_kwh: float, base_pct: float, given: float = 1.0) -> int:
+    """The charge level that keeps `reserve_kwh` for the heater above the batteries' own floor. `given`: the part of what is
+    stored that comes out (#877)."""
     if capacity_kwh <= 0 or reserve_kwh <= 0:
         return 0
-    return int(min(100, ceil(base_pct + 100 * reserve_kwh / capacity_kwh)))
+    return int(min(100, ceil(base_pct + 100 * reserve_kwh / given / capacity_kwh)))
 
 
 # ---------------------------------------------------------------- appliance runs (#262)

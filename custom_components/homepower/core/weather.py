@@ -8,14 +8,16 @@ from __future__ import annotations
 from typing import Any
 
 from datetime import date, datetime, tzinfo
-from math import isfinite
+from math import isfinite, sqrt
+from statistics import median
 
 from .energy import is_day
 
 BASE_C = 18.0           # below this the house is assumed to need heating
 MIN_DAYS = 7            # days of use and temperature needed before the link is trusted
 MIN_SPREAD = 3.0        # the days seen must differ by at least this many degree-days, or there is nothing to learn from
-MIN_R = 0.3             # a weaker link than this is noise
+MIN_T = 2.5             # the link must be this clear for the number of days (Student's t: a correlation of 0.75 over 7 days, 0.34
+#                         over 50). With 0.3 enough, one home in five with no heating had a link after a week by chance (#881)
 MAX_POINTS = 25        # the target is never raised by more than this many points
 
 
@@ -91,6 +93,23 @@ class TempLog:
         return {k: [round(v[0], 2), int(v[1])] for k, v in self.days.items()}
 
 
+def _link(xs: list[float], ys: list[float]) -> float:
+    """How closely the two follow each other (Pearson's r); 0 when either never changes."""
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx, syy = sum((x - mx) ** 2 for x in xs), sum((y - my) ** 2 for y in ys)
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (sxx * syy) ** 0.5 if sxx > 0 and syy > 0 else 0.0
+
+
+def _clear(r: float, n: int) -> bool:
+    return r * sqrt((n - 2) / max(1e-9, 1 - r * r)) >= MIN_T
+
+
+def _ranks(v: list[float]) -> list[float]:
+    """Each value's place in order (equal ones share theirs)."""
+    s = sorted(v)
+    return [float(s.index(x)) for x in v]
+
+
 class ColdModel:
     """Extra watt-hours the house uses per degree-day, fitted from its own recorded days."""
 
@@ -102,8 +121,11 @@ class ColdModel:
         self.r: float | None = float(d["r"]) if isinstance(d.get("r"), (int, float)) and isfinite(d["r"]) else None
 
     def fit(self, temps: TempLog, usage_days: dict[str, Any], today: str) -> None:
-        """Line through (degree-days, kWh used) for every finished day with both figures."""
-        xs, ys = [], []
+        """How the kWh used go with the degree-days, over every finished day with both figures. A few odd days (a car charged, a
+        meter added since) must not make a link: it has to show in the days' order too, and the slope is the middle one of all
+        the pairs of days (#881)."""
+        xs: list[float] = []
+        ys: list[float] = []
         for day, rec in usage_days.items():
             t = temps.mean(day)
             load = rec.get("load") if isinstance(rec, dict) else None
@@ -117,18 +139,11 @@ class ColdModel:
         if len(xs) < MIN_DAYS or max(xs) - min(xs) < MIN_SPREAD:
             self.k, self.r = None, None
             return
-        n = len(xs)
-        mx, my = sum(xs) / n, sum(ys) / n
-        sxx = sum((x - mx) ** 2 for x in xs)
-        syy = sum((y - my) ** 2 for y in ys)
-        sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
-        if sxx <= 0 or syy <= 0:
-            self.k, self.r = None, None
-            return
-        r = sxy / (sxx * syy) ** 0.5
-        slope = sxy / sxx
-        self.r = round(r, 2)
-        self.k = round(slope * 1000, 1) if slope > 0 and r >= MIN_R else None
+        n, r = len(xs), _link(xs, ys)
+        self.k, self.r = None, round(r, 2)
+        if _clear(r, n) and _clear(_link(_ranks(xs), _ranks(ys)), n):
+            slope = median((ys[i] - ys[j]) / (xs[i] - xs[j]) for i in range(n) for j in range(i) if abs(xs[i] - xs[j]) >= 0.5)
+            self.k = round(max(0.0, slope) * 1000, 1)
 
     def dump(self) -> dict[str, Any]:
         return {"k": self.k, "days": self.days, "r": self.r}
@@ -164,10 +179,10 @@ def temp_adjusted(base_wh: float | None, delta_day_wh: float | None, hours: floa
     return max(0.5 * base_wh, base_wh + delta_day_wh * hours / 24)
 
 
-def boost_points(extra_wh: float, capacity_wh: float, max_points: int = MAX_POINTS) -> int:
-    """The extra energy as percentage points of the batteries' capacity."""
+def boost_points(extra_wh: float, capacity_wh: float, max_points: int = MAX_POINTS, given: float = 1.0) -> int:
+    """The extra energy as percentage points of the batteries' capacity. `given`: the part of what is stored that comes out."""
     if not (extra_wh > 0 and capacity_wh > 0):          # also false for NaN
         return 0
     if not isfinite(extra_wh / capacity_wh):
         return max_points
-    return int(min(max_points, round(extra_wh / capacity_wh * 100)))
+    return int(min(max_points, round(extra_wh / given / capacity_wh * 100)))

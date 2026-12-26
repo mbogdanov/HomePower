@@ -55,6 +55,9 @@ def own_kind(coord: Any, ent: str) -> str | None:
 class PricesMixin:
     if TYPE_CHECKING:    # used here but defined on the class this is mixed into: declared for the type checker only
         _floor_pct: Any
+        _given: Any
+        _one_way: Any
+        _round_trip: Any
         _tariff_checked: Any
         manager: Any
         _tariff_key: tuple[str, Any] | None
@@ -550,7 +553,7 @@ class PricesMixin:
         cheapest = min(ahead, key=lambda s: s.price)
         hours = max(0.0, (cheapest.start - now).total_seconds() / 3600)      # both are real instants
         cap = sum(a.config.caps.capacity_wh for a in self.adapters)
-        need = self.profile.expected_wh(now, hours) if hours >= 0.5 else 0.0
+        need = (self.profile.expected_wh(now, hours) or 0.0) / self._given() if hours >= 0.5 else 0.0      # (what they lose on the way out too, #877)
         if not need or cap <= 0:
             return keep
         base = max((a.config.caps.min_soc for a in self.adapters), default=0)
@@ -600,13 +603,14 @@ class PricesMixin:
             act, c = actuals.get(a.config.device_id), a.config.caps
             if not (act and act.online and act.soc is not None and a.config.extra.get("control_enabled", True)):
                 continue
-            budget += max(0.0, act.soc - max(self._floor_pct(a), keep, floor_pct)) / 100 * c.capacity_wh
+            budget += max(0.0, act.soc - max(self._floor_pct(a), keep, floor_pct)) / 100 * c.capacity_wh * self._one_way(a.config.device_id)      # (as it comes out, #877)
             house_w += c.max_discharge_w or 0
             if c.power_control and Mode.DISCHARGE in c.supported_modes and a.config.device_id != s.engine.zero_import_device:
                 export_w += c.max_discharge_w
         export_at = (lambda t: self._export_price_now(rates, t)) if s.engine.export_discharge else None
         return plan_day(now, imp, export_at, self.profile.expected_wh, budget, export_w, self._wear(rates),
-                        horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=self._plan_export_limit(actuals))
+                        horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=self._plan_export_limit(actuals),
+                        round_trip=self._round_trip())
 
     def _x1_export_limit(self, actuals: dict[str, Any]) -> float | None:
         """The tightest export limit an Anker X1 that measures the whole house reports in itself (an installer's grid-code
@@ -765,7 +769,7 @@ class PricesMixin:
         from .core.engine import export_pays
 
         exp, buy, wear = self._export_price_now(rates, now), self._buyback_price(rates, now), self._wear(rates)
-        return {"price_now": exp, "buyback": buy, "wear": wear or None, "pays": export_pays(exp, buy, wear),
+        return {"price_now": exp, "buyback": buy, "wear": wear or None, "pays": export_pays(exp, buy, wear, self._round_trip()),
                 "on": self.settings.engine.export_discharge, "sensor": bool(self._exp_table),
                 "keep_pct": (None if not self.settings.engine.export_discharge else int(self.settings.export_keep_pct or 0)
                              if getattr(self, "day_plan", None) else self._export_keep_pct(rates, now)),

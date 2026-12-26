@@ -13,7 +13,7 @@ from datetime import datetime
 from .core.meter import _ENERGY_KWH, MeterReader, unit_key
 from .core.meters import MeterReading, all_sockets
 from .core.models import backup_port_w
-from .core.sockets import NOISE_W, SOCKET_MAX_W, STALE_S, SocketLog, branches, port_estimates, socket_watts
+from .core.sockets import NOISE_W, SOCKET_MAX_W, STALE_S, SocketLog, SteadyGaps, branches, port_estimates, socket_watts
 from .coord_base import _LOGGER
 
 if TYPE_CHECKING:
@@ -44,6 +44,7 @@ class CoordSocketsMixin:
     socket_readings: dict[str, dict[str, Any]]
     socket_log: SocketLog
     _socket_reader: MeterReader
+    _socket_gaps: SteadyGaps
     _socket_last: dict[str, tuple[float, float]]   # each socket's last good reading (W) and when (monotonic)
 
     def _init_sockets(self, data: dict[str, Any] | None) -> None:
@@ -52,6 +53,7 @@ class CoordSocketsMixin:
         self.socket_readings = {}
         self._socket_last = {}
         self.socket_log = SocketLog(data)
+        self._socket_gaps = SteadyGaps()
         self._socket_reader = MeterReader(SOCKET_MAX_W)
 
     def set_sockets(self, sockets: list[dict[str, Any]]) -> None:
@@ -70,6 +72,8 @@ class CoordSocketsMixin:
         before = {s["socket_id"]: (s["entity"], bool(s.get("invert"))) for s in was}
         self.sockets = all_sockets(getattr(self, "_hand_sockets", []), getattr(self, "_circuits", []))
         keep = {s["socket_id"] for s in self.sockets}
+        for sid in {s["socket_id"] for s in was} - keep:
+            self._socket_gaps.forget(sid)
         for s in was:
             if s.get("meter") and s["socket_id"] not in keep:
                 key = socket_energy_key(s["socket_id"])
@@ -81,6 +85,7 @@ class CoordSocketsMixin:
             if before.get(s["socket_id"], (s["entity"], bool(s.get("invert")))) != (s["entity"], bool(s.get("invert"))):
                 self._socket_reader._c.pop(f"sock:{s['socket_id']}", None)
                 self._socket_last.pop(s["socket_id"], None)
+                self._socket_gaps.forget(s["socket_id"])
                 self.meter.add(socket_energy_key(s["socket_id"]), 0.0, None)
         self.socket_readings = {k: v for k, v in self.socket_readings.items() if k in keep}
         self._socket_last = {k: v for k, v in self._socket_last.items() if k in keep}
@@ -140,7 +145,8 @@ class CoordSocketsMixin:
 
     def _account_sockets(self, now: datetime, wall: float, price: float | None) -> None:
         """Each socket's energy: its lifetime total (its Home Assistant energy sensor) and its half hours of today, with what
-        that energy cost at the price of the moment. An old reading adds nothing (the gap is not filled in with it)."""
+        that energy cost at the price of the moment. An old reading adds nothing until the next one shows the sensor was alive
+        all along (core/sockets.SteadyGaps)."""
         day, slot = now.strftime("%Y-%m-%d"), now.hour * 2 + now.minute // 30
         for s in list(getattr(self, "sockets", [])):
             sid = s["socket_id"]
@@ -152,6 +158,12 @@ class CoordSocketsMixin:
                 self.meter.count(socket_energy_key(sid), up)
                 kwh = up
             else:
+                if r.get("stale"):
+                    self._socket_gaps.hold(sid, float(r["w"]), wall, day, slot, price)
+                else:
+                    for g_day, g_slot, g_kwh, g_price in self._socket_gaps.settle(sid, w):
+                        self.meter.count(socket_energy_key(sid), g_kwh)
+                        self.socket_log.add(g_day, g_slot, sid, g_kwh, g_price)
                 kwh, _ = self.meter.add(socket_energy_key(sid), wall, w)
             self.socket_log.add(day, slot, sid, kwh, price)
 

@@ -83,6 +83,21 @@ def test_import_cause():
     assert import_cause(50, 10, 0, 0) == "not_discharging" and import_cause(50, 10, None, 1000) == "not_discharging"
 
 
+def test_a_battery_that_follows_the_house_is_not_called_a_fixed_output():
+    """#874: an X1 that went from 580 W to 2.5 kW with the kettle was "giving a fixed output below the house's use"."""
+    assert import_cause(90, 10, -2500, 6000, -580) == "following" and import_cause(90, 10, -580, 6000, -575) == "fixed_output"
+    assert import_cause(90, 10, -340, 6000, None) == "fixed_output" and import_cause(90, 10, -340, 6000, 0.0) == "fixed_output", "just started"
+    main = lambda per: PeakImport.main_cause({"causes": {"a": per}}, "a")  # noqa: E731
+    assert main({"following": 5, "fixed_output": 95}) == "following"
+    assert main({"following": 2, "fixed_output": 8}) == "fixed_output" and main({"following": 3, "fixed_output": 200}) == "fixed_output"
+    assert main({"following": 5, "fixed_output": 10, "limit": 40}) == "limit" and main({"not_discharging": 3}) == "not_discharging"
+    p = PeakImport()
+    for was, now_w in ((-500, -600), (-600, -500), (-500, -650), (-650, -640)):
+        p.add(at(1, 21), 0.2, 0.3, False, 20, {"a": import_cause(90, 10, now_w, 6000, was)})
+    v = p.view()[0]
+    assert v["causes"] == {"a": "following"} and "Garage following the house's use, a few seconds behind" in peak_text(v, {"a": "Garage"}, "£")
+
+
 def test_peak_import():
     p = PeakImport()
     p.add(at(1, 21), 0.5, 0.3, True, 20, {})                 # cheap: not counted
@@ -164,6 +179,7 @@ def test_levels_and_sized():
     assert sized_target(None, 5, 0.5, 20, 10, 15) is None and sized_target(10, 0, 0.5, 0, 10, 15) is None
     assert sized_target(10, None, 0.5, 20, 10, 15) == 68                     # 10 + 11.5/20
     assert sized_target(10, 8, 0.5, 20, 10, 15) == 48
+    assert sized_target(10, None, 0.5, 20, 10, 15, 0.8) == 82, "a fifth of what is stored is lost on the way out (#877)"
     assert sized_target(1, 50, 0.5, 20, 10, 15) == 10 and sized_target(100, 0, 0.5, 20, 10, 15) == 100
     assert yearly_cost(100, None) is None and yearly_cost(100, 0.25) == 219.0
 
@@ -206,7 +222,7 @@ def test_frost():
         log.add(datetime(2027, 1, 1, 20, tzinfo=UTC) + timedelta(days=i), 1, 0)
     assert len(log.nights) == FrostLog.KEEP_NIGHTS
     assert frost_floor_pct(2, 20, 10) == 20 and frost_floor_pct(0, 20, 10) == 0 and frost_floor_pct(5, 0, 10) == 0
-    assert frost_floor_pct(50, 20, 10) == 100
+    assert frost_floor_pct(50, 20, 10) == 100 and frost_floor_pct(2, 20, 10, 0.8) == 23     # 10 + 2 / 0.8 of 20 kWh (#877)
 
 
 # ---------------------------------------------------------------- appliance runs

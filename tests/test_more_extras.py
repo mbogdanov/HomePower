@@ -1,7 +1,7 @@
 """The extras of #410-#420, HA-free: the bill check, live Octopus prices, the evening preview, heating as storage, the
 good-time sensors, dirty panels, charge readings that jump or stick, alarm help, who gets which messages, the year in review
 and the setup copy."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -345,6 +345,19 @@ def test_green_and_surplus():
 
 
 # ---------------------------------------------------------------- dirty or shaded panels (#415)
+
+
+def test_soiling_is_not_seen_in_a_forecast_that_is_often_wrong():
+    """#883: clean panels, and a forecast 20 % out from day to day: hardly ever said to be dirty; 40 % less is seen."""
+    import random
+    r, today = random.Random(2), date(2026, 7, 1)
+
+    def flagged(loss):
+        rows = {(today - timedelta(days=i)).isoformat(): (10.0, 10 * max(0.1, r.gauss(1, 0.2)) * (1 - (loss if i <= 14 else 0))) for i in range(1, 57)}
+        v = soiling.check(rows, today.isoformat())
+        assert not (v["flagged"] and v["chance"]) and (v["flagged"] or v["chance"]) == (v["drop_pct"] >= 15)
+        return v["flagged"]
+    assert sum(flagged(0) for _ in range(400)) <= 2 and sum(flagged(0.4) for _ in range(100)) >= 85
 
 
 def test_soiling():

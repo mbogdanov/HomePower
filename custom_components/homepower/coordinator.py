@@ -20,6 +20,7 @@ from .core.alerts import AlertTracker
 from .core.clock import later
 from .core.cold import HeatWatch
 from .core.energy import EnergyMeter, Ledger
+from .core.dayplan import ROUND_TRIP
 from .core.engine import DevIn, Result, World, compute
 from .core.goals import Goal
 from .core.models import Actual, Desired, Mode, heating_w
@@ -174,12 +175,11 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self.pv_health = PvHealth(getattr(manager, "pv_health_data", None))   # X1: each solar string against the others
         from .core.tracking import Availability, OwnCounters
         self.own_counters = OwnCounters(getattr(manager, "own_check_data", None))       # its own kWh counters against HomePower's
-        # the counters as last kept (today or yesterday) stand until the battery reports them again: without them its cycles
-        # fell to HomePower's own count for a minute or two at every restart (#695)
-        today = dt_util.now()
-        self._own_last = {did: (own, self._began) for did, own in self.own_counters.latest(
-            tuple(d.strftime("%Y-%m-%d") for d in (today - timedelta(days=1), today))).items()}
         self.availability = Availability(getattr(manager, "availability_data", None))   # how much of each day it could be read
+        # the counters as last kept stand until the battery reports them again: without them its cycles fell to HomePower's own
+        # count for a minute or two at every restart (#695)
+        self._own_last = {did: (own, self._began) for did, own in self.own_counters.latest(
+            (dt_util.now() - timedelta(days=1)).strftime("%Y-%m-%d"), self.availability.days).items()}
         from .core.tracking import ReadingLog
         self.reading_log = ReadingLog()                             # the last day of readings, for the debug file (tools/replay.py)
         self._price_ask: dict[str, float] = {}             # when to ask for each price list again (#811)
@@ -457,6 +457,23 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         higher (#790). Not for a power cut: that is what the reserve is for (readiness)."""
         return max(a.config.caps.min_soc, self.manager.kept_back(a.config.device_id))
 
+    def _one_way(self, did: str) -> float:
+        """The part of a battery's energy kept going in, and again coming out: the square root of its measured round trip, all
+        of it until that is known. Eight of ten kWh stored is what real ones give the house (#877)."""
+        return charge_efficiency(self.health.overall(did, RECENT_WEEKS), 1.0)
+
+    def _given(self, some: list[DeviceAdapter] | None = None) -> float:
+        """The same for all the batteries together (or `some` of them), by their size."""
+        of = some or self.adapters
+        cap = sum(a.config.caps.capacity_wh for a in of)
+        return sum(self._one_way(a.config.device_id) * a.config.caps.capacity_wh for a in of) / cap if cap > 0 else 1.0
+
+    def _round_trip(self) -> float:
+        """What comes back out of all the batteries together for each kWh put in, by their size: measured, else the usual (#880)."""
+        cap = sum(a.config.caps.capacity_wh for a in self.adapters)
+        return sum((charge_efficiency(self.health.overall(a.config.device_id, RECENT_WEEKS), 0.0) ** 2 or ROUND_TRIP) * a.config.caps.capacity_wh
+                   for a in self.adapters) / cap if cap > 0 else ROUND_TRIP
+
     def _combined(self, actuals: dict[str, Actual]) -> dict[str, Any]:
         items = []
         for a in self.adapters:
@@ -464,7 +481,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             if act is None:
                 continue
             c = a.config.caps
-            items.append(BatteryFigures(c.capacity_wh, act.soc, act.online, act.power_w, self._floor_pct(a), act.load_w, c.max_charge_w))
+            items.append(BatteryFigures(c.capacity_wh, act.soc, act.online, act.power_w, self._floor_pct(a), act.load_w, c.max_charge_w,
+                                        self._one_way(a.config.device_id)))
         # the house's use, worked out as everywhere else (_house_load): not just the largest load any battery reports
         load = self._house_load(actuals, self.last_grid, self._solar_total(actuals) or 0.0)
         return combine(items, load, self._whole_draw(actuals, self.last_grid, load))
@@ -667,6 +685,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             dispatching=self._dispatching(), carbon_at=self._carbon_lookup(),
             solar_ceiling=self._solar_ceilings(now, actuals, rates),
             efficiency={a.config.device_id: charge_efficiency(self.health.overall(a.config.device_id, RECENT_WEEKS)) for a in adapters},
+            given={a.config.device_id: self._one_way(a.config.device_id) for a in adapters},
+            round_trip=self._round_trip(),
             wear=self._wear_weights(actuals),
             price_now=self._price_now(rates, now), price_later_max=self._price_later_max(rates, now),
             price_scale=to_main_units(1000.0, self._unit(rates)) / 1000,

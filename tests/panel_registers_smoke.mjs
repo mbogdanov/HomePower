@@ -97,3 +97,7 @@ ok("a battery that reports only its temperature shows it, and no pack voltages (
 ok("the temperature card's note is not for the X1 alone (#863)", !tc.includes("Read from Anker X1 batteries") && tc.includes("or a battery passes 65 °C"));
 ok("csv links", p._tariffCsv({ days: 30, tariffs: [{ name: "A", import_cost: 1, export_earned: 0, standing: 0, total: 1 }], monthly: null }).includes("tariff-comparison.csv")
   && p._csvLink("x.csv", [["a", 'b"c']]).includes('download="x.csv"'));
+{ // (#866)
+  const head = (days) => { p._tariffCsv({ days, tariffs: [], monthly: null }); return [...p._csvUrls.keys()].pop(); };
+  ok("csv headings count days", head(1).includes("Import (last day)") && head(2).includes("Import (last 2 days)"));
+}
