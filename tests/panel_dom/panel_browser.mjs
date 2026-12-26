@@ -257,6 +257,40 @@ for (const x1 of [false, true]) {
   await page.evaluate(() => window.__panel._closeModal());
 }
 
+// readings redraw the page every few seconds: the keyboard stays on the control it was on, whichever it is
+const foc = await page.evaluate(async () => {
+  const p = window.__panel, R = p.shadowRoot, lost = []; let n = 0;
+  for (const t of ["overview", "plan", "insights", "diagnostics"]) {
+    p.tab = t; p._lastHtml = null; await p._tabLoad(); p._render();
+    const all = () => [...R.querySelectorAll("main button, main a[href], main input, main select, main summary, main [tabindex='0']")];
+    for (let i = 0; i < all().length; i++) {
+      const e = all()[i]; e.focus();
+      if (R.activeElement !== e) continue;                  // (not shown, or disabled)
+      n++; p._lastHtml = null; p._render();
+      if (all().indexOf(R.activeElement) !== i) lost.push(`${t}: ${e.outerHTML.slice(0, 80)}`);
+    }
+  }
+  return { n, lost };
+});
+must("a redraw leaves the keyboard on the same control", foc.n > 60 && !foc.lost.length, JSON.stringify(foc));
+
+// Windows' high contrast: what only its colour tells (legends, schedule bars, the on/off switches) keeps its colour, and one tab is marked
+await page.emulateMedia({ forcedColors: "active" });
+const hc = await page.evaluate(async () => {
+  const p = window.__panel, R = p.shadowRoot, lost = [], sw = {}, bg = (e, pseudo) => getComputedStyle(e, pseudo).backgroundColor;
+  for (const t of ["overview", "flow", "plan", "schedules", "settings"]) {
+    p.tab = t; p._lastHtml = null; await p._tabLoad(); p._render();
+    for (const e of R.querySelectorAll(".dot, .sw, .seg, .seg2, .switch i")) if (getComputedStyle(e).forcedColorAdjust !== "none") lost.push(t + " " + e.className);
+    const one = R.querySelector(".switch input"), i = one && one.nextElementSibling;
+    if (i) { i.style.transition = "none"; one.checked = true; sw.on = bg(i); sw.knob = bg(i, ":before"); one.checked = false; sw.off = bg(i); }
+  }
+  const nav = [...R.querySelectorAll("nav button")].map((b) => getComputedStyle(b).borderBottomColor);
+  return { lost, ...sw, tabs: nav.filter((c) => c !== nav[0]).length };
+});
+must("high contrast: colours that say something stay, a switch shows on from off, only the open tab is underlined", !hc.lost.length && hc.on && hc.off && hc.on !== hc.off && hc.on !== hc.knob && hc.tabs === 1, JSON.stringify(hc));
+await page.screenshot({ path: path.join(SHOTS, "high-contrast.png") });
+await page.emulateMedia({ forcedColors: "none" });
+
 // an update while the page is open: Home Assistant loads the panel again under its new ?v= tag; nothing may throw
 const again = await page.evaluate(() => import("/homepower-panel.js?v=9.9.9-update").then(() => "ok", (e) => String(e)));
 must("the panel loaded again under a new version tag throws nothing", again === "ok", again);

@@ -1,6 +1,6 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class).
    Power cuts (#886): what the home's network operator (DNO) lists for its postcode, planned or not, and others in the same
-   district. The tab is there once an operator, with a postcode or the option to show every cut (#887), is saved in Settings > Backup & away, where the Refresh button and
+   district. The tab is there once an operator, with a postcode or the option to show every cut (#887), is saved in Settings > Backup & loads, where the Refresh button and
    the time a list last arrived are too. UK only, the six regional operators. */
 export default (U) => {
   const { esc, fmtDay, _t } = U;
@@ -15,7 +15,7 @@ export default (U) => {
   // When a list last arrived, and why the last look failed: on the tab and in Settings
   _pcReceived(v) {
     const name = esc(v.name);
-    return hint(v.received ? _t("powercuts.received", { name, when: `<b>${at(v.received)}</b>` }) : _t("powercuts.never", { name }))
+    return hint(v.received ? _t("powercuts.received", { name, when: `<b style="white-space:nowrap">${at(v.received)}</b>` }) : _t("powercuts.never", { name }))
       + (v.error ? hint(_t("powercuts.failed", { when: at(v.asked), error: esc(v.error) }), true) : "");
   },
 
@@ -46,8 +46,10 @@ export default (U) => {
     try {
       this.live.powercuts = await this._hass.callWS({ type: "homepower/powercuts/refresh" });
     } catch (e) { err = e.message || String(e); }
-    this._pcHtml = this._lastHtml = null;      // (the button was changed by hand: drawn again even when the page would be the same)
-    if (this.tab === "powercuts") this._render(); else this._pcPatch();
+    // (the button was changed by hand: drawn again even when it would be the same. In Settings only its own part is: a page drawn
+    // again loses what is typed)
+    this._pcHtml = null;
+    if (this.tab === "powercuts") { this._lastHtml = null; this._render(); } else this._pcPatch();
     const msg = this.shadowRoot.getElementById("dno-msg");
     if (msg) msg.textContent = err;
   },
@@ -58,9 +60,9 @@ export default (U) => {
     if (c.state === "on_site") chips.push(`<span class="chip">${_t("powercuts.on_site")}</span>`);
     const rows = [[_t("powercuts.start"), c.start && at(c.start)], [_t("powercuts.reported"), c.reported && at(c.reported)], [_t("powercuts.fix"), c.fix && at(c.fix)],
       [_t("powercuts.customers"), c.customers], [_t("powercuts.areas"), c.areas && esc(c.areas.join(", "))], [_t("powercuts.ref"), esc(c.ref)]].filter(([, x]) => x);
-    return `<div class="card" data-cut="${esc(c.ref)}">${c.where ? `<b>${esc(c.where)}</b>` : ""}<div class="chips">${chips.join("")}</div>
-      <table class="tbl" style="margin-top:8px">${rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join("")}</table>
-      ${c.message ? `<p style="margin:8px 0 0;overflow-wrap:anywhere">${esc(c.message)}</p>` : ""}</div>`;
+    return `<div class="card" data-cut="${esc(c.ref)}" style="overflow-wrap:anywhere">${c.where ? `<b>${esc(c.where)}</b>` : ""}<div class="chips">${chips.join("")}</div>
+      <table class="tbl" style="margin-top:8px">${rows.map(([k, x]) => `<tr><th scope="row">${k}</th><td>${x}</td></tr>`).join("")}</table>
+      ${c.message ? `<p style="margin:8px 0 0">${esc(c.message)}</p>` : ""}</div>`;
   },
 
   // The author's own phone app for power cuts (#889): links to the stores, opened only when clicked; nothing is asked of it
@@ -84,7 +86,7 @@ export default (U) => {
       : quiet && !v.old ? ["mdi:check-circle-outline", "var(--hp-ok)", _t("powercuts.status_clear", { postcode })]
       : ["mdi:help-circle-outline", "var(--hp-warn)", quiet ? _t("powercuts.status_old", { postcode }) : _t("powercuts.status_none")];
     const grid = (l) => `<div class="grid g-cards" style="margin-top:12px">${l.map((c) => this._pcCut(c)).join("")}</div>`;
-    return `${head}<div class="card" id="pc-status"><h3 style="margin:0;display:flex;gap:8px;align-items:center"><ha-icon icon="${icon}" style="color:${color}"></ha-icon><span>${text}</span></h3>
+    return `${head}<div class="card" id="pc-status" style="overflow-wrap:anywhere"><h3 style="margin:0;display:flex;gap:8px;align-items:center"><ha-icon icon="${icon}" style="color:${color}"></ha-icon><span style="min-width:0">${text}</span></h3>
         ${v.cuts.length ? hint(_t("powercuts.mine_note")) : ""}${v.old ? hint(_t("powercuts.old"), true) : ""}${this._pcReceived(v)}${v.received && !every ? hint(_t("powercuts.total", { n: v.total })) : ""}</div>
       ${v.cuts.length ? grid(v.cuts) : ""}
       ${v.near.length && !v.all ? `<h3 style="margin:16px 0 0">${_t("powercuts.near", { area: esc(v.postcode.split(" ")[0]) })}</h3>${grid(v.near)}${v.near_count > v.near.length ? hint(_t("powercuts.near_more", { n: v.near_count - v.near.length })) : ""}` : ""}

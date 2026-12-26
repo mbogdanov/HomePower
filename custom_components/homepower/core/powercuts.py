@@ -73,8 +73,8 @@ DNO_NAMES = {k: f"{d.name}: {d.area}" for k, d in DNOS.items()}        # as Sett
 # postcodes these operators do not serve: said when one is typed, rather than shown "no power cuts" for ever
 ELSEWHERE = {"IM": "the Isle of Man", "BT": "Northern Ireland", "JE": "Jersey", "GY": "Guernsey"}
 
-_FULL = re.compile(r"[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}")
-_OUT = re.compile(r"[A-Z]{1,2}\d[A-Z\d]?")
+_FULL = re.compile(r"[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}", re.ASCII)
+_OUT = re.compile(r"[A-Z]{1,2}\d[A-Z\d]?", re.ASCII)
 _OVER = "There was a fault in your area which has now been resolved"
 
 
@@ -111,7 +111,7 @@ _WRITTEN_US = ("%m/%d/%Y, %I:%M %p", "%m/%d/%Y, %H:%M")
 
 
 def _when(v: Any, day_first: bool = False) -> str | None:
-    """A time as UTC in ISO form; one with no offset is UK time. None for none (some send the year 1 or 1900 for that)."""
+    """A time as UTC in ISO form; one with no offset is UK time. None for none (some send the year 1, 1900 or 9999 for that)."""
     text = str(v or "").replace("\u202f", " ").strip()
     at: datetime | None = None
     try:
@@ -124,7 +124,7 @@ def _when(v: Any, day_first: bool = False) -> str | None:
                 break
             except ValueError:
                 continue
-    if at is None or at.year < 2000:
+    if at is None or not 2000 <= at.year < 2100:
         return None
     return (at if at.tzinfo else at.replace(tzinfo=ZoneInfo(_UK))).astimezone(timezone.utc).isoformat(timespec="minutes")
 
@@ -174,10 +174,15 @@ def _rows(v: Any) -> list[dict[str, Any]]:
 
 def _ssen(pages: list[bytes]) -> list[Cut]:
     doc = _json(pages[0])
-    return [_cut(r.get("reference"), r.get("type") == "PSI", r.get("affectedAreas"), "on_site" if r.get("engineerOnSiteTime") else "",
-                 r.get("name"), _when(r.get("loggedAt")), None, _when(r.get("estimatedRestoration")), _count(r.get("affectedCustomerCount")),
-                 r.get("message"))
-            for r in _rows(doc.get("Faults") if isinstance(doc, dict) else None) if r.get("resolved") is not True]
+    out = []
+    for r in _rows(doc.get("Faults") if isinstance(doc, dict) else None):
+        if r.get("resolved") is True:
+            continue
+        planned, at = r.get("type") == "PSI", _when(r.get("loggedAt"))       # (planned work is "logged" at the time it begins)
+        out.append(_cut(r.get("reference"), planned, r.get("affectedAreas"), "on_site" if r.get("engineerOnSiteTime") else "", r.get("name"),
+                        None if planned else at, at if planned else None, _when(r.get("estimatedRestoration")), _count(r.get("affectedCustomerCount")),
+                        r.get("message")))
+    return out
 
 
 def sp_count(page: bytes) -> int:
@@ -230,7 +235,7 @@ def _ng(pages: list[bytes]) -> list[Cut]:
         crew = str(r.get("Resource Status") or "").strip()
         if crew == "COMP" and off is None:
             continue                   # the work is done and nobody is off. (Done with some still off: still a cut)
-        planned = str(r.get("Planned") or "").strip().lower() != "false"
+        planned = str(r.get("Planned") or "").strip().lower() == "true"       # (not said: a fault, the one not to play down)
         begun = _when(r.get("Start Time"))
         out.append(_cut(r.get("Incident ID"), planned, r.get("Postcodes"), _NG_STATE.get(crew, ""), r.get("Region"), None if planned else begun,
                         begun if planned else None, _when(r.get("ETR")), off, str(r.get("Category") or "").capitalize().replace("Lv ", "LV ").replace("Hv ", "HV ")))
@@ -240,14 +245,15 @@ def _ng(pages: list[bytes]) -> list[Cut]:
 def _npg(pages: list[bytes]) -> list[Cut]:
     by_ref: dict[str, tuple[dict[str, Any], list[Any]]] = {}      # a row for each postcode of a cut
     for r in _rows(_json(pages[0])):
-        by_ref.setdefault(str(r.get("Reference") or ""), (r, []))[1].append(r.get("Postcode"))
+        by_ref.setdefault(str(r.get("Reference") or r.get("ID") or ""), (r, []))[1].append(r.get("Postcode"))    # (no reference: each on its own)
     out = []
     for ref, (r, places) in by_ref.items():
         if _OVER in str(r.get("Reason")):
             continue
         planned, stage = "Planned" in str(r.get("NatureOfOutage")), _count(r.get("CustomerStageSequence")) or 0
         state = "" if planned else "on_way" if stage == 3 else "on_site" if 4 <= stage <= 7 else ""
-        out.append(_cut(ref, planned, places, state, r.get("Area"), _when(r.get("LoggedTime")), None, _when(r.get("EstimatedTimeTillResolution")),
+        at = _when(r.get("LoggedTime"))        # planned work is "logged" at the time it begins, which can be still to come
+        out.append(_cut(ref, planned, places, state, r.get("Area"), None if planned else at, at if planned else None, _when(r.get("EstimatedTimeTillResolution")),
                         _count(r.get("TotalConfirmedPowercut"), r.get("TotalPredictedPowercut")),
                         " ".join(str(r[k]) for k in ("Reason", "CustomerStageSequenceMessage") if r.get(k))))
     return out
@@ -275,19 +281,20 @@ def parse(dno: str, pages: list[bytes]) -> list[Cut]:
     """The operator's answer (its pages, for Scottish Power) as rows; ValueError when it is not a list of power cuts."""
     try:
         return _READ[dno](pages)
-    except ValueError as err:          # (bad JSON and bad text are ValueErrors too)
+    except (ValueError, RecursionError) as err:          # (bad JSON and bad text are ValueErrors too; nested without end)
         raise _no_list(dno) from err
 
 
 # ---------------------------------------------------------------- what it means for the home
 def in_order(cuts: list[Cut]) -> list[Cut]:
-    """Those under way first, the newest first."""
-    newest = sorted(cuts, key=lambda c: str(c["start"] or c["reported"] or ""), reverse=True)
-    return sorted(newest, key=lambda c: bool(c["planned"]))
+    """The faults first, the newest first; then planned work, the soonest first (with no time given: last)."""
+    def at(c: Cut) -> str:
+        return str(c["start"] or c["reported"] or "")
+    return sorted((c for c in cuts if not c["planned"]), key=at, reverse=True) + sorted((c for c in cuts if c["planned"]), key=lambda c: at(c) or "~")
 
 
 def match(cuts: list[Cut], home: str) -> tuple[list[Cut], list[Cut]]:
-    """(the cuts listed for the postcode, the others in its district), those under way first, the newest first."""
+    """(the cuts listed for the postcode, the others in its district), as in_order puts them."""
     p = home.replace(" ", "")
     mine = [c for c in cuts if p in c["postcodes"]]
     near = [c for c in cuts if p not in c["postcodes"] and p[:-3] in c["areas"]]

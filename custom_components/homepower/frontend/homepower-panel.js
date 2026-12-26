@@ -64,6 +64,9 @@ const DASHBOARD_URL = "home-power";
 // file has not loaded within a few seconds (after a restart, say), while a card whose file comes late is drawn when it comes.
 const DASHBOARD = { views: [{ type: "panel", path: "home-power", icon: "mdi:home-battery", cards: [{ type: "custom:homepower-page-card" }] }] };
 
+// What tells one control from another when the page is drawn again: the focused one is found by these
+const FOCUS_BY = ["id", "data-act", "data-id", "data-tab", "data-k", "data-dir", "data-flag", "data-i", "data-chart", "data-key", "data-m", "data-r", "data-h"];
+
 class HomePowerPanel extends HTMLElement {
   constructor() {
     super();
@@ -445,16 +448,15 @@ ${esc(where)}</pre></div>`;
     // The appliance form on the Plan tab sits on a page that readings redraw every few seconds: what was typed in it stays.
     const apTyped = [...app.querySelectorAll('[id^="ap-"]')].filter((e) => e.tagName !== "DATALIST").map((e) => [e.id, e.type === "checkbox" ? e.checked : e.value]);
     // Keyboard focus survives a redraw (readings arrive every few seconds): the same control, found by what it does, is focused again.
-    const had = this.shadowRoot.activeElement, focusKey = had && app.contains(had) ? ["id", "data-act", "data-id", "data-tab", "data-k", "data-dir", "data-flag", "data-i"]
-      .map((k) => [k, had.getAttribute(k)]).filter(([, v]) => v != null) : null;
+    // Several alike (a section's opening line, a chart's Download link): the one at the same place among them.
+    const what = (e) => [e.tagName, ...FOCUS_BY.map((k) => e.getAttribute(k)), e.tagName === "SUMMARY" ? e.textContent : ""].join("\n");
+    const alike = (is) => [...app.querySelectorAll("button,a,input,select,textarea,summary,[tabindex]")].filter((e) => what(e) === is);
+    const had = this.shadowRoot.activeElement, focusKey = had && app.contains(had) ? what(had) : null, nth = focusKey ? alike(focusKey).indexOf(had) : -1;
     // Open sections (<details>) stay open: readings redraw the page every few seconds, which would otherwise shut them again.
     const opened = new Map([...app.querySelectorAll("details")].map((e) => [(e.querySelector("summary") || {}).textContent, e.open]));
     app.innerHTML = html;
     for (const e of app.querySelectorAll("details")) { const k = (e.querySelector("summary") || {}).textContent; if (opened.has(k)) e.open = opened.get(k); }
-    if (focusKey && focusKey.length) {
-      const again = [...app.querySelectorAll("button,a,input,select,textarea,[tabindex]")].find((e) => focusKey.every(([k, v]) => e.getAttribute(k) === v));
-      if (again) again.focus({ preventScroll: true });
-    }
+    if (nth >= 0) alike(focusKey)[nth]?.focus({ preventScroll: true });
     if (typed) { const now = [...app.querySelectorAll('[id^="st-"]')]; for (const [id, v] of typed) { const e = now.find((x) => x.id === id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } } }
     if (lists) this._restoreLists(lists);
     for (const [id, v] of apTyped) { const e = app.querySelector("#" + id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } }

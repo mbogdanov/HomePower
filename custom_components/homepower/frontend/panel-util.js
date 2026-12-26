@@ -134,6 +134,8 @@ main{padding:16px 24px;margin:0 auto}
 .fsum{margin-top:10px}.fsum .legend>span{flex-wrap:wrap}.fsi{white-space:nowrap;margin-right:6px}
 .fbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--divider-color);margin-bottom:8px}.fbar i{display:block;height:100%;transition:width .6s}
 @media (prefers-reduced-motion:reduce){.fglow.on{animation-duration:4s}}
+/* Windows' high contrast replaces every colour: what only its colour tells keeps it, and the open tab alone is underlined */
+@media (forced-colors:active){.dot,.sw,.seg,.seg2,.fsoc i,.fbar i,.switch i,.switch i:before{forced-color-adjust:none}nav button{border-bottom-color:Canvas}nav button.on{border-bottom-color:Highlight}}
 .banner{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--card-background-color);border:1px solid var(--warning-color,#b45309);border-left-width:5px;border-radius:12px;padding:12px 16px;margin-bottom:16px}
 .banner .t{flex:1;min-width:200px}
 .scenes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -154,7 +156,7 @@ main{padding:16px 24px;margin:0 auto}
 .axis div:last-child{display:flex;justify-content:space-between}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--secondary-text-color);margin-top:8px}
 .legend span{display:inline-flex;gap:6px;align-items:center}
-.legend button.lg{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.legend button.lg{min-height:24px;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .legend button.lg.off{opacity:.45;text-decoration:line-through}
 .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
 button.btn,a.btn{text-decoration:none;font:inherit;font-weight:500;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);padding:8px 14px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
@@ -234,7 +236,7 @@ input:focus,select:focus{outline:2px solid var(--primary-color);outline-offset:-
 .err{color:var(--hp-err);font-size:14px;margin-top:12px;min-height:18px}
 .foot{display:flex;justify-content:space-between;gap:8px;margin-top:18px;flex-wrap:wrap}
 .foot .r{display:flex;gap:8px;margin-left:auto}
-details summary{cursor:pointer;color:var(--secondary-text-color);font-size:13px;margin:12px 0 0}
+details summary{cursor:pointer;color:var(--secondary-text-color);font-size:13px;margin:7px 0 0;padding:5px 0}
 .rsv{margin-top:14px;padding-top:12px;border-top:1px solid var(--divider-color)}.rsv .sub{font-size:12px;color:var(--secondary-text-color);margin-top:6px}.rsv .sub.err{color:var(--error-color,#c62828)}
 .rsvh{display:flex;align-items:center;gap:6px}.rsvh ha-icon{--mdc-icon-size:18px;color:var(--primary-color)}.rsvh span{margin-left:auto;font-weight:600;font-size:16px}
 .rsvb{position:relative;height:26px;margin:14px 0 2px;border-radius:8px;background:var(--divider-color)}.rsvb>i{position:absolute;top:0;bottom:0;left:0;border-radius:8px}
@@ -253,6 +255,7 @@ details summary{cursor:pointer;color:var(--secondary-text-color);font-size:13px;
 .tblw{overflow-x:auto;max-width:100%}
 .tbl th,.tbl td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--divider-color)}
 .tbl th{color:var(--secondary-text-color);font-weight:500}
+.kv th{text-align:left;font-weight:400}
 .banner{border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:14px}
 .banner.warn{background:#b45309;color:#fff}.banner.info{background:var(--secondary-background-color)}
 a{color:var(--hp-auto)}

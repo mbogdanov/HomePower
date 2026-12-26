@@ -9,6 +9,7 @@ from typing import Any
 import aiohttp
 
 from ..core import tibber as tb
+from .local_http import err_words
 
 TIMEOUT_S = 8
 
@@ -46,7 +47,7 @@ class TibberBridgeClient:
         except asyncio.TimeoutError as err:
             raise tb.TibberError(f"no answer from {self.host}") from err
         except aiohttp.ClientError as err:
-            raise tb.TibberError(f"could not reach {self.host}: {err}") from err
+            raise tb.TibberError(f"could not reach {self.host}: {err_words(err)}") from err
 
     async def frame(self) -> bytes:
         """The newest SML frame the Pulse sent (its node's data)."""

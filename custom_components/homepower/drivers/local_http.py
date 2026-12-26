@@ -25,7 +25,14 @@ class LocalApiError(Exception):
 
 def err_words(err: BaseException) -> str:
     """A failed request's error for the user: its own text, else plain words, never only an exception's name ("TimeoutError",
-    #550)."""
+    #550) nor aiohttp's own notes ("0, message='', url='http://...'")."""
+    kinds = {c.__name__ for c in type(err).__mro__}
+    if "TooManyRedirects" in kinds:
+        return "it keeps sending the request somewhere else"
+    if kinds & {"ClientPayloadError", "HttpProcessingError"}:
+        return "the answer was cut short or damaged"
+    if "ClientResponseError" in kinds:          # (a refusal by its status is told by the callers, before this)
+        return "the answer was not understood: something else may be at that address"
     if str(err):
         return str(err)
     return "no answer in time" if isinstance(err, (asyncio.TimeoutError, TimeoutError)) else f"the request failed ({type(err).__name__})"

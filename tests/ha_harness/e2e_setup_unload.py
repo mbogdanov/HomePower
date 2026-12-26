@@ -144,6 +144,8 @@ async def main():
     object.__setattr__(entry, "options", {"erase_on_remove": True})
     await HP.async_remove_entry(hass, entry)
     assert await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_load() is None, "data was not erased"
+    await mgr.save_runtime()        # an action that was still under way when it was removed ends only now (#894)
+    assert await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_load() is None, "the erased data came back"
     assert os.listdir(bdir) == ["my-notes.txt"], ("backup copies not erased, or another file was", os.listdir(bdir))
     print("remove   : kept by default, erased when chosen")
     srv.close(); await srv.wait_closed()

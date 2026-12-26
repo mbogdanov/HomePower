@@ -31,6 +31,7 @@ class PowerCutsMixin:
     if TYPE_CHECKING:    # defined on the class this is mixed into: declared for the type checker only
         hass: HomeAssistant
         settings: AppSettings
+        _closing: bool
 
     def _init_powercuts(self) -> None:
         self._pc: dict[str, dict[str, Any]] = {}             # {operator: {asked, received, error, cuts}}
@@ -85,7 +86,8 @@ class PowerCutsMixin:
             except Exception as err:  # noqa: BLE001 - said in the panel beside the last list; asked again in an hour
                 _LOGGER.debug("the power cuts could not be read from %s", dno, exc_info=True)
                 row["error"] = err_words(err)
-            await self._pc_store.async_save(self._pc)
+            if not self._closing:          # (removed while the operator was answering the button: its erased file stays erased)
+                await self._pc_store.async_save(self._pc)
         finally:
             self._pc_busy = False
 

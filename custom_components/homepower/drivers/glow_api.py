@@ -33,6 +33,8 @@ from typing import Any
 
 import aiohttp
 
+from .local_http import err_words
+
 _LOGGER = logging.getLogger(__name__)
 UTC = timezone.utc
 
@@ -246,7 +248,7 @@ class GlowApiClient:
         except asyncio.TimeoutError as err:
             raise GlowTimeoutError("no answer when logging in") from err
         except aiohttp.ClientError as err:
-            raise GlowConnectionError(f"could not reach Hildebrand: {err}") from err
+            raise GlowConnectionError(f"could not reach Hildebrand: {err_words(err)}") from err
         if not self._take_token(data):
             raise GlowAuthError("the email address or password was refused")
 
@@ -294,7 +296,7 @@ class GlowApiClient:
         except asyncio.TimeoutError as err:
             raise GlowTimeoutError(f"no answer to {method} {plain(path)}") from err
         except aiohttp.ClientError as err:
-            raise GlowConnectionError(f"could not reach Hildebrand: {err}") from err
+            raise GlowConnectionError(f"could not reach Hildebrand: {err_words(err)}") from err
 
     async def get_virtual_entities(self) -> list[VirtualEntity]:
         payload = await self._request("virtualentity")

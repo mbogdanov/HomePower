@@ -14,7 +14,7 @@ def j(x):
 
 def test_postcodes():
     assert pc.postcode(" eh142bn ") == "EH14 2BN" and pc.postcode("w1a 1aa") == "W1A 1AA" and pc.postcode("G3 6SF") == "G3 6SF"
-    for bad in ("", None, "EH14", "EH14 2", "12345", "EH14 2BNX"):
+    for bad in ("", None, "EH14", "EH14 2", "12345", "EH14 2BNX", "EH14 \uff12BN"):
         with pytest.raises(ValueError, match="whole UK postcode"):
             pc.postcode(bad)
     for away, where in (("IM1 1AA", "Isle of Man"), ("BT1 1AA", "Northern Ireland"), ("JE2 3AB", "Jersey"), ("GY1 1AA", "Guernsey")):
@@ -39,6 +39,7 @@ def test_times():
     assert pc._when("2026-12-25T22:36:00.000+0000") == "2026-12-25T22:36+00:00" and pc._when("2026-07-01T12:00:00Z") == "2026-07-01T12:00+00:00"
     assert pc._when("12/11/2026, 2:02 PM") == "2026-12-11T14:02+00:00" and pc._when("12/11/2026, 14:02", True) == "2026-11-12T14:02+00:00"
     assert pc._when("26/12/2026, 14:02") == "2026-12-26T14:02+00:00"                        # cannot be month first
+    assert pc._when("9999-12-31T23:59:59-01:00") is None and pc._when("9999-12-31T23:59:59") is None        # ("never")
     assert pc._when("0001-01-01T00:00:00") is None and pc._when("") is None and pc._when("soon") is None
 
 
@@ -52,10 +53,11 @@ def test_ssen():
     cuts = pc.parse("SSEN", j({"Faults": [
         {"reference": "UR1", "type": "LV", "name": "RG5 Area", "affectedAreas": ["RG5 4PG"], "engineerOnSiteTime": "2026-12-25T23:25:00.000+0000",
          "loggedAt": "2026-12-25T22:36:00.000+0000", "estimatedRestoration": "2026-12-26T16:00:00.000+0000", "affectedCustomerCount": 19, "message": "Sorry<br/>", "resolved": False},
-        {"reference": "P1", "type": "PSI", "affectedAreas": ["DT2 9SD"]}, {"reference": "OLD", "resolved": True}, "junk"]}))
+        {"reference": "P1", "type": "PSI", "affectedAreas": ["DT2 9SD"], "loggedAt": "2026-12-27T08:30:00.000+0000"}, {"reference": "OLD", "resolved": True}, "junk"]}))
     assert cuts[0] == {"ref": "UR1", "planned": False, "state": "on_site", "where": "RG5 Area", "reported": "2026-12-25T22:36+00:00", "start": None,
                        "fix": "2026-12-26T16:00+00:00", "customers": 19, "message": "Sorry", "postcodes": ["RG54PG"], "areas": ["RG5"]}
     assert [(c["ref"], c["planned"], c["state"]) for c in cuts[1:]] == [("P1", True, "planned")]
+    assert (cuts[1]["start"], cuts[1]["reported"]) == ("2026-12-27T08:30+00:00", None)         # planned work: when it begins (#890)
 
 
 def test_scottish_power():
@@ -83,10 +85,10 @@ def test_uk_power_networks():
 def test_national_grid():
     head = "Upload Date,Region,Incident ID,Confirmed Off,Predicted Off,Status,Planned,Category,Resource Status,Start Time,ETR,Postcodes\n"
     row = "2026-12-26T13:05:00,South West,{},{},{},In Progress,{},LV GENERIC,{},2026-12-26T10:42:00,,\"BS14 9UG, BS14 9TZ\"\n"
-    text = head + row.format("A", 0, 15, "false", "COMP") + row.format("B", 0, 0, "false", "COMP") + row.format("C", 9, 0, "true", "ONS") + row.format("D", 1, 0, "false", "UNASSIGNED")
+    text = head + row.format("A", 0, 15, "false", "COMP") + row.format("B", 0, 0, "false", "COMP") + row.format("C", 9, 0, "true", "ONS") + row.format("D", 1, 0, "false", "UNASSIGNED") + row.format("E", 1, 0, "", "UNASSIGNED")
     cuts = pc.parse("NG", [("\ufeff" + text).encode()])
     # the crew done but homes still off: still a cut; done and nobody off: over
-    assert [(c["ref"], c["planned"], c["state"], c["customers"]) for c in cuts] == [("A", False, "fault", 15), ("C", True, "on_site", 9), ("D", False, "fault", 1)]
+    assert [(c["ref"], c["planned"], c["state"], c["customers"]) for c in cuts] == [("A", False, "fault", 15), ("C", True, "on_site", 9), ("D", False, "fault", 1), ("E", False, "fault", 1)]
     assert cuts[0]["message"] == "LV generic" and cuts[0]["reported"] == cuts[1]["start"] == "2026-12-26T10:42+00:00" and cuts[1]["reported"] is None
     assert pc.parse("NG", [head.encode()]) == []                          # the table with no rows: no cuts
     for empty in (b"", b"  \n", b"<html>busy</html>"):                     # nothing at all is no sign that there are none
@@ -100,6 +102,9 @@ def test_northern_powergrid():
     cuts = pc.parse("NPG", j([row, {**row, "Postcode": "S25 1AA"}, {**row, "Reference": "R2", "CustomerStageSequence": 3}, {**row, "Reference": "R3", "CustomerStageSequence": 1},
                               {**row, "Reference": "R4", "NatureOfOutage": "Planned Work"}, {**row, "Reference": "R5", "Reason": pc._OVER}]))
     assert [(c["ref"], c["state"]) for c in cuts] == [("R1", "on_site"), ("R2", "on_way"), ("R3", "fault"), ("R4", "planned")]
+    assert (cuts[3]["start"], cuts[3]["reported"], cuts[0]["start"]) == ("2026-12-25T21:14+00:00", None, None)
+    two = pc.parse("NPG", j([{**row, "Reference": "", "ID": 7}, {**row, "Reference": None, "ID": 8, "Postcode": "S25 1AA"}]))
+    assert [(c["ref"], c["postcodes"]) for c in two] == [("7", ["LS255JA"]), ("8", ["S251AA"])]     # no reference: not one cut
     assert cuts[0]["postcodes"] == ["LS255JA", "S251AA"] and cuts[0]["message"] == "Why. Stage." and cuts[0]["customers"] == 5
 
 
@@ -109,6 +114,18 @@ def test_electricity_north_west():
     cuts = pc.parse("ENW", j({"Items": [row, {**row, "faultNumber": "INC 2", "faultType": "Planned Work", "date": "2026-12-26T00:00:00"}, {**row, "faultStatus": "We're on site"},
                                         {**row, "AdditionalFaultInfo": pc._OVER}]}))
     assert [(c["state"], c["start"], c["reported"]) for c in cuts] == [("on_way", None, "2026-12-26T08:08+00:00"), ("planned", "2026-12-26", None), ("on_site", None, "2026-12-26T08:08+00:00")]
+
+
+def test_an_unplanned_cut_at_midnight_keeps_its_time():
+    row = {"faultNumber": "INC 1", "faultType": "Current Fault", "date": "2026-12-26T00:00:00", "AffectedPostcodes": "BL3 1LH"}
+    work = {**row, "faultType": "Planned Work", "date": "2026-12-26T09:30:00"}
+    cuts = pc.parse("ENW", j({"Items": [row, work]}))
+    assert cuts[0]["reported"] == "2026-12-26T00:00+00:00" and cuts[1]["start"] == "2026-12-26T09:30+00:00"
+
+
+def test_northern_powergrids_stages():
+    said = {n: pc.parse("NPG", j([{"Reference": "R", "Postcode": "LS25 5JA", "CustomerStageSequence": n}]))[0]["state"] for n in (None, 0, 2, 3, 4, 7, 8)}
+    assert said == {None: "fault", 0: "fault", 2: "fault", 3: "on_way", 4: "on_site", 7: "on_site", 8: "fault"}
 
 
 def test_what_is_no_list_is_refused_and_an_odd_letter_is_not():
@@ -130,7 +147,30 @@ def test_what_it_means_for_a_home():
     assert pc.status(mine, near) == "cut" and pc.status(mine[2:], near) == "planned" and pc.status([], near) == "near" and pc.status([], []) == "clear"
 
 
+def test_planned_work_is_listed_soonest_first():
+    work = [{**cut(d or "none", "G1 1AA", True, None), "start": d} for d in ("2026-12-29", None, "2026-12-27T09:00+00:00", "2026-12-28")]
+    assert [c["ref"] for c in pc.in_order([*work, cut("fault", "G1 1AA")])] == ["fault", "2026-12-27T09:00+00:00", "2026-12-28", "2026-12-29", "none"]
+
+
+def test_a_failed_look_is_told_in_plain_words():
+    import conftest  # noqa: F401  (makes the package importable as hp)
+    from hp.drivers.local_http import err_words
+
+    def like(*names):          # an aiohttp error, by its name and its parents' (aiohttp is not needed for these tests)
+        kind = Exception
+        for n in reversed(names):
+            kind = type(n, (kind,), {})
+        return err_words(kind("0, message='', url='http://10.0.0.5/x'"))
+    assert like("TooManyRedirects", "ClientResponseError") == "it keeps sending the request somewhere else"
+    assert like("ClientPayloadError") == like("ContentEncodingError", "HttpProcessingError") == "the answer was cut short or damaged"
+    assert like("ClientResponseError").startswith("the answer was not understood")
+    assert err_words(TimeoutError()) == "no answer in time" and err_words(OSError("busy")) == "busy" and "(OSError)" in err_words(OSError())
+    with pytest.raises(ValueError, match="something other than its list"):
+        pc.parse("SSEN", [b"[" * 100_000])
+
+
 def test_how_often():
+    assert (pc.AUTO_S, pc.MANUAL_S) == (3600, 60)              # (what was asked for: hourly, and once a minute by hand)
     assert pc.wait_s(None, 100, 60) == 0 and pc.wait_s(100, 130, 60) == 30 and pc.wait_s(100, 160, 60) == 0
     assert pc.wait_s(5000, 100, 60) == 0                       # the clock was put back
 

@@ -10,10 +10,19 @@ export default (U) => {
     if (ids.grid_power) list.push(ids.grid_power);
     for (const d of this.data.devices) { const e = (ids.devices || {})[d.device_id]; if (e && e.soc) list.push(e.soc); }
     const hours = { "6h": 6, "12h": 12, "24h": 24, "3d": 72, "7d": 168, "30d": 720 }[this._range || "24h"];
-    if (!list.length) { this._hist2 = {}; return; }
+    if (!list.length) { this._hist2 = {}; this._hist2Key = null; return; }
     const end = new Date(), start = new Date(end - hours * 3600e3);
-    this._hist2 = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: end.toISOString(),
-      statistic_ids: list, period: hours > 48 ? "hour" : "5minute", types: ["mean"], units: { power: "W" } });   // in W whatever unit the sensor is set to show
+    // Home Assistant adds to its statistics every 5 minutes (a few seconds after): the open tab asks for these again only then, not
+    // every 30 s as for the rest (30 days of them are half a megabyte)
+    const key = `${hours} ${Math.floor((end - 20e3) / 300e3)} ${list}`;
+    if (key === this._hist2Key) return;
+    this._hist2Key = key;
+    let got;
+    try {
+      got = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: end.toISOString(),
+        statistic_ids: list, period: hours > 48 ? "hour" : "5minute", types: ["mean"], units: { power: "W" } });   // in W whatever unit the sensor is set to show
+    } catch (e) { if (this._hist2Key === key) this._hist2Key = null; throw e; }
+    if (this._hist2Key === key) this._hist2 = got;       // (another range picked meanwhile: a slow answer for the one before is not drawn under it)
   },
 
   _lineChart(series, unit, id) {

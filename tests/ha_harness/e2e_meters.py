@@ -276,7 +276,8 @@ async def main():
     # HomePower's own device shows the version installed (#579)
     from custom_components.homepower import VERSION
     from custom_components.homepower.entity import system_device
-    assert system_device("e1")["sw_version"] == VERSION and VERSION != "0", VERSION
+    dev = system_device("e1")          # (an object with attributes from Home Assistant 2026.12, a dict before)
+    assert (getattr(dev, "sw_version", None) or dev["sw_version"]) == VERSION and VERSION != "0", VERSION
     # a battery's device page: its firmware once read, and a firmware update followed (#579)
     import dataclasses
     from custom_components.homepower.core.models import Actual

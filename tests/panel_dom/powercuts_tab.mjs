@@ -38,7 +38,7 @@ check([...R.querySelectorAll("#st-dno option")].map((o) => o.value).join() === "
 const sec = R.getElementById("dno-box").closest(".card").textContent;
 check(/UK only/.test(sec) && /micro/.test(sec) && /Isle of Man/.test(sec), "Settings says it is UK only, without micro-DNOs or the Isle of Man");
 
-check(/Pick the right one/.test(sec) && /findoperator/.test(sec), "and that the wrong operator would never show a cut");
+check(/Pick the right one/.test(sec) && /www\.powercut105\.com/.test(sec), "and that the wrong operator would never show a cut");
 
 const at = (s) => new Date(Date.now() + s * 1000).toISOString();
 const cut = { ref: "R<1>", planned: false, state: "on_site", where: "<img src=x>", customers: 12, message: "Sorry <script>", reported: "2026-12-26T10:05:00+00:00", start: null, fix: "2026-12-26T14:00:00+00:00" };
@@ -57,6 +57,17 @@ view({ status: "planned", cuts: [{ ...cut, planned: true, state: "on_way", start
 check(/A planned power cut is listed/.test(text()) && /Off from28-12-2026/.test(text()) && /on their way/.test(text()), "a planned one, on its day");
 view({ status: "near", cuts: [], near: [cut], near_count: 25 }); show("powercuts");
 check(/No power cuts are listed for EH14 2BN/.test(text()) && /Others in EH14/.test(text()) && /And 24 more/.test(text()), "none here, others in the district");
+check([...R.querySelectorAll(".tbl tr")].every((r) => r.querySelector("th[scope=row]")), "each figure's label is its row's heading (a screen reader reads the two together)");
+// everything the operator or the saved list words, not only its message, is shown as written and never as page code
+const evil = "<i class=evil>x</i>";
+view({ status: "cut", name: evil, postcode: "EH14 2BN", cuts: [{ ...cut, ref: evil + "\"", areas: [evil], start: evil, reported: evil, fix: evil, where: evil, message: evil }], error: evil, asked: evil, received: evil, site: "https://x/\"><i class=evil>" }); show("powercuts");
+check(!R.querySelector("i.evil") && (text().match(/<i class=evil>/g) || []).length >= 8, "every word of the operator's is escaped");
+check(/does not always mean your home is off/.test(text()), "listed: with the note that it may not be off");
+view({ status: "none", cuts: [], near: [], received: null, total: 0 }); show("powercuts");
+check(!/does not always mean/.test(text()) && !/whole list/.test(text()) && !/Others in/.test(text()) && !/more in this district/.test(text()) && !/hours old/.test(text()) && !R.querySelector("[data-cut]"), "nothing received: no notes about a list there is not");
+view({ status: "near", cuts: [], near: [cut], near_count: 1 }); show("powercuts");
+check(/Others in EH14/.test(text()) && !/more in this district/.test(text()) && !/does not always mean/.test(text()), "one other, and that is all of them");
+check(!R.querySelector("[data-cut] .chip.warn") === !!cut.planned, "a fault's mark stands out, planned work's does not");
 view({ status: "clear", cuts: [], old: true, error: "it <b>answered</b> 503" }); show("powercuts");
 check(/not known whether/.test(text()) && !/No power cuts are listed/.test(text()) && /failed: it <b>answered<\/b> 503/.test(text()) && /out of date/.test(text()), "an old list never says all is well, and the failure is said");
 view({ status: null, received: null, next: null, cuts: [] }); show("powercuts");
@@ -90,6 +101,7 @@ check(sent.includes("homepower/powercuts/refresh") && /11:59/.test(box().textCon
 view({}); el._pcPatch(); answer = new Error("less than a minute ago");
 btn().click(); await sleep(30);
 check(R.getElementById("dno-msg").textContent === "less than a minute ago" && !btn().disabled, "refused: the reason, and the button back");
+el._render(); check(R.getElementById("st-dno_postcode").value === "typed", "Refresh in Settings, then the page drawn once more: what is typed is still there");
 const same = btn(); el._pcPatch(); check(btn() === same, "nothing changed: not drawn again");
 // the author's phone app (#889)
 view({}); show("powercuts");

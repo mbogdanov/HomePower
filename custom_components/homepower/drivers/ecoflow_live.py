@@ -16,6 +16,8 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .local_http import err_words
+
 if TYPE_CHECKING:
     import aiomqtt
 
@@ -117,7 +119,7 @@ class EcoFlowLive:
             account, password = str(cert["certificateAccount"]), str(cert["certificatePassword"])
             host, port = str(cert["url"]), int(cert["port"])
         except Exception as err:  # noqa: BLE001 - live updates are optional
-            self.error, self._next_try = f"live updates unavailable: {err}", time.monotonic() + RETRY_AFTER_S
+            self.error, self._next_try = f"live updates unavailable: {err_words(err)}", time.monotonic() + RETRY_AFTER_S
             _LOGGER.debug("EcoFlow live connection failed", exc_info=True)
             return
         self._account = account

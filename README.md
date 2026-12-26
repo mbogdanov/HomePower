@@ -341,7 +341,7 @@ HomePower polls: the batteries do not push their readings to Home Assistant (the
 | Schedules set in the Anker app ([optional](#schedules-set-in-the-anker-app)) | At start, every 30 minutes, and on *Refresh*; after a failure, 5 minutes later (2 minutes for the first one after a start) |
 | Schedules set in the EcoFlow app ([optional](#schedules-set-in-the-ecoflow-app)) | The same: at start, every 30 minutes, and on *Refresh*. A read takes a few seconds up to about a minute (the STREAM Ultra X sends its schedule only in its full report) |
 | Cheap-rate hours learned from a price sensor's history | Re-checked every 6 hours |
-| Power cuts your network operator lists ([optional, UK only](#power-cuts-in-your-area-uk-only)) | At most once an hour, failed looks and restarts included, and on *Refresh now* in Settings, at most once a minute |
+| Power cuts your network operator lists ([optional, UK only](#power-cuts-in-your-area-uk-only)) | At most once an hour, failed looks and restarts included, and on *Refresh now* (Power cuts tab or Settings), at most once a minute |
 | Energy, money and plan history | Saved every 5 minutes, and at shutdown |
 
 When a battery stops answering, its last readings are shown as **stale**, and after the *offline after* setting (5 minutes
@@ -1544,7 +1544,7 @@ not have (its own choice is kept). Batteries, meters and sockets are not copied.
 Optional and off by default (#886). In **Settings > Backup & loads > Power cuts**, type your **postcode** and pick your
 **network operator** (DNO: the company that runs the wires, not your supplier), then Save. A **Power cuts** tab then shows the cuts,
 planned or not, that the operator lists for your postcode, with the expected time back, and others in the same district.
-Pick the right operator ([find yours](http://www.powercut105.com/findoperator)): another one's list never has your postcode in it.
+Pick the right operator ([find yours](https://www.powercut105.com/) with your postcode): another one's list never has your postcode in it.
 
 ![Settings, Power cuts: postcode, network operator, the option to show every cut, when a list was last received, and Refresh now](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/powercuts-settings.png)
 

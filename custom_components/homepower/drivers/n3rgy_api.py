@@ -8,6 +8,7 @@ from typing import Any
 import aiohttp
 
 from ..core import n3rgy as n3
+from .local_http import err_words
 
 URL = "https://consumer-api.data.n3rgy.com"
 TIMEOUT_S = 30
@@ -39,4 +40,4 @@ class N3rgyClient:
         except asyncio.TimeoutError as err:
             raise n3.N3Error("no answer from n3rgy") from err
         except aiohttp.ClientError as err:
-            raise n3.N3Error(f"could not reach n3rgy: {err}") from err
+            raise n3.N3Error(f"could not reach n3rgy: {err_words(err)}") from err

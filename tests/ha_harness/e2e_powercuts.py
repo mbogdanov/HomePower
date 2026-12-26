@@ -142,6 +142,24 @@ async def main():
     assert len(asked) == n + 1 and asked[-1][0] == "GET" and v["status"] == "clear" and v["total"] == 0 and not v["error"], v
     print("operators : each asked on its own hour")
 
+    # ---- HomePower removed while the operator still answers the button: the erased file does not come back (#894)
+    import os
+    kept = hass.config.path(".storage", CP.POWERCUTS_KEY)
+    clock["t"] += 3600
+    hold.clear()
+    n = len(asked)
+    answers[:] = [Slow(200, b"[]")]
+    job = asyncio.create_task(coord.powercuts_refresh())
+    while len(asked) == n:
+        await asyncio.sleep(0.01)
+    assert os.path.exists(kept)
+    coord._closing = True
+    await coord._pc_store.async_remove()
+    hold.set()
+    await job
+    assert not os.path.exists(kept)
+    coord._closing = False
+
     # ---- a damaged file, and a view that fails, get in the way of nothing
     from homeassistant.helpers import storage
     real = storage.Store.async_load
