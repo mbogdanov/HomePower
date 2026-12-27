@@ -70,6 +70,20 @@ $('.modal [data-act="edit-battery"]').click(); await wait(20);
 must("Edit in the details opens the form with the keyboard in it", !!$("#b-name") && $(".modal").contains(at()));
 press("Escape");
 must("...and Escape goes back to the page, on the Details button", !$(".modal") && isOn("battery-details"), String(at() && at().outerHTML).slice(0, 120));
+// a table wider than its box can be reached and so scrolled by keyboard, and keeps the focus when drawn again (#972)
+el.tab = "insights"; el._lastHtml = null; el._render();
+{
+  const wide = (on) => { Object.defineProperty(w.HTMLElement.prototype, "scrollWidth", { configurable: true, get() { return on && this.classList.contains("tblw") ? 900 : 0; } }); };
+  const box = () => [...app.querySelectorAll(".tblw")].find((b) => !b.querySelector("button,a,input,select,textarea,summary"));
+  must("the page has a table", !!box());
+  wide(false); press("Tab");
+  must("a table that fits is no stop", !box().hasAttribute("tabindex"));
+  wide(true); press("Tab");
+  must("a wide one is, by name", box().tabIndex === 0 && !!box().getAttribute("aria-label"), box().outerHTML.slice(0, 120));
+  const was = box(); was.focus(); el._lastHtml = null; el._render();
+  must("drawn again: still on it", box() !== was && at() === box(), String(at() && at().outerHTML).slice(0, 120));
+  delete w.HTMLElement.prototype.scrollWidth;
+}
 // what went wrong, and "Saved", are read out
 {
   const dir = path.join(HERE, "..", "..", "custom_components", "homepower", "frontend");

@@ -69,7 +69,17 @@ const DASHBOARD = { views: [{ type: "panel", path: "home-power", icon: "mdi:home
 const focusWhat = (e) => [e.tagName, ...FOCUS_BY.map((k) => e.getAttribute(k)), e.tagName === "SUMMARY" ? e.textContent : ""].join("\n");
 const focusAlike = (box, what) => [...box.querySelectorAll("button,a,input,select,textarea,summary,[tabindex]")].filter((e) => focusWhat(e) === what);
 const focusPlace = (box, e) => { if (!e || !box.contains(e)) return null; const what = focusWhat(e); return { what, nth: focusAlike(box, what).indexOf(e) }; };
-const focusAgain = (box, place) => { const e = place && focusAlike(box, place.what)[place.nth]; if (e) e.focus({ preventScroll: true }); return !!e; };
+// Tables and logs wider or longer than their box, with nothing in them to tab to: the keyboard can go to the box and scroll it (Safari
+// does not do that by itself, #972). Looked for when Tab is pressed, so that drawing the page measures nothing.
+const reachScrollers = (root) => {
+  for (const b of root.querySelectorAll(".tblw,.log,[style*='overflow:auto']")) {
+    if ((b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight) || b.querySelector("button,a,input,select,textarea,summary")) continue;
+    const head = b.closest(".card,.modal")?.querySelector("h2,h3");
+    b.tabIndex = 0; b.setAttribute("role", "group");
+    if (head) b.setAttribute("aria-label", head.textContent.trim());
+  }
+};
+const focusAgain = (box, place) => { if (place && place.what.startsWith("DIV")) reachScrollers(box); const e = place && focusAlike(box, place.what)[place.nth]; if (e) e.focus({ preventScroll: true }); return !!e; };
 const FOCUS_BY = ["id", "data-act", "data-id", "data-tab", "data-k", "data-dir", "data-flag", "data-i", "data-chart", "data-key", "data-m", "data-r", "data-h"];
 
 class HomePowerPanel extends HTMLElement {
@@ -576,6 +586,7 @@ ${esc(where)}</pre></div>`;
   // form or popup, unless something in it was changed and not saved.
   _key(e) {
     if (e.key === "Enter" && e.target && e.target.dataset && e.target.dataset.rsvn) { e.preventDefault(); this._reserveSet(e.target.dataset.rsvn, false); return; }
+    if (e.key === "Tab") return reachScrollers(this.shadowRoot);
     if (e.key === "Escape" && this._modal && !this._modalEdited) { e.preventDefault(); this._closeModal(); return; }
     const t = e.target;
     if (e.key === "Enter" && t && t.id === "set-q") { const first = this.shadowRoot.querySelector("#set-found button"); e.preventDefault(); if (first) first.click(); return; }
