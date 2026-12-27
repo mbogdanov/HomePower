@@ -274,7 +274,7 @@ export default (U) => {
       const pct = (r) => r.online_pct == null ? "–" : `${r.online_pct}%`;
       const worst = week.reduce((m, r) => Math.max(m, r.longest_min), 0), drops = week.reduce((n, r) => n + r.dropouts, 0);
       const cls = today.online_pct >= 99 ? "ok" : today.online_pct < 90 ? "bad" : "";
-      return `<tr><td>${esc(d.name)}</td><td class="${cls}">${pct(today)}</td><td>${today.dropouts}</td><td>${drops}</td><td>${worst >= 60 ? (worst / 60).toFixed(1) + " h" : _t("panel.min", { p0: worst.toFixed(0) })}</td></tr>`;
+      return `<tr><td>${esc(d.name)}</td><td class="${cls}">${pct(today)}</td><td>${today.dropouts}</td><td>${drops}</td><td>${worst >= 60 ? (worst / 60).toFixed(1) + " h" : drops && worst < 1 ? _t("insights.under_a_minute") : _t("panel.min", { p0: worst.toFixed(0) })}</td></tr>`;
     }).join("");
     if (!rows) return "";
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:lan-disconnect"></ha-icon>${_t("insights.readings")}</h2>

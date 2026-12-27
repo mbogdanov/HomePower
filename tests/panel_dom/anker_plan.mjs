@@ -144,6 +144,7 @@ check(/left blank in Settings are taken from it/.test($("[data-rates]").textCont
 el.data.settings = { ...el.data.settings, anker_rate_prices: false }; el._render();
 const c2 = $$(".card.sch").map((c) => c.textContent.replace(/\s+/g, " "));
 check(/rate: Super off-peak, Peak/.test(c2[0]) && /rate: Peak/.test(c2[1]) && !/Super/.test(c2[1]) && !/Off-peak|Mid-peak/.test(c2.join()) && !/rate:/.test(c2[2]), "each slot says the rates it runs in, on its days and in this season");
+check(!$$(".card.sch div, .card.sch span").some((e) => /^\s*[·,]/.test(e.textContent)), "a slot whose mode is all there is to say has no stray dot before its rates (#966)");
 check($$('[data-act="anker-edit"]:not([data-g])').length === 2 && $$('.card.sch [data-act="anker-edit"]').length === 4 && !$$(".card.sch")[0].querySelector('[data-act="anker-edit"]'), "Edit schedule on each schedule HomePower can save, and Edit on each of its slots; none on the X1's here");
 check($('.card.sch [data-act="anker-edit"][data-key="ctl"][data-i="1"]').getAttribute("aria-label") === "Edit the 07:30–24:00 slot", "each slot's Edit says which slot it is");
 await click('.card.sch [data-act="anker-edit"][data-key="ctl"][data-i="1"]');

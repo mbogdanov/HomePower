@@ -1132,6 +1132,7 @@ export default {
  "insights.too_little_to_judge": "too little to judge",
  "insights.total": "Total",
  "insights.trend": "Trend",
+ "insights.under_a_minute": "under 1 min",
  "insights.used": "Used",
  "insights.using_the_other": "using the other",
  "insights.verdict": "Verdict",

@@ -258,6 +258,8 @@ def test_runs_energy():
     again = RunLog({"runs": {"sensor.w": log.dump()["runs"]["sensor.w"] + ["junk"], "sensor.x": "bad"}})
     assert len(again.runs["sensor.w"]) == 2 and "sensor.x" not in again.runs
     assert RunLog(None).runs == {} and RunLog({"runs": []}).runs == {}
+    assert not log.move("sensor.other", "sensor.new") and "sensor.new" not in log.runs      # a sensor renamed that has no runs
+    assert log.move("sensor.w", "sensor.new") and "sensor.w" not in log.runs and len(log.runs["sensor.new"]) == 2
     log.keep_only(set())
     assert log.runs == {} and log._live == {}
 

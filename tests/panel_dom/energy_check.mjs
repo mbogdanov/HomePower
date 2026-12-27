@@ -30,6 +30,16 @@ el._render();
 const ec = card("Energy check"), rd = card("Readings");
 check(!!ec && ec.textContent.includes(name) && ec.textContent.includes("77%") && ec.querySelector("td.bad") && ec.textContent.includes("88.5%"), "Energy check: the day HomePower missed readings is flagged, with its own round trip");
 check(ec.textContent.includes("too little to judge"), "a quiet day is not judged");
+// dropouts all shorter than a minute: not "0 min" (#966)
+{
+  const was = el.live, days = (longest, n) => ({ [id]: [{ day: "2026-11-30", online_pct: 99.9, dropouts: n, longest_min: longest }] });
+  const last = () => [...card("Readings").querySelectorAll("tr")][1].lastElementChild.textContent;
+  el.live = { ...was, availability: days(0.3, 4) }; el._render();
+  check(last() === "under 1 min", `short dropouts are said to be under a minute: ${last()}`);
+  el.live = { ...was, availability: days(0, 0) }; el._render();
+  check(last() === "0 min", `no dropouts: ${last()}`);
+  el.live = was; el._render();
+}
 // a battery that reports no totals of its own is listed, not left out (#861)
 const kept = { data: el.data, live: el.live }, lone = { ...payload.get.devices[0], device_id: "no_totals", name: "No totals <b>" };
 const loneRow = () => [...card("Energy check").querySelectorAll("tr")].filter((r) => r.textContent.includes("No totals <b>")).map((r) => [...r.children].map((c) => c.textContent));

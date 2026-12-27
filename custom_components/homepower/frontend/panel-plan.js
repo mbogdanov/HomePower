@@ -242,7 +242,7 @@ export default (U) => {
 
   _appCard(x) {
     const m = this._ankerMode(x.mode), icon = (MODES[x.mode] || MODES.hold).icon;
-    const more = x.what.startsWith(m.label) ? x.what.slice(m.label.length).replace(/^[, ]+/, "") : x.what;      // (the chip says the first word)
+    const more = x.what.startsWith(m.label) ? x.what.slice(m.label.length).replace(/^[,· ]+/, "") : x.what;      // (the chip says the first word)
     const sub = [x.on === undefined ? "" : x.on ? _t("plan.eco_on") : _t("plan.eco_off"), more].filter(Boolean).join(" · ");
     return `<div class="card sch ${x.on === false ? "off" : ""}"><div class="meta">
       <div class="when">${x.start} – ${x.end} <span class="chip m" style="background:${m.color};color:${U.onFill(m.color)};vertical-align:middle;margin-left:6px"><ha-icon icon="${icon}" style="--mdc-icon-size:14px"></ha-icon>${esc(m.label)}</span></div>
