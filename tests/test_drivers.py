@@ -1052,6 +1052,10 @@ def test_setting_changes_ignore_live_figures():
     old = {"hwVer": "V0.0.0", "packSn": "X", "quota_cloud_ts": "2026-12-07 01:54:56", "feedGridMode": 1, "timeStamp": "a"}
     new = {"quota_cloud_ts": "2026-12-07 01:59:21", "feedGridMode": 2, "timeStamp": "b"}
     assert [c["key"] for c in setting_changes(old, new)] == ["feedGridMode"]
+    # what it is doing now is no setting either: importing or exporting, charging or not (#968); one named cfg still is
+    old = {"gridConnectionSta": "PANEL_GRID_IN", "cmsChgDsgState": "IDLE", "runStatus": 1, "cfgLedState": "ON"}
+    new = {"gridConnectionSta": "PANEL_FEED_GRID", "cmsChgDsgState": "CHARGING", "runStatus": 2, "cfgLedState": "OFF"}
+    assert [c["key"] for c in setting_changes(old, new)] == ["cfgLedState"]
     # a serial is no setting, and is kept out of what may go into a report
     assert setting_changes({"packSn": "A1", "bmsSn": "B1"}, {"packSn": "A2", "bmsSn": "B2"}) == []
     # ...but a bypass setting is one (pass, of password, matched bypass)

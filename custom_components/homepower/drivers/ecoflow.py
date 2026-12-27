@@ -62,6 +62,7 @@ _SETTINGISH = re.compile(r"backup|reserve|cfg|mode|onoff|switch|limit|timer|task
 # (chgsoc, dsgsoc: the charge limits set in the app, cmsMaxChgSoc and cmsMinDsgSoc)
 _CFG = re.compile(r"(^|\.)cfg", re.I)   # a setting by name (cfgAcStandbyTime, mppt.cfgChgWatts), whatever else it says
 _TELEMETRY = re.compile(r"pwr|power|watt|volt|temp|energy|cur(rent)?$|freq|cycle|^bpSoc$|^soc$|f32|show|time$|stamp", re.I)
+_STATE = re.compile(r"(sta|state|status)$", re.I)     # what it is doing (gridConnectionSta: from or to the grid): no one set it (#968)
 _CLOCK = re.compile(r"(^|_)ts$|stamp", re.I)     # when the cloud last heard from it (quota_cloud_ts): changes every reading, text or not
 _PRIVATE = re.compile(r"sn$|serial|ssid|wifi|passw|pwd|mac|addr|ip$|token", re.I)   # serials and the like: no setting, and kept out of reports
 # (passw, not pass: banBypassEn, passByModeEn and cfgBypassOutDisable are settings)
@@ -76,7 +77,7 @@ def setting_changes(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, 
         if a == b or k not in old or k not in new or _CLOCK.search(k) or _PRIVATE.search(k):
             continue                      # unchanged, a key we had never seen, or one this reading left out (not a change), or a clock (#338)
         flag = isinstance(b, (bool, str)) or isinstance(a, (bool, str))
-        if _CFG.search(k) or ((flag or _SETTINGISH.search(k)) and not (_TELEMETRY.search(k) and not flag)):
+        if _CFG.search(k) or ((flag or _SETTINGISH.search(k)) and not (_TELEMETRY.search(k) and not flag) and not _STATE.search(k)):
             out.append({"key": k, "from": a, "to": b})
     return out
 
