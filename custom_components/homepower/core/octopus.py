@@ -156,7 +156,8 @@ def telemetry(raw: Any) -> OctoReading | None:
     rows = check(raw).get("smartMeterTelemetry")
     if not isinstance(rows, list):
         return None
-    good = [(t, r) for r in rows if isinstance(r, dict) and (t := parse_dt(r.get("readAt"))) is not None]
+    # (by its time: a half hour sent twice counts once in today's use, #910)
+    good = list({t: r for r in rows if isinstance(r, dict) and (t := parse_dt(r.get("readAt"))) is not None}.items())
     if not good:
         return None
     good.sort(key=lambda x: x[0])
