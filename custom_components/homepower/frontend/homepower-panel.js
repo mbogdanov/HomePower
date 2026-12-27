@@ -860,7 +860,7 @@ ${esc(where)}</pre></div>`;
       case "flag":
         if (await this._call({ type: "homepower/flag", flag: t.dataset.flag, enabled: t.dataset.on === "1" }, (m) => alert(m))) { this.live[t.dataset.flag] = t.dataset.on === "1"; this._keepForm = true; this._render(); this._keepForm = false; }
         return;
-      case "add-goal": return this._goalModal({ id: "", device_ids: [], target_soc: 90, by: "07:00", days: [0, 1, 2, 3, 4, 5, 6], use_forecast: false, auto_target: false, max_power_w: null, enabled: true }, true);
+      case "add-goal": return this._goalModal({ id: "", device_ids: [], target_soc: 90, by: "07:00", days: [0, 1, 2, 3, 4, 5, 6], use_forecast: !!this.live.solar_forecast, auto_target: false, max_power_w: null, enabled: true }, true);
       case "edit-goal": return this._goalModal((this.data.goals || []).find((x) => x.id === id), false);
       case "save-goal": {
         const g = this._collectGoal(), orig = t.dataset.orig;

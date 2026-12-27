@@ -49,6 +49,19 @@ check(t.includes("Solar forecast today") && !t.includes("so far") && !t.includes
 t = draw("overview", { solar_forecast: null });
 check(!t.includes("Solar forecast today") && !t.includes("could not be shown"), "overview: no forecast set up: no tile");
 
+// ---- a goal that buys without looking at the forecast says so; a new one starts with it ticked where there is a forecast (#917)
+const was = payload.get.goals, goal = { id: "g1", device_ids: [], target_soc: 90, by: "07:00", days: [0, 1], enabled: true, use_forecast: false, source: "grid" };
+const says = (g, sf) => { payload.get.goals = [{ ...goal, ...g }]; return /whatever the sun will bring/.test(draw("plan", { solar_forecast: sf })); };
+check(says({}, SF) && says({ source: "both" }, SF), "plan: a goal that ignores the solar forecast says so");
+check(!says({}, null) && !says({ use_forecast: true }, SF) && !says({ source: "solar" }, SF) && !says({ enabled: false }, SF), "plan: not without a forecast, nor where it is used, solar only or off");
+for (const [sf, want] of [[SF, true], [null, false]]) {
+  draw("plan", { solar_forecast: sf });
+  el.shadowRoot.querySelector('[data-act="add-goal"]').click();
+  check(el.shadowRoot.getElementById("gl-forecast").checked === want, `plan: a new goal ${want ? "starts with the forecast ticked" : "without a forecast is not ticked"}`);
+  el.shadowRoot.querySelector('[data-act="close"]').click();
+}
+payload.get.goals = was;
+
 // ---- Insights card
 el._solarCmp = clone(cmp);
 t = draw("insights", { solar_forecast: SF });

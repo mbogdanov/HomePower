@@ -1683,6 +1683,7 @@ export default {
  "plan.from_the_schedules_goals_and_prices": "From the schedules, goals and prices as they are now; it changes if they, the forecast or the batteries' charge do.",
  "plan.gaps_no_instruction_the_battery_runs": "Gaps = no instruction (the battery runs itself)",
  "plan.goal": "Goal",
+ "plan.goal_ignores_the_forecast": "Buys the whole target whatever the sun will bring. With solar panels it is usually cheaper to tick 'Charge less when the coming solar forecast is good' (Edit).",
  "plan.goals": "Goals",
  "plan.grid_event": "Grid event",
  "plan.grid_event_saving_session": "Grid event (saving session)",
