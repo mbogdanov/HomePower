@@ -538,7 +538,7 @@ def test_prices_not_out_yet_go_by_those_of_a_day_earlier():
     assert since == day + timedelta(days=1) and slots[-1].end == by and all(a.end == b.start for a, b in zip(slots, slots[1:]))
     assert [s.price for s in slots if s.start >= since] == [.10] * 12 + [.25] * 2
     assert table(48).slots_to(now, by) == (table(48).slots_between(now, by), None)                     # all known
-    assert RateTable([Slot(now, now + timedelta(minutes=30), .2)]).slots_to(now, by)[1] is None          # a price-now sensor: nothing to go by
+    assert RateTable([Slot(now, now + timedelta(minutes=30), .2)]).slots_to(now, now + timedelta(hours=25))[1] is None          # a price-now sensor: nothing to go by
     assert table(4).slots_to(now, by) == ([], None)                                                     # no price ahead: none made up
     late = table(15, now)                                                                              # only what is to come, no last night in it
     assert late.slots_to(now, by)[1] is None and late.slots_to(now, by)[0][-1].end == day + timedelta(days=1)
