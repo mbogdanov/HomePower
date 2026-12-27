@@ -82,6 +82,9 @@ el.tab = "insights"; el._lastHtml = null; el._render();
   must("a wide one is, by name", box().tabIndex === 0 && !!box().getAttribute("aria-label"), box().outerHTML.slice(0, 120));
   const was = box(); was.focus(); el._lastHtml = null; el._render();
   must("drawn again: still on it", box() !== was && at() === box(), String(at() && at().outerHTML).slice(0, 120));
+  const t = box().cloneNode(true); t.removeAttribute("tabindex"); t.id = "with-button"; t.append(document.createElement("button")); app.append(t); press("Tab");
+  must("one with a button in it needs no stop of its own", !t.hasAttribute("tabindex"));
+  t.remove();
   delete w.HTMLElement.prototype.scrollWidth;
 }
 // what went wrong, and "Saved", are read out

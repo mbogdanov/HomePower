@@ -451,6 +451,12 @@ for (const [id, box, want] of [["pv", "mt-shelly", "gone1"], ["xm", "mc-battery"
   el._closeModal();
 }
 
+// ...and one that is there is listed once, as itself
+el._meterModal({ meter_id: "xm", name: "X1 meter", kind: "anker_x1_meter", connection: { battery: "gx1" }, channels: [] }, false, false); await wait(30);
+must("an X1 that is there is not said to be missing", root.getElementById("mc-battery").value === "gx1" && !/not found now/.test(root.getElementById("mc-battery").textContent)
+  && new Set([...root.getElementById("mc-battery").options].map((o) => o.value)).size === root.getElementById("mc-battery").options.length);
+el._closeModal();
+
 // Settings: the switch, off by default, sent with the rest
 el.tab = "settings"; el._render(); await wait(30);
 const sw = root.getElementById("st-solar_curtail");
