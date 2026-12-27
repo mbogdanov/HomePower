@@ -414,6 +414,20 @@ class Health:
         cin, gave = sum(c for c, _g in same), sum(g for _c, g in same)
         return round(100 * min(1.0, gave / cin), 1)
 
+    def so_far(self, did: str, cin: float, cout: float, stored: float | None, capacity_kwh: float) -> float | None:
+        """The round trip before any week can be judged, from the totals so far. What the battery holds more or less than at the
+        start counts as energy lost or found there (a first day of charging read 40 %, a battery first seen full 200 %, #906):
+        over many fillings that is little; before then this week is taken, with what it holds counted; else None."""
+        if cin >= max(self.MIN_KWH, 5 * capacity_kwh):
+            return round(100 * min(1.0, cout / cin), 1)
+        b = self.base.get(did)
+        if b is None or stored is None or "stored" not in b or b.get("own"):
+            return None
+        w_in, gave = cin - b["in"], cout - b["out"] + stored - b["stored"]
+        if w_in < max(self.MIN_KWH, 0.2 * capacity_kwh) or cout - b["out"] < self.MIN_KWH or not 0 < gave <= self.MAX_EFF * w_in:
+            return None
+        return round(100 * min(1.0, gave / w_in), 1)
+
     def left_out(self, did: str) -> int:
         """How many of the battery's recorded weeks are left out as bad data (#285)."""
         return sum(1 for w, x in self.weeks.items() if did in x and self.bad.week(did, w))

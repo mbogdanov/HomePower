@@ -635,3 +635,14 @@ def test_what_the_batteries_sell_is_not_solar_left_unused():
     assert MonthArchive(a.dump()).year("2026", "£")["self_use_pct"] == 70
     a.months["2026-12"].pop("solar_out_kwh")                                    # a month kept before this was counted: as it was
     assert a.year("2026", "£")["self_use_pct"] == 0
+
+
+def test_round_trip_before_the_first_week_counts_what_the_battery_holds():
+    """out / in alone took what it still held for lost (#906)."""
+    h = Health()
+    h.update("2026-W50", {"a": (0.0, 0.0, 2.0, False)})
+    assert h.so_far("a", 0.0, 0.0, 2.0, 10.0) is None and h.so_far("a", 1.5, 1.2, 2.0, 10.0) is None and h.so_far("b", 9.0, 5.0, 1.0, 10.0) is None
+    assert h.so_far("a", 8.0, 0.0, 9.3, 10.0) is None                       # charged only: nothing came out yet
+    assert h.so_far("a", 10.0, 3.0, 7.5, 10.0) == 85.0                      # 3 out and 5.5 kept, of 10 in (30 % before)
+    assert h.so_far("a", 5.0, 9.0, 2.0, 10.0) is None                       # more than went in: not believable
+    assert h.so_far("a", 10.0, 3.0, None, 10.0) is None and h.so_far("a", 60.0, 50.4, None, 10.0) == 84.0
