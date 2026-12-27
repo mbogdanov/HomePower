@@ -1338,6 +1338,7 @@ def test_energy_nothing_buys_back_is_sold_only_for_a_good_price():
     assert "buying back costs 0.020" in why(plan)
     c.goals, c.schedules = [Goal("g", frozenset(), 90, time(7), source="solar")], []
     for days, want in (({"2026-11-15": {"charged": 20.0, "grid": 2.0}}, False), ({"2026-11-15": {"charged": 2.0, "grid": 0.9}}, False),
+                       ({"2026-11-15": {"charged": 20.0, "grid": 2.0, "bought": 0.5}}, False),
                        ({"2026-11-01": {"charged": 5.0, "grid": 5.0}}, False), ({"2026-11-18": {"charged": 5.0, "bought": 0.4}}, True), ({}, False)):
         c.ledger = Ledger(days)
         assert c._refills(t0) is want, days

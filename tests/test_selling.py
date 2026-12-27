@@ -180,3 +180,17 @@ def test_selling_starts_with_a_price_sensor_that_gives_only_the_price_now(minute
 def test_what_there_is_to_sell_without_an_export_price_is_what_is_planned_to_go_out():
     slot = PlanSlot(T0, T0 + timedelta(minutes=30), .25, None, 150, 150, 0)
     assert DayPlan([slot], budget_wh=5000).to_sell_wh == 0 and DayPlan().to_sell_wh == 0
+
+
+def test_nothing_buys_it_back_the_house_still_uses_what_is_not_sold():
+    """#914: too cheap to sell where nothing charges from the grid: the house uses it, also in half-hours cheaper than that."""
+    t0 = datetime(2026, 11, 18, 10, 0, tzinfo=timezone.utc)
+
+    def plan(prices, sells):
+        slots = [Slot(t0 + timedelta(minutes=30 * i), t0 + timedelta(minutes=30 * i + 30), p) for i, p in enumerate(prices)]
+        return plan_day(t0, slots, lambda t: sells, lambda a, h: 400.0 * h, 9000.0, 3000.0, refill=False)
+    p = plan([.12] * 4 + [.45] * 8 + [.02], .13)
+    assert p.threshold < .12 < .13 < p.sell_above and p.export_wh == 0
+    assert all(s.house_wh == pytest.approx(200) for s in p.slots) and len(p.slots) == 12
+    flat = plan([.3] * 6 + [.29] + [.3] * 5, .2)
+    assert flat.sell_above == flat.threshold > .3 and flat.export_wh == 0          # (buying it back is no cheaper: never sold for less)

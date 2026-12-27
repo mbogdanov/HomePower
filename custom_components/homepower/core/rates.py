@@ -252,8 +252,8 @@ class RateTable:
 
     def slots_to(self, now: datetime, by: datetime) -> tuple[list[Slot], datetime | None]:
         """`slots_between`, and where the published prices end before `by` (tomorrow's come out in the afternoon) those of the same
-        time of day a day earlier, until they are out: else a night that is cheap every day is not seen before then, and what is due
-        after it is bought by day (#912). Also the moment the estimate begins (None: all known)."""
+        time of day a day earlier, until they are out: else a night that is cheap every day is not seen before then, and an appliance
+        run asked for in the morning goes by day (#912). Also the moment the estimate begins (None: all known)."""
         slots, tz = self.slots_between(now, by), now.tzinfo
         if not slots or len(self.slots) < 3 or slots[-1].end >= by.astimezone(timezone.utc):
             return slots, None
