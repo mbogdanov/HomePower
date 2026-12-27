@@ -92,7 +92,7 @@ def _t(v: str) -> time | None:
     if not v:
         return None
     try:
-        got = _TIME_RX.fullmatch(str(v).strip().lower())
+        got = _TIME_RX.fullmatch(re.sub(r"\s*([:.])\s*", r"\1", str(v).strip().lower()))      # ("7 : 30" too, as before #942)
         if got is None:
             raise ValueError("not a time")
         h, m, half = int(got[1]), int(got[2] or got[3] or 0), got[4]

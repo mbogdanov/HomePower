@@ -150,13 +150,14 @@ def test_times_as_people_type_them():
     from datetime import time
     import pytest
     from core.settings import SettingsError, _t, parse_windows
-    for v, h, m in (("7", 7, 0), ("07:30", 7, 30), ("7.30", 7, 30), ("7:5", 7, 5), ("0730", 7, 30), ("730", 7, 30), ("7:30:15", 7, 30), ("07:30:15.5", 7, 30), (" 23:30 ", 23, 30),
+    for v, h, m in (("7", 7, 0), ("07:30", 7, 30), ("7.30", 7, 30), ("7:5", 7, 5), ("7 : 30", 7, 30), ("7: 30", 7, 30), ("7 .30", 7, 30), ("7:30 a. m.", 7, 30), ("0730", 7, 30), ("730", 7, 30), ("7:30:15", 7, 30), ("07:30:15.5", 7, 30), (" 23:30 ", 23, 30),
                     ("7pm", 19, 0), ("7:30 AM", 7, 30), ("12am", 0, 0), ("12pm", 12, 0), ("12:15 a.m.", 0, 15), ("24:00", 0, 0), ("24", 0, 0), ("0", 0, 0)):
         assert _t(v) == time(h, m), v
     for v in ("24:01", "25:00", "7:60", "-1", "7h30", "13pm", "0am", "pm", "12345", "7:", "noon", "7:30 xm", "٧"):
         with pytest.raises(SettingsError, match="is not a time"):
             _t(v)
     assert parse_windows("4pm-7pm, 0-7; 22:00 to 24:00") == [(time(16), time(19)), (time(0), time(7)), (time(22), time(0))]
+    assert parse_windows("13 : 00 - 16: 30") == [(time(13), time(16, 30))]       # accepted before #942: a saved one still is
     for v in ("4-7pm", "4pm-7", "4pm to 7:00"):
         with pytest.raises(SettingsError, match="on one end only"):
             parse_windows(v)
