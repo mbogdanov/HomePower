@@ -161,6 +161,7 @@ export default (U) => {
     const id = d.device_id, r = this._reading(d), lv = r.lv || {}, prof = this._profile(d.kind);
     const when = (s) => (s ? new Date(s).toLocaleString(U.loc(), this._tzOpt()) : null);
     const yn = (v) => (v ? _t("details.yes") : _t("details.no"));
+    const auto = (v) => (v === "yes" || v === "no" ? yn(v === "yes") : _t("batteries.detect_automatically"));      // (as its form says it, #960)
     const L = (lv.limits || null);
     const rows = (list) => `<table class="tbl">${list.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>`;
     const t = (v) => (v == null ? null : esc(String(v)));
@@ -172,7 +173,7 @@ export default (U) => {
       [_t("details.model"), esc(prof.label)], [_t("details.connects_through"), t(prof.driver)],
       [_t("details.capacity"), d.capacity_wh ? fmtKwh(d.capacity_wh) : null], [_t("details.max_charge"), d.max_charge_w ? fmtW(d.max_charge_w) : null], [_t("details.max_discharge"), d.max_discharge_w ? fmtW(d.max_discharge_w) : null],
       [_t("details.minimum_charge"), d.min_soc != null ? d.min_soc + "%" : null], [_t("details.priority"), t(d.priority)], [_t("details.role"), d.role === "reserve" ? _t("details.reserve") : _t("details.everyday")],
-      [_t("details.solar_panels_attached"), t(d.solar || "auto")], [_t("details.meter_measures_whole_house"), t(d.grid_meter || "auto")],
+      [_t("details.solar_panels_attached"), auto(d.solar)], [_t("details.meter_measures_whole_house"), auto(d.grid_meter)],
       [_t("details.modes"), (d.supported_modes || []).map((m) => (MODES[m] || {}).label || m).join(", ")],
       [_t("details.homepower_may_send_commands"), yn(d.control_enabled !== false)],
       [_t("details.zero_import_battery"), this.data.settings.zero_import_device === id ? _t("details.yes") : null],

@@ -185,4 +185,12 @@ must("a second click shows it again", lines() === 2 && top() === full);
   Object.assign(d, was);
   must("no Allow control or Test control for it; one already allowed can be stopped", seen.join() === "true true,false false,true false", seen.join());
 }
+// a battery's details say its settings in words, as the form does, not as they are stored (#960)
+{
+  const d = el.data.devices[0], was = { ...d };
+  const row = (html, name) => (new RegExp(`<th>${name}</th><td>([^<]*)</td>`).exec(html) || [])[1];
+  const said = [undefined, "auto", "yes", "no"].map((v) => { Object.assign(d, { solar: v, grid_meter: v }); const h = el._detailsHtml(d, null, null); return `${row(h, "Solar panels attached")}/${row(h, "Meter measures whole house")}`; });
+  for (const k of ["solar", "grid_meter"]) if (k in was) d[k] = was[k]; else delete d[k];
+  must("details say yes, no and automatic in words", said.join() === "Detect automatically/Detect automatically,Detect automatically/Detect automatically,Yes/Yes,No/No", said.join());
+}
 process.exit(failures ? 1 : 0);
