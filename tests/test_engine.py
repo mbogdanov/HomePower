@@ -1056,3 +1056,25 @@ def test_paid_export_keeps_its_power_while_it_is_near_the_planned_one():
     assert sold(1000, 1400, commanded=Mode.AUTO) == [1000] and sold(1000, 1400, mode=Mode.AUTO) == [1000]
     assert sold(1000, 700, 500) == [700, 500]                              # judged together
     assert sold(1000, 1100, None) == [500, 500]                            # one that does not sell yet gets its share
+
+
+def test_an_override_comes_first_under_the_power_limits_and_what_they_cut_is_said():
+    """#926: a charge asked for by hand got nothing while a goal took all the room, and the reason still said only "manual override"."""
+    now = datetime(2026, 12, 1, 1, 0, tzinfo=timezone.utc)
+    devs = [dev("a", soc=20.0), dev("b", soc=40.0)]
+
+    def run(cap, over=None, scheds=()):
+        r = compute(world(devs, now=now, rates=RateTable([Slot(now, now + timedelta(hours=2), 0.1)]), settings=Settings(charge_cap_w=cap),
+                          goals=[Goal("g", frozenset(["a"]), 100, time(3, 0))], overrides=over or {}, schedules=list(scheds)))
+        return {k: (x.mode, x.power_w, r.reasons[k]) for k, x in r.wants.items()}
+
+    by_hand = {"b": Desired(Mode.CHARGE, 800)}
+    got = run(3000, by_hand)
+    assert got["b"] == (Mode.CHARGE, 800, "manual override") and got["a"] == (Mode.CHARGE, 2200, "goal 'g'")
+    got = run(500, by_hand)
+    assert got["b"] == (Mode.CHARGE, 500, "manual override (less than asked: the power limits in Settings)")
+    assert got["a"][0] is Mode.HOLD and got["a"][2] == "goal 'g' (held: the power limits in Settings leave no room for it)"
+    assert run(1000, {"b": Desired(Mode.CHARGE)})["b"][2].endswith("(less than asked: the power limits in Settings)")
+    assert run(1000, scheds=[sched(start=time(0), end=time(4), devs=["b"])])["b"][0] is Mode.HOLD                # the goal's battery is first in the list
+    assert run(4000, scheds=[sched(start=time(0), end=time(4), devs=["b"])])["b"][1:] == (
+        1000, "schedule 's' (less than asked: the power limits in Settings)")

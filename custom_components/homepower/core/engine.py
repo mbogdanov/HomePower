@@ -808,7 +808,8 @@ def _compute(w: World, show_watched: bool = False) -> Result:
     # ---- 6. overall caps across everything combined
     asked = dict(res.wants)
     res.wants.update(apply_totals(
-        {k: (v, by_id[k].config.caps, by_id[k].config.priority) for k, v in res.wants.items()},
+        # (what the user asked of a battery by hand comes before what is worked out for the others, #926)
+        {k: (v, by_id[k].config.caps, (res.reasons[k] != "manual override", by_id[k].config.priority)) for k, v in res.wants.items()},
         ceiling_w,
         S.discharge_cap_w,
     ))
@@ -818,6 +819,13 @@ def _compute(w: World, show_watched: bool = False) -> Result:
         if (x.mode is Mode.CHARGE and x.power_w is not None and x.power_w < SOLAR_START_W and by_id[did].commanded is not Mode.CHARGE
                 and (asked[did].power_w is None or cast(int, asked[did].power_w) >= SOLAR_START_W) and Mode.HOLD in by_id[did].config.caps.supported_modes):
             res.wants[did] = Desired(Mode.HOLD, None, x.target_soc, x.reserve_soc)
+    for did, x in res.wants.items():              # said, or it looks as if HomePower does not do what it was told
+        want, why, limits = asked[did], res.reasons[did], by_id[did].config.caps
+        most = limits.max_charge_w if want.mode is Mode.CHARGE else limits.max_discharge_w
+        if x.mode is not want.mode and why != "export limit":
+            res.reasons[did] += " (held: the power limits in Settings leave no room for it)"
+        elif (why == "manual override" or did in entries) and x.power_w is not None and x.power_w < min(most, most if want.power_w is None else want.power_w):
+            res.reasons[did] += " (less than asked: the power limits in Settings)"
 
     # ---- 6b. a cold battery is charged gently, or held (core/cold.py); never above the charging it offers now. Not charging
     # that keeps export under the export limit: less of it would put export over the limit (the battery's own protection

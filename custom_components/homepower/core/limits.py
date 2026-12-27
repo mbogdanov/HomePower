@@ -1,17 +1,19 @@
 """Whole-system caps: total charge / discharge power across ALL schedules combined."""
 from __future__ import annotations
 
+from typing import Any
+
 from .models import Capabilities, Desired, Mode
 
 
 def apply_totals(
-    items: dict[str, tuple[Desired, Capabilities, int]],
+    items: dict[str, tuple[Desired, Capabilities, Any]],
     charge_cap_w: int | None,
     discharge_cap_w: int | None,
 ) -> dict[str, Desired]:
     """Trim commanded power so the sums stay within the caps.
 
-    items: device_id -> (desired, caps, priority). Lower priority number is served
+    items: device_id -> (desired, caps, priority). Lower priority (a number, or anything that sorts) is served
     first (primary battery keeps its power, secondary ones are cut). A device cut to
     zero is put on HOLD. Devices in AUTO are the device's own business and cannot be
     capped here. Returns a new desired per device (unchanged where within the cap).

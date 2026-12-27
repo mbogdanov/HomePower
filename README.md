@@ -1087,7 +1087,8 @@ For the power second by second, a Glow display or Glow Stick paired with the met
 
 ## Limits and protection
 
-- **House import limit:** caps total charging so charging never pushes import over it.
+- **House import limit:** caps total charging so charging never pushes import over it. A manual override gets its power first, then
+  the batteries by their priority; a battery held or cut by the limit says so.
 - **Peak shaving:** with it on, batteries also discharge to keep whole-house import under the limit. What a
   battery is told to charge from the grid does not count: that is cut to the room under the limit instead.
 - **Export limit (G98/G99):** trims discharge, then charges, to stay under an export limit.

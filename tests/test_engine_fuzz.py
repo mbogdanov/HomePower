@@ -85,14 +85,14 @@ def test_engine_invariants_hold_for_random_worlds():
                 assert want.power_w is None or 0 <= want.power_w <= caps.max_discharge_w, f"{ctx}: discharge power"
                 tot_d += (want.power_w or 0) if d.controllable else 0     # the cap is on what is sent: a monitor-only battery is shown, not sent
                 reason = r.reasons[did]
-                if d.actual.online and d.actual.soc is not None and reason != "manual override":
+                if d.actual.online and d.actual.soc is not None and not reason.startswith("manual override"):
                     floor = max(caps.min_soc, w.settings.backup_pct) if w.backup_active else caps.min_soc
                     assert d.actual.soc > floor, f"{ctx}: discharge at soc {d.actual.soc} <= floor {floor} ({reason})"
                 if d.actual.online and d.controllable and d.actual.soc is None:
                     # its charge level unread: no floor can be kept, so only the user's own override discharges it (#300)
-                    assert reason == "manual override", f"{ctx}: discharge with the charge level unknown ({reason})"
+                    assert reason.startswith("manual override"), f"{ctx}: discharge with the charge level unknown ({reason})"
                 if "discharge" in w.load_blocks:
-                    assert reason in ("manual override", "backup reserve"), f"{ctx}: discharge despite load rule ({reason})"
+                    assert reason.startswith(("manual override", "backup reserve")), f"{ctx}: discharge despite load rule ({reason})"
                 if reason.startswith("paid export"):
                     assert w.settings.export_discharge and d.controllable and caps.power_control, f"{ctx}: paid export on an unusable battery"
                     assert d.actual.soc > max(caps.min_soc, w.export_keep_pct), f"{ctx}: paid export below the keep level"
@@ -100,10 +100,10 @@ def test_engine_invariants_hold_for_random_worlds():
                     assert w.grid_event and d.controllable, f"{ctx}: grid event discharge without an event"
             if w.grid_event and want.mode is Mode.CHARGE:
                 # the export limit charges from power that would otherwise go out over the limit, never from the grid
-                assert r.reasons[did] in ("manual override", "backup reserve", "export limit") or not d.controllable or not d.actual.online, \
+                assert r.reasons[did].startswith(("manual override", "backup reserve", "export limit")) or not d.controllable or not d.actual.online, \
                     f"{ctx}: charging during a grid event ({r.reasons[did]})"
             if want.mode is Mode.CHARGE and "charge" in w.load_blocks:
-                assert r.reasons[did] in ("manual override", "backup reserve"), f"{ctx}: charge despite load rule"
+                assert r.reasons[did].startswith(("manual override", "backup reserve")), f"{ctx}: charge despite load rule"
             if want.mode is not Mode.AUTO and r.reasons[did] in ("peak shaving", "export limit"):
                 assert d.controllable and d.actual.online, f"{ctx}: guard used an unusable battery"
             if r.reasons[did].startswith(("kept in reserve", "saving charge")):
