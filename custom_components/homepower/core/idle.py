@@ -63,7 +63,8 @@ def idle_settings(s: Any, *, all_ids: set[str], controllable: set[str], goals: I
     if eng.export_discharge and not has_export_price:
         out.append(Idle("idle_export", "Paid export has no export price",
                         "Discharge to the grid is on, but there is no export price or export price sensor, so it never finds a "
-                        "half-hour worth exporting in. Add one in Settings > Paid export, or switch it off.", "export_price"))
+                        "half-hour worth exporting in. Add a price in Settings > Tariff & prices or a price sensor in "
+                        "Settings > Paid export, or switch it off.", "export_price"))
     if eng.peak_shaving and not eng.import_limit_w:
         out.append(Idle("idle_peak", "Peak shaving has no import limit",
                         "Peak shaving keeps import under the house import limit, which is 0 (none). Set a limit in Settings > Limits.", "import_limit_w"))

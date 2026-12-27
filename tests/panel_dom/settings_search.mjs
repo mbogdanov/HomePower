@@ -90,4 +90,15 @@ check(opts("dl-rule") === "binary_sensor.car,sensor.grid,sensor.other,switch.pum
 el.tab = "plan"; el._render(); await el._tabLoad(); R.getElementById("ap-entity").focus();
 check(opts("ap-switches").split(",")[0] === "switch.pump", "the appliance form's list too", opts("ap-switches"));
 
+// the README's table has each section, and a server message that names a setting names the section it is in (#957)
+el.tab = "settings"; el._lastHtml = null; el._render();
+const REPO = path.join(HERE, "..", ".."), readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
+const cards = [...R.querySelectorAll(".setpane .card[data-sec]")].map((c) => ({ name: c.querySelector("h2").textContent.trim(), keys: [...c.querySelectorAll('[id^="st-"]')].map((x) => x.id.slice(3)) }));
+const noRow = cards.filter((c) => !readme.includes(`| ${c.name} |`)).map((c) => c.name);
+check(cards.length > 25 && !noRow.length, "the README's settings table has every section", noRow);
+const idle = fs.readFileSync(path.join(REPO, "custom_components", "homepower", "core", "idle.py"), "utf8").replace(/"\s*\r?\n\s*"/g, "");
+const notes = [...idle.matchAll(/"([^"]*Settings > [^"]*)",\s*"(\w+)"/g)];
+const astray = notes.filter(([, text, key]) => { const c = cards.find((x) => x.keys.includes(key)); return !c || !(text.includes(`Settings > ${c.name}`) || c.name.startsWith("Alerts") && text.includes("Settings > Alerts")); }).map((m) => m[2]);
+check(notes.length > 10 && !astray.length, "a note's setting is in the section it names", astray);
+
 process.exit(bad || process.exitCode ? 1 : 0);
