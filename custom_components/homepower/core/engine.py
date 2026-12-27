@@ -780,7 +780,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
             # It is charging itself from the cheap rate (its own time-of-use setting): stop at the room-for-solar level.
             res.wants[did], res.reasons[did] = Desired(Mode.HOLD), f"stopped at {ceiling}% to leave room for solar"
             continue
-        if not solar_about and w.dispatching and d.actual.soc is not None and (d.commanded is Mode.HOLD or (d.actual.power_w or 0) <= 50):
+        if not solar_about and w.dispatching and d.actual.soc is not None and (meter_net_w(d.actual) if d.commanded is Mode.HOLD else d.actual.power_w or 0) <= 50:
             # the car charges at the cheap rate, and so does the house: keep the stored energy for when it is dear again (a battery
             # charging itself, from its own cheap-rate setting or its panels, is left to it: Hold would stop that)
             res.wants[did], res.reasons[did] = Desired(Mode.HOLD), f"held: {DISPATCH_REASON}"

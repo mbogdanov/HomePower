@@ -88,6 +88,7 @@ def test_a_little_sun_does_not_let_a_battery_empty_itself_into_the_car():
 
     assert reason(-3000.0, 300.0, 4000.0) == (Mode.HOLD, f"held: {DISPATCH_REASON}")
     assert reason(200.0, 300.0, 7000.0, held=True) == (Mode.HOLD, f"held: {DISPATCH_REASON}")          # and stays so
+    assert reason(1500.0, 0.0, 7000.0, held=True)[0] is not Mode.HOLD      # charging itself from the grid all the same: left to it
     assert reason(1500.0, 2000.0, 7000.0)[0] is None                       # its panels are charging it: left to it
     assert reason(0.0, 300.0, -900.0, held=True)[0] is not Mode.HOLD       # spare solar going out: it may take that in
     assert reason(-3000.0, 300.0, 4000.0, grid_event=True)[0] is not Mode.HOLD      # a saving session wants the stored energy
