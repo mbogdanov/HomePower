@@ -346,7 +346,7 @@ export default (U) => {
 
   // The charging power planned for today across every battery, as the rows above show it (#620): where one of HomePower's
   // schedules applies, the highest priority's power (none set: the battery's most, as the engine does; a total shared across
-  // batteries counted once; solar-only charging has no figure, so it is left out); elsewhere the power of the maker's app's
+  // batteries counted once, up to what they can take; solar-only charging has no figure, so it is left out); elsewhere the power of the maker's app's
   // charging slot (one with no limit: the battery's most). Each stretch is a bar with its sum; a gap is no charging.
   _chargeTotal(ds) {
     const h = (t) => { const [x, y] = t.split(":").map(Number); return x + y / 60; }, day = (this._haNow().getDay() + 6) % 7;
@@ -360,13 +360,13 @@ export default (U) => {
     const cuts = [...new Set([0, 24, ...per.flatMap((p) => [...p.ownSpans, ...p.appSpans].flatMap((x) => [x.a, x.b]))])].sort((x, y) => x - y);
     const out = [];
     for (let i = 0; i + 1 < cuts.length; i++) {
-      const a = cuts[i], b = cuts[i + 1], mid = (a + b) / 2, shared = new Set();
+      const a = cuts[i], b = cuts[i + 1], mid = (a + b) / 2, shared = new Map();
       let w = 0;
       for (const { d, ownSpans, appSpans } of per) {
         const s = ownSpans.filter((x) => x.a <= mid && mid < x.b).map((x) => x.s).at(-1);
         if (s) {
           if (s.mode !== "charge" || s.source === "solar") continue;
-          if (s.total_power_w) { if (!shared.has(s.id)) { shared.add(s.id); w += s.total_power_w; } continue; }
+          if (s.total_power_w) { shared.set(s, (shared.get(s) || 0) + (d.max_charge_w || Infinity)); continue; }
           const want = s.power_w ?? d.max_charge_w ?? 0;
           w += d.max_charge_w ? Math.min(want, d.max_charge_w) : want;
           continue;
@@ -374,6 +374,7 @@ export default (U) => {
         const sl = appSpans.find((x) => x.a <= mid && mid < x.b);
         if (sl && sl.sl.mode === "charge") w += sl.sl.power_w || d.max_charge_w || 0;     // (no limit set, as an EcoFlow task may have: the battery's most, #626)
       }
+      for (const [s, most] of shared) w += Math.min(s.total_power_w, most);     // (never more than its batteries can take, as the engine shares it, #936)
       if (w > 0 && out.length && out.at(-1).w === w && out.at(-1).b === a) out.at(-1).b = b;
       else if (w > 0) out.push({ a, b, w });
     }

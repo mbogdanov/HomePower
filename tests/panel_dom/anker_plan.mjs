@@ -94,8 +94,8 @@ el.data.schedules = [{ id: "Grid", device_ids: ["ctl"], start: "01:00", end: "05
   { id: "Over", device_ids: ["ctl"], start: "02:00", end: "03:00", mode: "charge", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 5, power_w: 5000 },
   { id: "Sun", device_ids: ["ctl"], start: "03:00", end: "04:00", mode: "charge", source: "solar", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 9, power_w: 800 },
   { id: "Shared", device_ids: [], start: "20:00", end: "22:00", mode: "charge", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 0, total_power_w: 1500 }]; el._render();
-check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–03:00: 3.49 kW of charging in all|03:00–04:00: 2.49 kW of charging in all|04:00–05:00: 3.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all|20:00–22:00: 1.50 kW of charging in all",
-  "no power set: the battery's most; more than its most: its most; the highest priority wins; solar-only left out");
+check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–03:00: 3.49 kW of charging in all|03:00–04:00: 2.49 kW of charging in all|04:00–05:00: 3.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all|20:00–22:00: 1.00 kW of charging in all",
+  "no power set: the battery's most; more than its most: its most; the highest priority wins; solar-only left out; a shared total no more than its one battery can take (#936)");
 el.data.devices[1].max_charge_w = cap;
 el.data.devices[0].control_enabled = true; el._render();                     // (both batteries take the shared schedule now)
 check(tot().at(-1) === "20:00–22:00: 1.50 kW of charging in all", "a total shared across the batteries counted once");
