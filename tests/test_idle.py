@@ -3,10 +3,10 @@ from core.idle import idle_settings
 from core.settings import build
 
 
-def run(cfg=None, *, ids=("a", "b"), ctl=("a",), goals=(), schedules=(), missing=(), services=("notify.phone",), export=False):
+def run(cfg=None, *, ids=("a", "b"), ctl=("a",), goals=(), schedules=(), missing=(), services=("notify.phone",), export=False, read_only=()):
     s = build(cfg or {})
     found = idle_settings(s, all_ids=set(ids), controllable=set(ctl), goals=list(goals), schedules=list(schedules),
-                          exists=lambda e: e not in missing, service_exists=lambda v: v in services, has_export_price=export)
+                          exists=lambda e: e not in missing, service_exists=lambda v: v in services, has_export_price=export, read_only=set(read_only))
     return {x.key: x for x in found}
 
 
@@ -20,6 +20,9 @@ def test_goal_and_schedule_on_monitor_only_batteries():
     out = run(goals=[g], schedules=[sc], ctl=())
     assert "Morning" in out["idle_goal:g1"].title and "monitor-only" in out["idle_goal:g1"].detail
     assert "idle_schedule:s1" in out                                     # no batteries named = all, none controllable
+    only = run(goals=[g], schedules=[sc], ctl=(), read_only=("b",))      # b takes no commands at all: no control to allow (#952)
+    assert "can only be read" in only["idle_goal:g1"].detail and "Allow control" not in only["idle_goal:g1"].detail
+    assert "Allow control" in only["idle_schedule:s1"].detail             # (a could be)
     assert run(goals=[g], ctl=("b",)) == {}                             # controllable: fine
     assert run(goals=[{**g, "enabled": False}], ctl=()) == {}          # switched off: not flagged
     gone = run(goals=[{"id": "g2", "device_ids": ["zz"]}])

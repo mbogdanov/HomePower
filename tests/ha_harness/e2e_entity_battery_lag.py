@@ -126,6 +126,15 @@ async def main():
         await mgr.save_schedule({"id": "all", "start": "00:00", "end": "23:59", "mode": "discharge", "device_ids": []})
         seen = coord.preview_view(24)["segments"]          # (left alone, so not in the plan either, #945)
         assert not seen["delta"] and seen["solis"], seen
+        # nothing said of it asks for control to be turned on: it has none (#952)
+        await mgr.save_device({**mgr.devices["delta"], "control_enabled": False})
+        told = coord.view()
+        assert told["devices"]["delta"]["report"] is None and "only be read" in told["devices"]["delta"]["why"], told["devices"]["delta"]
+        assert mgr.warnings_for("schedule", {"mode": "hold", "device_ids": ["delta"]}) == ["Delta can only be read: HomePower cannot send it anything, so this does nothing to it."]
+        await mgr.save_schedule({"id": "mine", "start": "00:00", "end": "23:59", "mode": "hold", "device_ids": ["delta"]})
+        idle = next(x for x in coord.view()["setup"] if x["key"] == "idle_schedule:mine")
+        assert "only be read" in idle["detail"], idle
+        await mgr.delete_schedule("mine")
         await mgr.save_schedule({"id": "gone", "start": "00:00", "end": "23:59", "mode": "charge", "device_ids": [], "presence": "away"})
         now_on = {k: v["active_schedules"] for k, v in coord.view()["devices"].items()}      # (at home: the away one is not on)
         assert now_on["delta"] == [] and now_on["solis"] == ["all"], now_on

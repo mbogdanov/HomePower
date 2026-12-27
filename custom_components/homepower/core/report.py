@@ -72,8 +72,11 @@ def _picked(row: dict[str, Any], by_id: dict[str, Any], out: list[str]) -> list[
 
 
 def _monitor_only(row: dict[str, Any], by_id: dict[str, Any]) -> list[str]:
-    """Batteries picked by name that HomePower only reads (control off): the schedule or goal does nothing to them."""
-    return [f"{_name(by_id[i])} is monitor-only (control is off in its battery settings), so this does nothing to it until you turn control on."
+    """Batteries picked by name that HomePower only reads (control off, or not offered at all, #952): the schedule or goal does
+    nothing to them."""
+    return [f"{_name(by_id[i])} can only be read: HomePower cannot send it anything, so this does nothing to it."
+            if len(by_id[i].get("supported_modes") or [0, 0]) < 2 else
+            f"{_name(by_id[i])} is monitor-only (control is off in its battery settings), so this does nothing to it until you turn control on."
             for i in (row.get("device_ids") or []) if i in by_id and by_id[i].get("control_enabled") is False]
 
 

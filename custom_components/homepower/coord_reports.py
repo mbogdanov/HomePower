@@ -337,13 +337,14 @@ class ReportsMixin:
         ids = {a.config.device_id for a in self.adapters}
         ctl = {a.config.device_id for a in self.adapters
                if len(a.config.caps.supported_modes) > 1 and a.config.extra.get("control_enabled", True)}
+        read_only = {a.config.device_id for a in self.adapters if len(a.config.caps.supported_modes) < 2}
         s = self.settings
 
         def service_exists(svc: str) -> bool:
             dom, _, name = svc.partition(".")
             return not running or self.hass.services.has_service(dom, name)
 
-        return idle_settings(s, all_ids=ids, controllable=ctl, goals=list(self.manager.goals.values()),
+        return idle_settings(s, all_ids=ids, controllable=ctl, read_only=read_only, goals=list(self.manager.goals.values()),
                              schedules=list(self.manager.schedules.values()),
                              exists=lambda e: not running or self.hass.states.get(e) is not None, service_exists=service_exists,
                              has_export_price=any(getattr(s, k, None) is not None for k in ("export_price", "export_price_dear", "export_price_cheap"))
@@ -670,12 +671,12 @@ class ReportsMixin:
                     "report": (ecoflow_report(self.traces.results.get(did, []), self.plan_log.view(did, now)["match_pct"],
                                               self.rate_learner.rates.get(did), self.traces.verdict(did),
                                               bool(a.config.extra.get("control_enabled", True)))
-                               if not a.config.caps.power_control else None),
+                               if not a.config.caps.power_control and len(a.config.caps.supported_modes) > 1 else None),
                     "measured_charge_w": self.rate_learner.rates.get(did) if not a.config.caps.power_control else None,
                     "last_read_ok": datetime.fromtimestamp(st.last_read_ok, dt_util.UTC).isoformat() if st.last_read_ok else None,
                     "offline_hint": self._offline_hint(a) if not (act and act.online) else None,
                     "offline_reason": (self.read_failure(a) if not (act and act.online) else None),
-                    "why": explain_idle(control_enabled=bool(a.config.extra.get("control_enabled", True)), paused=self.paused, hint=self._offline_hint(a) if not (act and act.online) else None,
+                    "why": explain_idle(read_only=len(a.config.caps.supported_modes) < 2, control_enabled=bool(a.config.extra.get("control_enabled", True)), paused=self.paused, hint=self._offline_hint(a) if not (act and act.online) else None,
                                         dry_run=self.settings.dry_run, online=bool(act and act.online), off_grid=bool(act and act.off_grid),
                                         protected=bool(act and act.protected), last_error=st.last_error, guard_held=st.guard_held,
                                         unconfirmed=st.unconfirmed, awaiting_confirm=st.awaiting_confirm),

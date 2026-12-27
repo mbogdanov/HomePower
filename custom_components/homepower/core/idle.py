@@ -4,7 +4,7 @@ The setup check lists each one with what is missing, so a feature that quietly d
 all monitor-only, paid export with no export price, a sensor that no longer exists) is visible instead of silently idle."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,9 +40,9 @@ def _covers(ids: Iterable[str], all_ids: set[str]) -> set[str]:
 
 def idle_settings(s: Any, *, all_ids: set[str], controllable: set[str], goals: Iterable[dict[str, Any]],
                   schedules: Iterable[dict[str, Any]], exists: Callable[[str], bool],
-                  service_exists: Callable[[str], bool], has_export_price: bool) -> list[Idle]:
+                  service_exists: Callable[[str], bool], has_export_price: bool, read_only: Collection[str] = ()) -> list[Idle]:
     """Everything switched on that has nothing to work with. `s` is the AppSettings; goals and schedules are the stored
-    dicts (id, name, device_ids, enabled); `controllable` = batteries HomePower may send commands to."""
+    dicts (id, name, device_ids, enabled); `controllable` = batteries HomePower may send commands to; `read_only` = those that take none at all."""
     out: list[Idle] = []
     for kind, rows in (("goal", goals), ("schedule", schedules)):
         for r in rows:
@@ -52,6 +52,8 @@ def idle_settings(s: Any, *, all_ids: set[str], controllable: set[str], goals: I
             covered = _covers(r.get("device_ids") or [], all_ids)
             if covered and not covered & controllable:
                 out.append(Idle(f"idle_{kind}:{r.get('id')}", f"The {kind} '{name}' moves no battery",
+                                f"Every battery it covers can only be read, so nothing is ever sent. Switch the {kind} off."
+                                if covered <= set(read_only) else
                                 f"Every battery it covers is monitor-only, so it is planned but never sent. Allow control on "
                                 f"the Inverters tab, or switch the {kind} off."))
             elif all_ids and not covered:
