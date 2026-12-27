@@ -10,8 +10,9 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
 from homeassistant.helpers import intent
+
+from ._schema import vol
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant

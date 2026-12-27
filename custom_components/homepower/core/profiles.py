@@ -328,7 +328,7 @@ VENDORS: dict[str, dict[str, Any]] = {
         "1200 W each way.")},
     "AlphaESS": {"regions": "Works in every region: HomePower talks to the inverter on your own network (Modbus TCP, no cloud)."},
     "FoxESS": {"regions": "Works in every region: HomePower talks to the inverter on your own network (Modbus TCP, no cloud)."},
-    "GoodWe": {"regions": "Works wherever Home Assistant's GoodWe integration does: it talks to the inverter on your own network."},
+    "GoodWe": {"regions": "Works wherever the community GoodWe integration (from HACS) does: it talks to the inverter on your own network."},
     "HomeWizard": {"regions": ("Works where HomeWizard sells the Plug-In Battery (the Netherlands, Belgium and nearby): it is "
                                "steered through the HomeWizard P1 meter on your own network, no cloud.")},
     "Hoymiles": {"regions": "Works in every region: the battery publishes to your own MQTT broker, no cloud."},
