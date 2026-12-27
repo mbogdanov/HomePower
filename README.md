@@ -1458,7 +1458,8 @@ small), so a card has something to show the day it is switched on.
   then sent together. A problem raised and resolved meanwhile is never sent, and the "cheap rate starts soon" heads-up is
   dropped rather than held (it would be out of date by then). A battery offline, failing, stuck, in alarm
   or protection, the grid down and a trial handing back still go at once; Home Assistant's own notifications are shown as
-  usual.
+  usual. Messages worked out from whole days (the full-charge reminder, a risen idle drain or always-on load, efficiency,
+  capacity, another tariff being cheaper) reach the phone from 08:00 even without quiet hours, never at midnight.
 - **Grid voltage watch** (Settings > Advice and extras): pick a voltage sensor (a smart meter, Glow, Shelly). Insights
   shows each day's highest and lowest voltage, the minutes at or above the level you set (253 V, the UK's upper limit, by
   default) and how many times the solar dropped out (fell by more than half within a minute, from 500 W or more) while

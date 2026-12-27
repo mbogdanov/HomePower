@@ -1064,7 +1064,7 @@ export default {
  "insights.planned": "Planned",
  "insights.planned_and_actual_power_last_24": "{name}: planned and actual power, last 24 hours",
  "insights.power_history": "Power history",
- "insights.quiet_held": "{n} phone message(s) held until the quiet hours end.",
+ "insights.quiet_held": "{n} phone message(s) held until the quiet hours end, or the morning.",
  "insights.quiet_title": "Quiet hours",
  "insights.reached": "Reached",
  "insights.readable_today": "Readable today",

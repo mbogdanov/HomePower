@@ -14,6 +14,9 @@ import re
 
 GROUPS = ("urgent", "headsups", "reports", "tariff", "other")
 URGENT_KINDS = ("offline", "unusable", "error", "stuck", "grid", "alarm", "protect", "trial", "unconfirmed")
+# judged over whole days or weeks, so found the moment one ends: the phone is told in the morning, not at midnight (#899)
+DAILY_KINDS = ("fullcharge", "idledrain", "base_load", "health", "trend", "capacity", "countgap")
+MORNING_H = 8
 _TARGET = re.compile(r"notify\.[a-z0-9_]+|pushover")
 MAX_TARGETS = 10
 
@@ -30,6 +33,11 @@ def group_of(key: str) -> str:
     if key.startswith("tariff") or key == "billcheck":
         return "tariff"
     return "other"
+
+
+def for_the_morning(key: str) -> bool:
+    """Is this message as true at breakfast as when it was found (one of DAILY_KINDS, or a tariff message)?"""
+    return key.split(":", 1)[0] in DAILY_KINDS or group_of(key) == "tariff"
 
 
 def parse(text: str) -> dict[str, list[str]]:

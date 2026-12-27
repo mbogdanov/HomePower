@@ -18,6 +18,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.util import dt as dt_util
 from custom_components.homepower.manager import HomePowerManager
 from custom_components.homepower.coordinator import HomePowerCoordinator
+from custom_components.homepower import coord_extras
 from custom_components.homepower.coord_base import MONEY_SAVED
 from custom_components.homepower.core.models import Actual
 from custom_components.homepower.core.rates import RateTable
@@ -249,6 +250,26 @@ async def main():
     coord.peak_import.view, coord.cross.view = pv, cv
     assert sent[-1]["message"] == "always-on load up" and not coord._quiet_held, sent[-1]
     print("quiet    : held, dropped and sent as they should be")
+
+    # ---- judged over whole days, so found at midnight: the phone hears of it in the morning, quiet hours or not (#899)
+    sent.clear()
+    coord._quiet_sent.discard("base_load")
+    coord_extras.MORNING_H = 24                                       # (it is night, whatever the clock of this run says)
+    await coord._notify("fullcharge:a", "A has not been full for 3 days", True)
+    await coord._notify("tariff_Go", "Go would have been cheaper", True)
+    await coord._notify("base_load", "always-on load up", True)
+    await coord._notify("base_load", "always-on load up", False)      # over before the morning: not said
+    await coord._notify("offline:a", "A stopped answering", True)     # not one of those: at once
+    await coord._flush_quiet(now)
+    assert [m["message"] for m in sent] == ["A stopped answering"] and set(coord._quiet_held) == {"fullcharge:a", "tariff_Go"}, (sent, coord._quiet_held)
+    save(quiet_start="23:59", quiet_end="00:01")                      # quiet hours over midnight say when the night ends
+    assert not coord._held_now("fullcharge:a", now.replace(hour=3)) and coord._held_now("fullcharge:a", now.replace(hour=0, minute=0))
+    save(quiet_start="", quiet_end="")
+    coord_extras.MORNING_H = 0
+    await coord._flush_quiet(now)
+    assert [m["message"] for m in sent[1:]] == ["A has not been full for 3 days", "Go would have been cheaper"] and not coord._quiet_held, sent
+    coord._quiet_sent -= {"fullcharge:a", "tariff_Go"}
+    print("morning  : judgements over whole days held till then")
 
     # ---- after a restart, an alert still standing is not sent to the phone again (#400)
     from custom_components.homepower.coord_extras import ExtrasMixin, RESTORED_GRACE

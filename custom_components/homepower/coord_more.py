@@ -26,6 +26,7 @@ from .core.gauge import GaugeWatch, message as gauge_message
 from .core.goodtime import green_now, next_cheap, surplus
 from .core.models import Actual
 from .core.rates import RateTable, to_main_units
+from .core.routes import MORNING_H
 from .core.soiling import check as soiling_check, message as soiling_message
 from .core.yearly import MonthArchive
 from .coord_base import _LOGGER, _real
@@ -43,7 +44,6 @@ HEAT_EVERY_S = 60.0            # heating targets looked at at most once a minute
 HEAT_TIMEOUT_S = 10.0
 HEAT_SETTLE_S = 900.0          # how long a heater (a cloud thermostat is asked every few minutes) may still show its old target
 BILL_FROM_START_MIN = 15       # HomePower's day counts as whole when its first step came within this many minutes of midnight
-MORNING_H = 8                  # the once-a-day judgements (bill, panels) and the year's report are sent from this hour
 GOOD_CACHE_S = 5.0             # the good-time figures, shared by the entities that update together
 PREVIEW_WINDOW_S = 1800        # the evening preview goes out within half an hour of its time (not later in the night)
 
