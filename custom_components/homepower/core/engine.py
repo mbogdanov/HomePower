@@ -662,8 +662,10 @@ def _compute(w: World, show_watched: bool = False) -> Result:
 
     # ---- 3b. a battery on its own control follows the house, and would run the car as well, or go below a reserve kept for a
     # dull day or a frosty night: held while such a load is busy (#843) and at that reserve (#844). Not with solar to spare (it
-    # goes into the battery), nor while it charges itself; not with the grid down.
-    if "discharge" in w.load_blocks or w.reserve_floor_pct:
+    # goes into the battery), nor while it charges itself; not with the grid down. The same while the car charges in an Intelligent
+    # Octopus dispatch: a little sun on its panels was enough for it to empty itself into the car (#927).
+    car = w.dispatching and not w.grid_event
+    if "discharge" in w.load_blocks or w.reserve_floor_pct or car:
         for d in w.devices:
             did, caps, wanted = d.config.device_id, d.config.caps, res.wants.get(d.config.device_id)
             if (wanted is not None and (wanted.mode is not Mode.AUTO or res.reasons[did] in ("manual override", "backup reserve"))
@@ -674,11 +676,12 @@ def _compute(w: World, show_watched: bool = False) -> Result:
             flow = meter_net_w(d.actual) if is_held else d.actual.power_w or 0.0
             reserve = (w.reserve_floor_pct > caps.min_soc and soc is not None        # (released a little higher than it is held)
                        and soc < w.reserve_floor_pct + BACKUP_MARGIN + (1 if is_held else 0))
-            if "discharge" not in w.load_blocks and not reserve:
+            if "discharge" not in w.load_blocks and not reserve and not car:
                 continue
             if is_held or flow < -50 if before is None else flow <= 50 and before > (-150 if is_held else 50):
                 res.wants[did] = Desired(Mode.HOLD)
-                res.reasons[did] = LOAD_REASON if "discharge" in w.load_blocks else f"held at the reserve of {w.reserve_floor_pct}%"
+                res.reasons[did] = (LOAD_REASON if "discharge" in w.load_blocks else f"held: {DISPATCH_REASON}" if car
+                                    else f"held at the reserve of {w.reserve_floor_pct}%")
 
     # ---- 4. grid guards for batteries nobody has instructed (not on a reading too old to steer by: stuck on export, the
     # export guard would charge from the grid for good; on import, peak shaving would discharge to the floor)
