@@ -9,7 +9,7 @@ export default (U) => {
 
   _batteryCards() {
     const head = `<div class="bar-actions"><h3>${_t("batteries.with_a_battery")}</h3><button class="btn pri" data-act="add-battery"><ha-icon icon="mdi:plus"></ha-icon>${_t("batteries.add_battery")}</button></div>`;
-    if (!this.data.devices.length) return head + `<div class="card empty"><ha-icon icon="mdi:home-battery-outline"></ha-icon><h3>${_t("batteries.no_batteries_yet")}</h3>${_t("batteries.homepower_controls_your_batteries_through_the")}<button class="btn pri" data-act="add-battery">${_t("batteries.add_your_first_battery")}</button></div>`;
+    if (!this.data.devices.length) return head + `<div class="card empty"><ha-icon icon="mdi:home-battery-outline"></ha-icon><h3>${_t("batteries.no_batteries_yet")}</h3>${_t("batteries.homepower_connects_or_reads")}<button class="btn pri" data-act="add-battery">${_t("batteries.add_your_first_battery")}</button></div>`;
     const cards = this.data.devices.map((d, i) => {
       const r = this._reading(d);
       return `<div class="card"><div class="bat">${this._ring(r.soc, 80)}<div class="info">

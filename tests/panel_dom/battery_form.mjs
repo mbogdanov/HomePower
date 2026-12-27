@@ -193,4 +193,10 @@ must("a second click shows it again", lines() === 2 && top() === full);
   for (const k of ["solar", "grid_meter"]) if (k in was) d[k] = was[k]; else delete d[k];
   must("details say yes, no and automatic in words", said.join() === "Detect automatically/Detect automatically,Detect automatically/Detect automatically,Yes/Yes,No/No", said.join());
 }
+// with no battery yet: no other integration is needed, as the form says too (#962)
+{
+  const was = el.data.devices; el.data.devices = []; el.tab = "inverters"; el._lastHtml = null; el._render();
+  const t = root.querySelector(".card.empty").textContent; el.data.devices = was;
+  must("the empty Inverters tab says HomePower needs no other integration", /directly/.test(t) && /needs no other integration/.test(t), t);
+}
 process.exit(failures ? 1 : 0);
