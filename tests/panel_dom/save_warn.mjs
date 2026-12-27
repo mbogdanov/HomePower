@@ -53,4 +53,13 @@ const powerOk = kept[0] === 2450 && kept[1] === 2455 && kept[2] === big + 300 &&
 console.log(powerOk ? "ok   a schedule's power is kept as it was" : `FAIL power ${JSON.stringify(kept)} of ${big}`);
 const ok = seasonOk && powerOk && listOk && !!saved && alerts.length === 1 && alerts[0].startsWith("Saved, but note:") && alerts[0].includes("minimum charge") && !el._modal;
 console.log(ok ? "ok   warning shown after save, modal closed" : "FAIL warning path");
-process.exit(ok ? 0 : 1);
+// renamed: one save that says its old name (it keeps its place in the list), never a second copy and a delete (#938)
+calls.length = 0;
+el._scheduleModal(el.data.schedules[0], false);
+root.getElementById("s-name").value = "Renamed";
+root.querySelector('[data-act="save-schedule"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
+await wait(100);
+const ren = calls.filter((c) => /schedule\/(save|delete)/.test(c.type));
+const renOk = ren.length === 1 && ren[0].was === "s1" && ren[0].schedule.id === "Renamed" && ren[0].new === true;
+console.log(renOk ? "ok   a rename is one save with the old name" : `FAIL a rename sent ${JSON.stringify(ren)}`);
+process.exit(ok && renOk ? 0 : 1);

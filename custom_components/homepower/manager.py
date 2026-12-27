@@ -888,9 +888,20 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
         except Exception:  # noqa: BLE001
             _LOGGER.debug("could not remove entities for %s", device_id, exc_info=True)
 
-    async def save_schedule(self, raw: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _put(store: dict[str, dict[str, Any]], key: str, row: dict[str, Any], was: str = "") -> None:
+        """Keep a row under its name. Renamed (`was`: its name before), it takes the old one's place in the list: of two
+        schedules with the same priority the first one runs, so its place must not change with its name (#938)."""
+        if was and was != key and was in store:
+            rows = [(key, row) if k == was else (k, v) for k, v in store.items() if k != key]
+            store.clear()
+            store.update(rows)
+        else:
+            store[key] = row
+
+    async def save_schedule(self, raw: dict[str, Any], was: str = "") -> dict[str, Any]:
         s = schedule_to_dict(schedule_from_dict(raw))
-        self.schedules[s["id"]] = s
+        self._put(self.schedules, s["id"], s, was)
         await self._apply()
         return s
 
@@ -898,9 +909,9 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
         self.schedules.pop(schedule_id, None)
         await self._apply()
 
-    async def save_goal(self, raw: dict[str, Any]) -> dict[str, Any]:
+    async def save_goal(self, raw: dict[str, Any], was: str = "") -> dict[str, Any]:
         g = goal_to_dict(goal_from_dict(raw))
-        self.goals[g["id"]] = g
+        self._put(self.goals, g["id"], g, was)
         await self._apply()
         return g
 
@@ -909,12 +920,12 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
         await self._apply()
 
     # ------------------------------------------------------------------ scenes
-    async def save_scene(self, raw: dict[str, Any]) -> dict[str, Any]:
+    async def save_scene(self, raw: dict[str, Any], was: str = "") -> dict[str, Any]:
         try:
             s = clean_scene(raw)
         except SceneError as err:
             raise ValidationError(str(err)) from err
-        self.scenes[s["name"]] = s
+        self._put(self.scenes, s["name"], s, was)
         await self._save()
         return s
 

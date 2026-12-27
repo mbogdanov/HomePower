@@ -563,7 +563,8 @@ async def ws_delete_device(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "homepower/schedule/save", vol.Required("schedule"): dict, vol.Optional("new", default=False): bool}
+    {vol.Required("type"): "homepower/schedule/save", vol.Required("schedule"): dict, vol.Optional("new", default=False): bool,
+     vol.Optional("was", default=""): str}      # (its name before, when it is renamed)
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -572,7 +573,7 @@ async def ws_save_schedule(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     mgr = _mgr(hass)
     if msg["new"] and str(msg["schedule"].get("id") or "").strip() in mgr.schedules:     # added (or renamed to) a name in use
         raise ValidationError("A schedule with that name already exists.")
-    saved = await mgr.save_schedule(msg["schedule"])
+    saved = await mgr.save_schedule(msg["schedule"], msg["was"])
     return {**saved, "warnings": mgr.warnings_for("schedule", saved)}
 
 
@@ -858,7 +859,8 @@ async def ws_confirm(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     return {}
 
 
-@websocket_api.websocket_command({vol.Required("type"): "homepower/goal/save", vol.Required("goal"): dict, vol.Optional("new", default=False): bool})
+@websocket_api.websocket_command({vol.Required("type"): "homepower/goal/save", vol.Required("goal"): dict, vol.Optional("new", default=False): bool,
+                                  vol.Optional("was", default=""): str})
 @websocket_api.require_admin
 @websocket_api.async_response
 @_guard
@@ -866,7 +868,7 @@ async def ws_save_goal(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     mgr = _mgr(hass)
     if msg["new"] and str(msg["goal"].get("id") or "").strip() in mgr.goals:
         raise ValidationError("A goal with that name already exists.")
-    saved = await mgr.save_goal(msg["goal"])
+    saved = await mgr.save_goal(msg["goal"], msg["was"])
     return {**saved, "warnings": mgr.warnings_for("goal", saved)}
 
 
@@ -1078,7 +1080,7 @@ async def ws_appliance_cancel(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/scene/save", vol.Required("scene"): dict,
-                                  vol.Optional("new", default=False): bool})
+                                  vol.Optional("new", default=False): bool, vol.Optional("was", default=""): str})
 @websocket_api.require_admin
 @websocket_api.async_response
 @_guard
@@ -1086,7 +1088,7 @@ async def ws_save_scene(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     mgr = _mgr(hass)
     if msg["new"] and str(msg["scene"].get("name") or "").strip() in mgr.scenes:     # added (or renamed to) a name in use
         raise ValidationError("A scene with that name already exists.")
-    return await mgr.save_scene(msg["scene"])
+    return await mgr.save_scene(msg["scene"], msg["was"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/scene/delete", vol.Required("name"): str})

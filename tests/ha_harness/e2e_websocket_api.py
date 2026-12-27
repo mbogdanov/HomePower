@@ -174,7 +174,18 @@ async def main():
     r = await call("homepower/discover/anker")
     print("discover :", r[0], r[1])
     assert r[0] == "ok"
-    await must("homepower/goal/delete", goal_id="G"); await must("homepower/schedule/delete", schedule_id="S1")
+    # renamed: it keeps its place in the list, which decides between two of the same priority (#938)
+    s1 = mgr.schedules["S1"]
+    await must("homepower/schedule/save", new=True, was="S1", schedule={**s1, "id": "S1 new"})
+    assert list(mgr.schedules)[:2] == ["S1 new", "S2"] and "S1" not in mgr.schedules, list(mgr.schedules)
+    await must("homepower/schedule/save", new=True, was="S1 new", schedule=s1)
+    await must("homepower/schedule/save", was="S1", schedule=s1)                      # not renamed, and one whose old name is gone
+    await must("homepower/schedule/save", new=True, was="nowhere", schedule={**s1, "id": "S0"})
+    assert list(mgr.schedules)[0] == "S1" and list(mgr.schedules)[-1] == "S0", list(mgr.schedules)
+    await must("homepower/schedule/delete", schedule_id="S0")
+    await must("homepower/goal/save", new=True, was="G", goal={**mgr.goals["G"], "id": "G new"})
+    assert "G" not in mgr.goals and "G new" in mgr.goals
+    await must("homepower/goal/delete", goal_id="G new"); await must("homepower/schedule/delete", schedule_id="S1")
     await must("homepower/schedule/delete", schedule_id="S2")
     bad = await call("homepower/device/save", device={"device_id": "x", "name": "X", "kind": "anker_e5000_pro", "connection": {}})
     assert bad[0] == "err", bad
@@ -275,7 +286,9 @@ async def main():
     await must("homepower/scene/apply", name="Normal"); assert not mgr.away
     dump = await must("homepower/export")
     assert dump["homepower_export"] == 1 and dump["devices"] and not dump["includes_secrets"]
-    await must("homepower/scene/delete", name="WS scene")
+    await must("homepower/scene/save", new=True, was="WS scene", scene={"name": "WS scene 2", "away": True})
+    assert "WS scene" not in mgr.scenes and "WS scene 2" in mgr.scenes
+    await must("homepower/scene/delete", name="WS scene 2")
     res = await must("homepower/import", data=dump)
     assert "WS scene" in mgr.scenes and res["skipped"] == [], res
     r = await call("homepower/import", data={"nope": 1}); assert r[0] == "err", r

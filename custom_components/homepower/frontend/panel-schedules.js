@@ -91,7 +91,7 @@ export default (U) => {
       <div class="two" id="s-times"><div class="f"><label>${_t("schedules.start")}</label><input type="time" id="s-start" value="${s.start}"></div><div class="f"><label>${_t("schedules.end")}</label><input type="time" id="s-end" value="${s.end}"></div></div>
       <div class="f" id="s-overnight"><span class="hint">${_t("schedules.an_end_time_earlier_than_the")}</span></div>
       <h3>${_t("schedules.only_while_optional")}</h3>
-      <div class="f"><input type="text" id="s-cond" list="dl-cond" aria-label="${_t("schedules.only_while_this_entity_is_on")}" value="${esc(s.condition_entity || "")}" placeholder="binary_sensor.cheap_rate" autocomplete="off"><datalist id="dl-cond">${this._entityOptions(["binary_sensor", "input_boolean", "switch"])}</datalist>
+      <div class="f"><input type="text" id="s-cond" list="dl-cond" aria-label="${_t("schedules.only_while_this_entity_is_on")}" value="${esc(s.condition_entity || "")}" placeholder="binary_sensor.cheap_rate" autocomplete="off">${this._entityList("dl-cond", ["binary_sensor", "input_boolean", "switch"])}
         <span class="hint">${_t("schedules.follow_a_tariff_or_any_on")}</span></div>
       <label style="display:flex;gap:8px;align-items:center;margin:4px 0 12px"><input type="checkbox" id="s-allday" ${s.all_day ? "checked" : ""}>${_t("schedules.ignore_the_times_above_follow_the")}</label>
       <div class="daypick">${DAYS.map((d, i) => `<label><input type="checkbox" name="s-day" value="${i}" ${s.days.includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</div>
