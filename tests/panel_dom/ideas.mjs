@@ -27,6 +27,17 @@ const click = (node) => node.dispatchEvent(new w.MouseEvent("click", { bubbles: 
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const dev = payload.get.devices[0];
 
+// ---- Overview: the scene in use is marked by the limits it sets too (#954)
+const was954 = { data: el.data, live: el.live };
+el.tab = "overview";
+el.live = { ...el.live, backup: false, away: false };
+el.data = { ...el.data, paused: false, settings: { ...el.data.settings, import_limit_w: 6000, peak_shaving: false }, scenes: [
+  { name: "Plain", settings: {} }, { name: "Limit 6", settings: { import_limit_w: 6000, peak_shaving: false } }, { name: "Limit 9", settings: { import_limit_w: 9000 } },
+  { name: "Shave", settings: { peak_shaving: true } }, { name: "Away", away: true, settings: {} }] }; el._render();
+const marked = [...el.shadowRoot.querySelectorAll('[data-act="apply-scene"].pri')].map((b) => b.dataset.id).join();
+check(marked === "Plain,Limit 6", `the scenes in use are marked, not one whose limits are not set (${marked})`);
+el.data = was954.data; el.live = was954.live;
+
 // ---- Settings: the tariff the import points to, filled in with one click
 el.tab = "settings"; await el._tabLoad();
 el.live = { ...el.live, tariff_guess: { name: "Cosy Octopus", windows: [["04:00", "07:00"], ["13:00", "16:00"], ["22:00", "00:00"]], share: 81, days: 9 } };

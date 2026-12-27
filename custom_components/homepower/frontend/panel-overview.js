@@ -62,8 +62,9 @@ export default (U) => {
   },
 
   _scenesCard() {
-    const sc = this.data.scenes || [], L = this.live, paused = !!this.data.paused;
-    const on = (x) => !!x.backup === !!L.backup && !!x.away === !!L.away && !!x.paused === paused;
+    const sc = this.data.scenes || [], L = this.live, paused = !!this.data.paused, set = this.data.settings || {};
+    const on = (x) => !!x.backup === !!L.backup && !!x.away === !!L.away && !!x.paused === paused
+      && Object.entries(x.settings || {}).every(([k, v]) => +(set[k] ?? 0) === +v);      // (the limits it sets too, #954)
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:palette-swatch-variant"></ha-icon>${_t("overview.scenes")}</h2>
       <div class="scenes">${sc.map((x) => `<span style="display:inline-flex"><button class="btn sm ${on(x) ? "pri" : ""}" data-act="apply-scene" data-id="${esc(x.name)}" title="${_t("overview.switch_to_this_scene")}">${esc(x.name)}</button><button class="btn sm" data-act="edit-scene" data-id="${esc(x.name)}" title="${_t("overview.edit")}" aria-label="${_t("overview.edit_2", { p0: esc(x.name) })}">⋯</button></span>`).join("")}
         <button class="btn sm" data-act="add-scene"><ha-icon icon="mdi:plus"></ha-icon>${_t("overview.new_scene")}</button></div>
