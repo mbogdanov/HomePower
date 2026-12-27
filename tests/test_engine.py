@@ -1005,3 +1005,28 @@ def test_prices_given_as_times_with_a_zone_when_the_clocks_go_back(step, ends):
     table = RateTable(parse_rates({"raw_today": rows}, tz), None, None)
     assert [table.price_at(t.astimezone(tz)) for t in at[:-1]] == [float(i) for i in range(n)]
     assert [(x.start, x.end) for x in table.slots_between(d.astimezone(tz), at[-1].astimezone(tz))] == list(zip(at, at[1:]))
+
+
+def test_a_goal_keeps_the_charging_power_while_it_is_enough_and_not_much_more():
+    """#923: worked out again from a level in whole per cent, the power was sent up and down some fifteen times a night."""
+    now = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+    rates = RateTable([Slot(now, now + timedelta(minutes=30), 0.1)])
+
+    def power(set_w, others=0, commanded=Mode.CHARGE, mode=Mode.CHARGE, limit=None, soc=75.0):
+        def one(did, w):
+            d = dev(did, soc=soc, cap=5000, mc=3000, mode=mode)
+            return replace(d, commanded=commanded, actual=replace(d.actual, set_power_w=w))
+        devs = [one("a", set_w)] + ([one("b", others)] if others else [])
+        goal = Goal("g", frozenset(), 80, time(3, 30), max_power_w=limit)
+        return compute(world(devs, now=now, rates=rates, goals=[goal])).wants["a"].power_w
+
+    need = power(None)
+    assert 400 < need < 700
+    assert power(need + 100) == need + 100                                  # enough, and not much more: left as it is
+    assert power(need - 100) == need                                        # too little: raised
+    assert power(2 * need) == need                                          # far more than needed: lowered
+    assert power(need + 100, commanded=Mode.AUTO) == need                   # not HomePower's own charge
+    assert power(need + 100, mode=Mode.HOLD) == need
+    assert power(need + 100, others=need + 100, limit=2 * need + 200) == need + 100
+    assert power(need + 100, others=need + 100, limit=2 * need + 150) == need      # together over the goal's own limit
+    assert power(4000, soc=48.0) == 3000                                    # never above what the battery can take

@@ -125,6 +125,7 @@ class Result:
 
 
 SELL_START_PTS = 5         # paid export starts only when this much can be bought back cheaply before a goal is due (it goes on with SOC_MARGIN)
+KEEP_POWER = 1.5           # a goal lowers a battery's charging power only when it is more than this many times what is needed
 GOAL_TOLERANCE_PTS = 1.5   # an idle battery this close to a goal's target is left alone (see the goal planning below)
 EXPORT_REASON = "paid export"
 OWN_SUN_ROOM = 0.9         # a battery's own panels giving more than this of its power may be cut back when it is held: left to charge it
@@ -234,6 +235,12 @@ def _free_wh(slot: Slot, d: DevIn, allocs: list[Alloc], now: datetime, deadline:
     return max(0.0, d.config.caps.max_charge_w - planned) * (hi - lo).total_seconds() / 3600
 
 
+def _charging_at(d: DevIn) -> int:
+    """The power a battery told to charge is set to (0 = not told to, or it does not say)."""
+    told = d.commanded is Mode.CHARGE and d.actual.mode is Mode.CHARGE
+    return min(int(d.actual.set_power_w or 0), d.config.caps.max_charge_w) if told else 0
+
+
 def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], kept: dict[str, int]) -> dict[str, tuple[Desired, str, str]]:
     out: dict[str, tuple[Desired, str, str]] = {}      # device -> (instruction, reason, source: grid / solar / both)
     if not w.goals:
@@ -333,6 +340,12 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
         for d in devs:
             did = d.config.device_id
             p = power_now(allocs, did, w.now)
+            # What it charges at already does, while it is enough and not much more: worked out again from a level read in whole per
+            # cent, the power went up and down some fifteen times a night (#923). Faster within a half-hour costs the same.
+            cur = _charging_at(d)
+            if p < cur <= KEEP_POWER * p and (g.max_power_w is None or cur + sum(
+                    max(_charging_at(o), power_now(allocs, o.config.device_id, w.now)) for o in devs if o is not d) <= g.max_power_w):
+                p = cur
             # a grid slot always beats another goal's solar-only entry: that one may draw nothing at all, and the deadline would be missed
             if p > 0 and (did not in out or out[did][2] == "solar" or p > (out[did][0].power_w or 0)):
                 out[did] = (Desired(Mode.CHARGE, p, target_soc=tgt(d)), f"goal '{g.id}'", "both" if g.source == "both" else "grid")
