@@ -266,7 +266,8 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
             raise SettingsError(f"{k} is not valid") from err
     for k in ("offpeak_start", "offpeak_end", "daily_summary_time", "quiet_start", "quiet_end", "preview_time"):
         if k in out:
-            _t(out[k])
+            at = _t(out[k])
+            out[k] = f"{at:%H:%M}" if at is not None else ""       # as a time box shows it: 23.30 or 7 would leave it empty (#976)
     if out.get("offpeak_start") and out.get("offpeak_end") and _t(out["offpeak_start"]) == _t(out["offpeak_end"]):
         raise SettingsError("the cheap rate must start and end at different times")    # (it would read as cheap all day)
     if bool(out.get("quiet_start")) != bool(out.get("quiet_end")) and "quiet_start" in out and "quiet_end" in out:

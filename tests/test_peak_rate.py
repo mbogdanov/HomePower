@@ -161,3 +161,11 @@ def test_times_as_people_type_them():
     for v in ("4-7pm", "4pm-7", "4pm to 7:00"):
         with pytest.raises(SettingsError, match="on one end only"):
             parse_windows(v)
+
+
+def test_a_time_is_kept_as_the_time_box_shows_it():
+    # 23.30 kept as written left the box on the Settings page empty, and saving the page then removed it (#976)
+    from core.settings import clean
+
+    for typed, kept in (("23.30", "23:30"), ("7:5", "07:05"), ("7", "07:00"), ("4pm", "16:00"), ("23:30:00", "23:30"), ("24:00", "00:00"), ("", "")):
+        assert {k: clean({k: typed})[k] for k in ("offpeak_start", "daily_summary_time", "preview_time")} == dict.fromkeys(("offpeak_start", "daily_summary_time", "preview_time"), kept)
