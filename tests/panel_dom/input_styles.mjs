@@ -20,5 +20,11 @@ for (const f of fs.readdirSync(FRONT).filter((x) => x.endsWith(".js"))) {
     }
   }
 }
+// the small grey notes have their style wherever they stand, not only inside a form field or a tile (#956)
+const sheet = fs.readFileSync(path.join(FRONT, "panel-util.js"), "utf8");
+for (const sel of [".hint", "p.sub", "div.sub"]) {
+  const rule = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].split(",").map((x) => x.trim()).includes(sel));
+  if (!rule || !/font-size:12px/.test(rule[2]) || !/--secondary-text-color/.test(rule[2])) bad.push(`${sel} has no style of its own`);
+}
 console.log(bad.length || n < 80 ? `FAILED (${n} inputs): ${bad.join(", ")}` : `OK: ${n} inputs, all styled`);
 process.exit(bad.length || n < 80 ? 1 : 0);
