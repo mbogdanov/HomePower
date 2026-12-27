@@ -104,7 +104,7 @@ main{padding:16px 24px;margin:0 auto}
 [data-act=hist]{cursor:pointer;border-radius:12px;transition:background .15s}
 [data-act=hist]:hover{background:var(--secondary-background-color)}
 [data-act=hist]:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-.modal.hist{max-width:860px}.modal.hist .legend>span{flex-wrap:wrap}.modal:focus{outline:none}.card,.modal{overflow-wrap:break-word}
+.modal.hist{max-width:860px}.modal.hist .legend>span{flex-wrap:wrap}.modal:focus{outline:none}main,.modal{overflow-wrap:break-word}.nm b{min-width:0;overflow-wrap:anywhere}
 .setcols{columns:520px 3;column-gap:16px}.setcols>.card{break-inside:avoid;display:inline-block;width:100%;box-sizing:border-box}
 .flow{position:relative;width:100%;max-width:1400px;margin:0 auto;container-type:inline-size}
 .flow>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -140,7 +140,7 @@ main{padding:16px 24px;margin:0 auto}
 .banner .t{flex:1;min-width:200px}
 .scenes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .presets{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
-.ordlist{display:grid;gap:6px;margin:4px 0}.ord{display:grid;grid-template-columns:24px 1fr auto auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--divider-color);border-radius:8px}
+.ordlist{display:grid;gap:6px;margin:4px 0}.ord{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--divider-color);border-radius:8px}
 .chk{display:grid;gap:6px}.chk .it{display:grid;grid-template-columns:24px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--divider-color)}
 .chk .it:last-child{border-bottom:0}.chk .it .r{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.chk .ok{color:var(--hp-ok)}.chk .no{color:var(--hp-warn)}.chk small{display:block;color:var(--secondary-text-color)}
 @media(max-width:700px){header{flex-wrap:wrap;padding:10px 12px;gap:8px}header h1{flex-basis:100%;order:-1;font-size:18px}header .btn{padding:6px 10px;font-size:12px}

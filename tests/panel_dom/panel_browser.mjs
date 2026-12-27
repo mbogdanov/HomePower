@@ -228,6 +228,14 @@ const narrow = await page.evaluate(async () => {
   const p = window.__panel, root = document.documentElement, long = "sensor.washing_machine_energy_consumption_current_month_total", keep = p.data, out = [];
   p.data = { ...keep, sockets: [{ socket_id: "s", name: "Washer", entity: long }] }; p.tab = "sockets"; p._lastHtml = null; p._render();
   if (root.scrollWidth > root.clientWidth + 2) out.push(`sockets ${root.scrollWidth}`);
+  // ...and long names, on every tab (a German compound, say)
+  const N = "Wohnzimmerbalkonspeichersystemnummer";
+  p.data = { ...keep, devices: keep.devices.map((d, i) => ({ ...d, name: N + i })), sockets: [{ socket_id: "s", name: N, entity: long }],
+    meters: [{ meter_id: "m", name: N, kind: "entities", channels: [{ key: long, entity: long, label: N, role: "grid" }] }] };
+  for (const t of ["overview", "flow", "plan", "schedules", "inverters", "meters", "sockets", "insights", "settings", "diagnostics"]) {
+    p.tab = t; p._lastHtml = null; p._render();
+    if (root.scrollWidth > root.clientWidth + 2) out.push(`${t} ${root.scrollWidth}`);
+  }
   await p._meterModal({ meter_id: "m", name: "M", kind: "shelly", ha_device: "gone", channels: [{ key: long, entity: long, label: long, role: "grid" }] }, false, false);
   await new Promise((r) => setTimeout(r, 200));
   const m = p.shadowRoot.querySelector(".modal"), edge = m.getBoundingClientRect().right;
