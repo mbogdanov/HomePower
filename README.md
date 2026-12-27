@@ -1351,7 +1351,7 @@ that only when it lasts an hour. A power cut, a battery's own alarm or protectio
   in 30 minutes and the battery is below a level you choose.
 - **Evening preview (optional, Settings > Alerts, #412):** at a time you choose, one message with what is planned for
   the next day: the cheap-rate hours, each battery's charging or holding, grid events, the solar forecast and about
-  what the planned charging will cost.
+  what the planned charging will cost, with what the house usually takes from the batteries before it begins.
 - **Who gets which messages (optional, Settings > Alerts, #418):** one line per group, such as
   `urgent: notify.mobile_app_anna, notify.mobile_app_ben` or `reports: pushover`. The groups are *urgent* (offline,
   alarms, a power cut), *headsups* (full, low, cheap rate soon), *reports* (summary, digest, monthly, preview, year),

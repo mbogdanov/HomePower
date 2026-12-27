@@ -188,6 +188,25 @@ async def main():
     pre = [m for _w, m in sent[n:] if m["message"].startswith("Tonight and tomorrow")]
     assert len(pre) == 1 and "Nothing planned" in pre[0]["message"], sent[n:]
     assert "Tonight and tomorrow" in coord.preview_message(now)
+    # what the house takes before the charging begins is bought back with it (#931): of batteries a goal fills, that are read
+    from custom_components.homepower.core.goals import Goal
+    from custom_components.homepower.core.models import Actual as _Act, Mode as _Mode
+    first, was = coord.adapters[0].config, (coord.shown_actuals, coord.goals, coord.profile, coord.adapters, coord.solar_view)
+    row = {"start": (now + timedelta(hours=4)).isoformat(), "end": (now + timedelta(hours=5)).isoformat(), "power_w": 1000, "price": 0.1}
+    coord.adapters = coord.adapters[:1]
+    coord.goals = [Goal(id="n", device_ids=frozenset(), target_soc=100, by=now.time())]
+    coord.shown_actuals = lambda: {first.device_id: _Act(online=True, mode=_Mode.AUTO, soc=100)}
+    coord.profile = SimpleNamespace(expected_wh=lambda t, h, guess=False: 300.0)
+    coord.solar_view = lambda _n: {"remaining_kwh": 0.2}
+    kept = coord._given()
+    assert abs(coord._refill_cost(now, [row]) - 0.1 / kept ** 2 * 0.1) < 1e-6, coord._refill_cost(now, [row])
+    coord.goals = []
+    assert coord._refill_cost(now, [row]) == 0.0
+    coord.shown_actuals = lambda: {}
+    assert coord._refill_cost(now, [row]) == 0.0
+    coord.profile = SimpleNamespace(expected_wh=lambda t, h, guess=False: None)
+    assert coord._refill_cost(now, [row]) is None
+    coord.shown_actuals, coord.goals, coord.profile, coord.adapters, coord.solar_view = was
     save(preview_time=(now + timedelta(hours=2)).strftime("%H:%M"))
     n = len(sent)
     await coord._more_messages(now + timedelta(days=1))  # not its time yet

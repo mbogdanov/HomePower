@@ -21,7 +21,7 @@ from .core import heatstore, octopus_live
 from .core.tariff_guess import KNOWN
 from .core.clock import change_text, change_tomorrow, message_due
 from .core.billcheck import BillLog, drift, drift_text, kwh_from, money_from
-from .core.evening import plan_cost, preview_text
+from .core.evening import plan_cost, preview_text, refill_cost
 from .core.gauge import GaugeWatch, message as gauge_message
 from .core.goodtime import green_now, next_cheap, surplus
 from .core.models import Actual
@@ -78,6 +78,11 @@ class MoreMixin:
         _notify: Any
         plan_calendar: Any
         preview_view: Any
+        profile: Any
+        goals: Any
+        solar_view: Any
+        _floor_pct: Any
+        _given: Any
         carbon_month_kg: Any
         _init_curtail: Any
         curtail_dump: Any
@@ -243,7 +248,29 @@ class MoreMixin:
         comb = self._combined(self.shown_actuals())
         return preview_text(self.plan_calendar(), now, now + timedelta(hours=24), soc=comb.get("soc"), solar_kwh=fc, cost=cost,
                             currency=self.settings.currency,
-                            not_reading=max(0, int(comb.get("total") or 0) - int(comb.get("online") or 0)))
+                            not_reading=max(0, int(comb.get("total") or 0) - int(comb.get("online") or 0)),
+                            before=self._refill_cost(now, pv.get("plan") or []))
+
+    def _refill_cost(self, now: datetime, plan: list[dict[str, Any]]) -> float | None:
+        """What the house takes from the batteries before the planned charging begins, bought back with it (core/evening.py)."""
+        acts, goals = self.shown_actuals(), [g for g in self.goals if g.enabled and g.source != "solar"]
+        rows: list[tuple[float, float, float]] = []
+        cap = 0.0
+        for a in self.adapters:
+            did, c, act = a.config.device_id, a.config.caps, acts.get(a.config.device_id)
+            low = self._floor_pct(a)
+            if act is None or not act.online or act.soc is None:
+                continue
+            cap += c.capacity_wh
+            to = [g.target_soc for g in goals if g.covers(did)]
+            if to:
+                rows.append((max(0, act.soc - low) / 100 * c.capacity_wh, max(0, act.soc - max(to)) / 100 * c.capacity_wh, float(c.capacity_wh)))
+        sun = 1000 * float((self.solar_view(now) or {}).get("remaining_kwh") or 0.0)          # (still to come today: used first)
+
+        def use(hours: float) -> float | None:
+            wh = self.profile.expected_wh(now, hours, guess=True)
+            return None if wh is None else max(0.0, wh - sun)
+        return refill_cost(plan, now, use, rows, sum(r[2] for r in rows) / cap if cap else 0.0, self._given())
 
     # ------------------------------------------------------------------ heating and hot water as storage (#413)
 
