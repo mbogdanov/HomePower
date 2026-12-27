@@ -118,7 +118,9 @@ class Ledger:
         st[0] = new_kwh
         if charged_kwh <= 0 and discharged_kwh <= 0:
             return 0.0
-        d = self.days.setdefault(day, {"charged": 0.0, "discharged": 0.0, "cost": 0.0, "value": 0.0})
+        d = self.days.setdefault(day, {})
+        for key in ("charged", "discharged", "cost", "value"):
+            d.setdefault(key, 0.0)                         # (also in a saved day that lost one, #922)
         cost = discharged_kwh * avg                                               # what the energy used had cost to store
         value = discharged_kwh * ((1 - exp) * price + exp * export_price)        # the import it replaced, or export earnings
         d["charged"] += charged_kwh

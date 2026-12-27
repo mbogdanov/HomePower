@@ -27,6 +27,9 @@ def test_saved_nulls_and_nans_load_as_zero_not_as_a_crash():
     saved = json.loads(json.dumps({"grid_in": float("nan"), "x_out": None, "y_in": 2.5}))     # what a JSON store does to NaN
     assert EnergyMeter(saved).totals == {"grid_in": 0.0, "x_out": 0.0, "y_in": 2.5}
     lg = Ledger({"2026-11-01": {"saved": None, "bought": 1.5}, "bad": "x"}, {"a": [None, 0.3], "b": "junk", "c": [1.0, 2.0]})
+    part = Ledger({"2026-11-01": {"charged": 1.0}})                       # today's row lost its other figures: counting goes on (#922)
+    part.add("2026-11-01", "a", 1.0, 0.5, 0.5, 0.0, 0.2, 0.1, 3.0)
+    assert part.days["2026-11-01"]["charged"] == 2.0 and part.days["2026-11-01"]["discharged"] == 0.5
     assert lg.days == {"2026-11-01": {"saved": 0.0, "bought": 1.5}} and lg.stores == {"a": [0.0, 0.3], "c": [1.0, 2.0]}
     assert DailyStats({"2026-11-01": {"pv": None, "export": 1.0}, "x": 5}).days == {
         "2026-11-01": {"pv": 0.0, "export": 1.0, "import": 0.0, "import_cheap": 0.0, "import_known": 0.0}}     # missing figures filled in as 0
