@@ -246,7 +246,7 @@ The four modes mean: **Auto** = the battery runs its own logic; **Charge** / **D
 - **One controller per battery:** an Anker battery accepts one controlling Modbus client. Switch off any other integration
   or tool that talks to it over Modbus.
 - **What has been checked on real hardware:** readings from an Anker X1, an Anker E5000 Pro, an EcoFlow STREAM Ultra X and an ES5000.
-  Sending commands is tested against simulators only, which is why new batteries start monitor-only.
+  For most models, sending commands is tested against simulators only (proven so far: the Anker SOLIX X1), which is why new batteries start monitor-only.
   [Smart meters](#smart-meters) are read from the vendors' own register maps and Home Assistant's sensors, tested against
   simulators; use **Test** in the meter's form to check the readings and which way the grid figure reads.
 
