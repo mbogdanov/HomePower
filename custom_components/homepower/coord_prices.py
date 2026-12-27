@@ -553,7 +553,7 @@ class PricesMixin:
         cheapest = min(ahead, key=lambda s: s.price)
         hours = max(0.0, (cheapest.start - now).total_seconds() / 3600)      # both are real instants
         cap = sum(a.config.caps.capacity_wh for a in self.adapters)
-        need = (self.profile.expected_wh(now, hours) or 0.0) / self._given() if hours >= 0.5 else 0.0      # (what they lose on the way out too, #877)
+        need = (self.profile.expected_wh(now, hours, guess=True) or 0.0) / self._given() if hours >= 0.5 else 0.0      # (what they lose on the way out too, #877)
         if not need or cap <= 0:
             return keep
         base = max((a.config.caps.min_soc for a in self.adapters), default=0)
@@ -608,7 +608,7 @@ class PricesMixin:
             if c.power_control and Mode.DISCHARGE in c.supported_modes and a.config.device_id != s.engine.zero_import_device:
                 export_w += c.max_discharge_w
         export_at = (lambda t: self._export_price_now(rates, t)) if s.engine.export_discharge else None
-        return plan_day(now, imp, export_at, self.profile.expected_wh, budget, export_w, self._wear(rates),
+        return plan_day(now, imp, export_at, lambda t, h: self.profile.expected_wh(t, h, guess=True), budget, export_w, self._wear(rates),
                         horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=self._plan_export_limit(actuals),
                         round_trip=self._round_trip())
 

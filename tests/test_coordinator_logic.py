@@ -459,7 +459,7 @@ def test_export_keep_level_covers_the_usual_use_until_the_cheapest_price():
     c.settings = types.SimpleNamespace(rates_unit="main", export_price=None, export_keep_pct=20)
     c.adapters = [FakeAdapter(eco_cfg(power_control=True), None)]          # 5 kWh, minimum 10 %
     rates = RateTable([Slot(t0 + timedelta(hours=i), t0 + timedelta(hours=i + 1), 0.07 if i == 4 else 0.3) for i in range(6)])
-    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours: 500.0 * hours)   # 0.5 kW until the cheap slot 4 h away
+    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours, **_k: 500.0 * hours)   # 0.5 kW until the cheap slot 4 h away
     c.health = types.SimpleNamespace(overall=lambda did, last=None: None)              # no round trip measured yet
     assert c._export_keep_pct(rates, t0) == 10 + 40                        # 2 kWh of 5 kWh, above the battery's minimum
     c.health = types.SimpleNamespace(overall=lambda did, last=None: 64.0)             # 80 % one way: 2.5 kWh stored gives those 2 (#877)
@@ -467,7 +467,7 @@ def test_export_keep_level_covers_the_usual_use_until_the_cheapest_price():
     c.adapters = []
     assert c._given() == 1.0
     c.adapters = [FakeAdapter(eco_cfg(power_control=True), None)]
-    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours: None)          # not learned yet: the setting holds
+    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours, **_k: None)          # not learned yet: the setting holds
     assert c._export_keep_pct(rates, t0) == 20
     assert c._export_keep_pct(None, t0) == 20
 
@@ -1295,7 +1295,7 @@ def test_the_day_plan_leaves_the_reserve_out_of_what_it_plans_with():
     c.settings = types.SimpleNamespace(export_keep_pct=0, x1_export_limit_plan=False, rates_unit="main", wear_cost=None, engine=types.SimpleNamespace(
         export_discharge=False, hold_for_dearer=True, zero_import_device=None, export_limit_w=None))
     c._plan_horizon = lambda now: 24.0
-    c.profile = types.SimpleNamespace(expected_wh=lambda t, h: 400.0 * h)
+    c.profile = types.SimpleNamespace(expected_wh=lambda t, h, **_k: 400.0 * h)
     table = RateTable([Slot(t0 + timedelta(hours=i), t0 + timedelta(hours=i + 1), 0.1 if i == 9 else 0.3) for i in range(12)])
     act = {"a": Actual(online=True, soc=60.0)}
     c.health = types.SimpleNamespace(overall=lambda did, last=None: 64.0)

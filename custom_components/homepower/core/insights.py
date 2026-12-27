@@ -113,16 +113,22 @@ class LoadProfile:
         kind, i = self._slot(t)
         return self.n[kind][i] >= self.MIN_VISITS
 
-    def expected_wh(self, start: datetime, hours: float) -> float | None:
-        """Energy the house is expected to use from `start` for `hours`; None if any half-hour has not been learned yet."""
+    def expected_wh(self, start: datetime, hours: float, guess: bool = False) -> float | None:
+        """Energy the house is expected to use from `start` for `hours`; None if any half-hour has not been learned yet.
+        `guess`: a half-hour not learned yet is taken from the other half of the week, or from its one visit so far (the first
+        weekend is closer to a weekday than to a flat figure, #902); None then only where nothing at all was seen."""
         tz = start.tzinfo
         utc = timezone.utc
         total, t, end = 0.0, start.astimezone(utc), start.astimezone(utc) + timedelta(hours=hours)      # real time: clock-change days keep their length
         while t < end:
             local = t.astimezone(tz) if tz else t
-            if not self.known(local):
-                return None
             kind, i = self._slot(local)
+            if self.n[kind][i] < self.MIN_VISITS:
+                other = "wd" if kind == "we" else "we"
+                if not guess or not (self.n[kind][i] or self.n[other][i]):
+                    return None
+                if min(self.n[other][i], self.MIN_VISITS) > self.n[kind][i]:
+                    kind = other
             nxt = min(end, t + timedelta(minutes=30 - local.minute % 30, seconds=-local.second, microseconds=-local.microsecond))
             total += self.avg[kind][i] * (nxt - t).total_seconds() / 3600
             t = nxt

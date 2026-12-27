@@ -597,3 +597,24 @@ def test_backup_sockets_count_in_how_long_the_batteries_last_and_in_the_replay()
     assert "port" not in UsageHistory(bad).days["2026-12-01"]
     got = simulate(again.days, parse_tariffs("Flat; peak=0.2")[0], 0.0, 0.0)
     assert abs(got["import_kwh"] - 0.5) < 1e-6, got
+
+
+def test_expected_use_guessed_from_the_other_half_of_the_week():
+    """The first weekend: the weekdays' use rather than nothing known (#902)."""
+    from datetime import datetime, timedelta
+
+    p = LoadProfile()
+    mon = datetime(2026, 12, 7, 18, 0)
+    for day in (0, 1):
+        for m in range(10):
+            p.record(mon + timedelta(days=day, minutes=m), 1500.0)
+    sat = datetime(2026, 12, 12, 18, 0)
+    p.record(sat, 0.0)                                                          # (folds the weekday's visit)
+    assert p.expected_wh(sat, 0.5) is None and p.expected_wh(sat, 0.5, guess=True) == 750.0
+    assert p.expected_wh(sat, 1.0, guess=True) is None                          # 18:30 was never seen at all
+    p.n["we"][36], p.avg["we"][36] = 1, 600.0                                   # one visit of its own: two of the other's still count more
+    assert p.expected_wh(sat, 0.5, guess=True) == 750.0
+    p.n["wd"][36] = 1                                                           # as little known of either: its own
+    assert p.expected_wh(sat, 0.5, guess=True) == 300.0
+    p.n["we"][36] = 2
+    assert p.expected_wh(sat, 0.5) == 300.0

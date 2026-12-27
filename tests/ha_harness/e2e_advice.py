@@ -397,7 +397,7 @@ async def main():
         coord.nights.add(datetime.combine(now.date() - timedelta(days=d), time(6), now.tzinfo), 96, None, {})
         coord.nights.add(datetime.combine(now.date() - timedelta(days=d), time(18), now.tzinfo), 55, None, {})
     late = RateTable(peak=0.29, offpeak=0.13, offpeak_start=time(0, 0), offpeak_end=time(0, 30))       # its end already past today
-    coord.profile.expected_wh = lambda start, hours: 9000.0
+    coord.profile.expected_wh = lambda start, hours, **_k: 9000.0
     v = coord.advice_view(datetime.combine(now.date(), time(12), now.tzinfo), late)
     assert set(v) >= {"losses", "efficient_first", "peak_import", "sized", "base_load", "frost", "storm"}, set(v)
     assert v["losses"]["a"]["loss_kwh_day"] == 0.3 and v["sized"]["target_pct"] is not None and v["sized"]["levels"]["top_pct"] == 96
@@ -413,7 +413,7 @@ async def main():
     assert v["base_load"]["price"] is not None and v["base_load"]["unmetered_year"] is not None
     assert coord.advice_view(now, None)["sized"]["needs"] == "cheap_hours" and coord.advice_view(now, None)["base_load"]["price"] is None
     assert coord._avg_price(RateTable(offpeak_start=time(1), offpeak_end=time(2)), now) is None      # no prices at all
-    coord.profile.expected_wh = lambda start, hours: None
+    coord.profile.expected_wh = lambda start, hours, **_k: None
     assert coord.advice_view(now, flat)["sized"]["target_pct"] is None
     assert sensor.available and sensor.native_value == coord.unmetered_w() and isinstance(coord.unmetered_w(), int)
     coord.nights = HouseNights()
