@@ -1053,7 +1053,9 @@ For the power second by second, a Glow display or Glow Stick paired with the met
   with a CSV of the daily figures. Measured solar is what your batteries report, plus solar from another inverter that a
   [smart meter](#smart-meters) measures. The forecast history is kept for 120 days.
 - **Leave room for the solar forecast** (on by default). Batteries with panels are charged overnight only as far as the
-  next day's solar allows, so the sun never has to be wasted on a full battery:
+  next day's solar allows, so the sun never has to be wasted on a full battery. Where export pays clearly more than the cheap
+  rate and all the spare solar can go out, switch it off: a full battery and sold sun earn more (about 30p a day in the home
+  tried, at 7p nights and 15p export). The goals on the Plan tab say so when your prices are like that.
   - The day's forecast (Forecast.Solar, Solcast or Open-Meteo, found automatically, or a "tomorrow" sensor you pick) is spread over
     the hours between sunrise and sunset (worked out from your home location, as the Sun integration does), most at
     midday.

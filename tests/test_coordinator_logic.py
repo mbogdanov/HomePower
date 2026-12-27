@@ -416,7 +416,8 @@ def test_buying_less_before_sun_saves_only_where_selling_pays_less_than_the_chea
     monkeypatch.setattr(sys.modules["homeassistant.util.dt"], "DEFAULT_TIME_ZONE", uk)
     day, c = datetime(2026, 12, 11, tzinfo=uk), bare()
     c._exp_table = None
-    c.settings = types.SimpleNamespace(rates_unit="main", export_price=None, export_price_dear=0.30, export_price_cheap=0.02)
+    c.settings = types.SimpleNamespace(rates_unit="main", export_price=None, export_price_dear=0.30, export_price_cheap=0.02,
+                                       engine=types.SimpleNamespace(export_limit_w=None))
     go = RateTable(peak=0.28, offpeak=0.07, offpeak_start=time(23, 30), offpeak_end=time(5, 30))
     agile = RateTable([Slot(day + timedelta(minutes=30 * i), day + timedelta(minutes=30 * i + 30), 0.10 + i / 1000) for i in range(96)])
 
@@ -427,6 +428,9 @@ def test_buying_less_before_sun_saves_only_where_selling_pays_less_than_the_chea
     assert [saves(p) for p in (None, 0, 0.05, 0.072, 0.15)] == [True, True, True, None, False]
     assert saves(0.15, hour=3) is False and saves(0.05, hour=18) is True        # by what the sun is sold for at noon, whatever the hour is now
     assert saves(0.15, RateTable(peak=0.28)) is True and saves(0.15, None) is None and saves(0.15, RateTable()) is None
+    c.settings.engine.export_limit_w = 800
+    assert saves(0.15) is None and saves(0.05) is True                         # what a full battery leaves over may not all go out
+    c.settings.engine.export_limit_w = None
     assert saves(0.15, agile) is None and saves(0.05, agile) is True             # half-hourly prices: some days, or always
     c._exp_table = agile
     assert saves(None, agile) is True and saves(None, go) is False

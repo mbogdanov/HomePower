@@ -516,7 +516,8 @@ class PricesMixin:
         cheap = to_main_units(sum(ahead[:6]) / len(ahead[:6]), self._unit(rates))
         if sells < cheap:
             return True
-        return None if many(rates) or sells <= cheap * 1.1 else False
+        # (with an export limit the sun a full battery leaves over may not all go out)
+        return None if many(rates) or sells <= cheap * 1.1 or self.settings.engine.export_limit_w else False
 
     def _export_table(self) -> RateTable | None:
         """Export prices from the sensor chosen in Settings (Agile Outgoing, Flux, Nord Pool...): price slots in its attributes,
