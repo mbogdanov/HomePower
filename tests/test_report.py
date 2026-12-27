@@ -163,3 +163,20 @@ def test_the_note_says_a_schedule_does_nothing_exactly_when_the_engine_leaves_th
         e = ScheduleEntry("s", frozenset(), time(1), time(2), Desired(mode, 1000), source=source)
         said = schedule_warnings({"mode": mode.value, "power_w": 1000, "source": source}, [{"device_id": "a", "name": "A", "supported_modes": [m.value for m in modes]}])
         assert any("will not do anything" in x for x in said) == (not carries_out(Capabilities(5000, 2000, 2000, 10, modes), None, e)), (modes, mode, source, said)
+
+
+def test_a_goal_that_does_nothing_to_a_battery_is_said_so():
+    """#946: every set of modes, with and without a charging power to set, and each source, against what the engine then tells it."""
+    from itertools import product
+    from hp.core.goals import Goal
+    from hp.core.rates import RateTable
+    now = datetime(2026, 12, 23, 1, tzinfo=timezone.utc)
+    rates = RateTable(peak=30.0, offpeak=7.0, offpeak_start=time(0), offpeak_end=time(5))
+    for own, power, source in product(product((True, False), repeat=3), (True, False), ("grid", "solar", "both")):
+        modes = frozenset({Mode.AUTO, *(m for m, on in zip((Mode.CHARGE, Mode.HOLD, Mode.DISCHARGE), own) if on)})
+        dev = DevIn(DeviceConfig("a", "A", "x", Capabilities(5000, 2000, 2000, 10, modes, power_control=power)),
+                    Actual(online=True, soc=30, power_w=0.0, mode=Mode.AUTO), has_solar=True)
+        told = compute(World(now=now, devices=[dev], goals=[Goal("g", frozenset(), 80, time(3), source=source)], grid_w=-1500, rates=rates)).wants
+        said = goal_warnings({"target_soc": 80, "source": source}, [{"device_id": "a", "name": "A", "supported_modes": [m.value for m in modes],
+                                                                     "power_control": power, "control_enabled": True, "min_soc": 10}])
+        assert bool(said) == (not told), (sorted(modes), power, source, told, said)

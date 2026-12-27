@@ -115,6 +115,9 @@ def goal_warnings(g: dict[str, Any], devices: list[dict[str, Any]]) -> list[str]
     if any(d.get("control_enabled") is not False for d in picked) and not able:
         out.append("None of the batteries this goal covers can charge on command, so it cannot be met.")
     for d in able:
+        if g.get("source") == "solar" and d.get("power_control") is False:
+            out.append(f"{_name(d)} picks its own charging power, so HomePower cannot make it follow your spare solar: this goal does nothing "
+                       "to it (on its own control it stores spare solar by itself).")
         floor = d.get("min_soc")
         if floor is not None and g.get("target_soc") is not None and g["target_soc"] <= floor and not g.get("auto_target"):
             out.append(f"The target ({g['target_soc']}%) is not above {_name(d)}'s minimum charge ({floor}%).")
