@@ -177,11 +177,12 @@ export default (U) => {
       return;
     }
     if (k.driver === "x1_meter") {        // the X1's own meter: pick the X1; read through it, so no address
-      const x1s = (this.data.devices || []).filter((x) => x.kind === "anker_x1");
+      const x1s = (this.data.devices || []).filter((x) => x.kind === "anker_x1"), was = ((d.kind === kind ? d.connection : null) || {}).battery;
+      if (was && !x1s.some((x) => x.device_id === was)) x1s.unshift({ device_id: was, name: _t("meters.not_found_now", { p0: was }) });     // never another X1 instead (#973)
       const given = Object.fromEntries((d.kind === kind ? d.channels || [] : []).map((c) => [c.key, c]));
       this._meterChannels = k.channels.map((c) => ({ key: c.key, label: (given[c.key] || {}).label || c.label, role: (given[c.key] || c).role, invert: !!(given[c.key] || {}).invert }));
       if (!x1s.length) { box.innerHTML = `<div class="err">${_t("meters.there_is_no_anker_x1_in")}</div>`; return; }
-      const pick = ((d.kind === kind ? d.connection : null) || {}).battery;
+      const pick = was;
       box.innerHTML = `<div class="f"><label for="mc-battery">${_t("meters.the_x1_it_is_wired_to")}</label><select id="mc-battery">${x1s.map((x) => `<option value="${esc(x.device_id)}" ${x.device_id === pick ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
         ${this._meterChannels.map((c, i) => this._channelRow(i, c, esc(c.label))).join("")}`;
       if (!r.getElementById("mt-name").value) r.getElementById("mt-name").value = _t("meters.name_meter", { name: (x1s.find((x) => x.device_id === pick) || x1s[0]).name });
@@ -195,6 +196,9 @@ export default (U) => {
       catch (e) { box.innerHTML = `<div class="err">${esc(e.message || e)}</div>`; return; }
       const kindNow = r.getElementById("mt-kind");
       if (!kindNow || kindNow.value !== kind || !box.isConnected) return;      // another kind picked (or the form closed) meanwhile
+      // the one it reads is not there now (disabled, say): it stays, with its channels as saved, never another Shelly instead (#973)
+      if (d.kind === kind && d.ha_device && (d.channels || []).length && !devs.some((x) => x.device_id === d.ha_device))
+        devs = [{ device_id: d.ha_device, name: _t("meters.not_found_now", { p0: d.name }), channels: d.channels }, ...devs];
       this._shellyDevs = devs;
       if (!devs.length) { box.innerHTML = `<div class="err">${_t("meters.no_shelly_meter_found_add_it")}</div>`; this._meterChannels = []; return; }
       const pick = d.ha_device && devs.some((x) => x.device_id === d.ha_device) ? d.ha_device : devs[0].device_id;

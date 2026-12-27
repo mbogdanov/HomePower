@@ -437,6 +437,20 @@ must("...Remove asks about the solar inverter", /Remove this solar inverter/.tes
 globalThis.confirm = () => true;
 el._closeModal();
 
+// a saved meter whose Shelly or X1 is not found just now keeps it: saving a new name must not make it read another one (#973)
+el.data = { ...el.data, meters: [{ meter_id: "pv", name: "PV", kind: "shelly", ha_device: "gone1", channels: [{ key: "sensor.old_ch1", entity: "sensor.old_ch1", label: "Panels", role: "solar", invert: true }] },
+  { meter_id: "xm", name: "X1 meter", kind: "anker_x1_meter", connection: { battery: "gone_x1" }, channels: [{ key: "ct1", label: "Mains", role: "grid", invert: false }] }],
+  devices: [x1dev, ...el.data.devices.filter((d) => d.device_id !== x1dev.device_id)] };
+for (const [id, box, want] of [["pv", "mt-shelly", "gone1"], ["xm", "mc-battery", "gone_x1"]]) {
+  const was = el.data.meters.find((m) => m.meter_id === id);
+  el._meterModal(was, false, false); await wait(60);
+  const pick = root.getElementById(box);
+  must(`${id}: the one it reads stays picked, said to be not found, the others offered`, pick.value === want && /not found now/.test(pick.selectedOptions[0].textContent) && pick.options.length >= 2, pick.outerHTML);
+  const m = el._collectMeter();
+  must(`${id}: saved as it was`, (m.ha_device || m.connection.battery) === want && JSON.stringify(m.channels.map((c) => [c.entity || c.key, c.label, c.role, c.invert])) === JSON.stringify(was.channels.map((c) => [c.entity || c.key, c.label, c.role, c.invert])), JSON.stringify(m));
+  el._closeModal();
+}
+
 // Settings: the switch, off by default, sent with the rest
 el.tab = "settings"; el._render(); await wait(30);
 const sw = root.getElementById("st-solar_curtail");
