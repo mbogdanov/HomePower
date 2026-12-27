@@ -518,6 +518,12 @@ def test_plan_log_judges_only_the_minutes_the_battery_was_told_something():
     c = log.view("c", now)                                   # half of what it was told, for a third of each half-hour
     assert c["match_pct"] == 50 and {(p, a) for _, p, a in c["rows"] if a is not None} == {(667, 333)}, c
     assert charge_ratios(log.days, {"c"}) == [0.5] * 6
+    raw = {"ps": [9000.0] * 48, "pn": [5] * 48, "as": [9000.0] * 48, "an": [10] * 48}
+    assert charge_ratios({"d": {"c": raw}}, {"c"}) == [] and charge_ratios({"d": {"c": {**raw, "an": [5] * 48}}}, {"c"}) == [1.0] * 48
+    few = PlanLog()
+    for m in (0, 30, 60):
+        few.add(t0 + timedelta(minutes=m), "e", 500.0, 500.0)
+    assert few.view("e", now)["match_pct"] is None                   # three half-hours are too few to judge
     # saved before this was kept: a half-hour it was told for only part of cannot be judged, one told all along can
     old = {k: v for k, v in log.dump()["2026-03-01"]["e"].items() if k not in ("at", "nt")}
     assert PlanLog({"2026-03-01": {"e": old}}).view("e", now)["match_pct"] is None
@@ -667,4 +673,6 @@ def test_round_trip_before_the_first_week_counts_what_the_battery_holds():
     assert h.so_far("a", 8.0, 0.0, 9.3, 10.0) is None                       # charged only: nothing came out yet
     assert h.so_far("a", 10.0, 3.0, 7.5, 10.0) == 85.0                      # 3 out and 5.5 kept, of 10 in (30 % before)
     assert h.so_far("a", 5.0, 9.0, 2.0, 10.0) is None                       # more than went in: not believable
+    h.update("2026-W50", {"o": (0.0, 0.0, 2.0, True)})                     # the battery's own totals: what it held then is another count
+    assert h.so_far("o", 10.0, 3.0, 7.5, 10.0) is None
     assert h.so_far("a", 10.0, 3.0, None, 10.0) is None and h.so_far("a", 60.0, 50.4, None, 10.0) == 84.0

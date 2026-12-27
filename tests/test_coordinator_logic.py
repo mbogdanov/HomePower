@@ -451,6 +451,17 @@ def test_the_price_chart_marks_the_peak_hours():
     assert not any(x["dear"] for x in c._price_slots(now, 8))
 
 
+def test_the_cheapest_price_is_worked_out_again_for_other_prices_and_another_time():
+    from hp.coord_prices import PricesMixin
+    from hp.core.rates import RateTable, Slot
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    def table(*p):
+        return RateTable([Slot(t0 + timedelta(hours=12 * i), t0 + timedelta(hours=12 * i + 12), x) for i, x in enumerate(p)])
+    c, a, b = types.SimpleNamespace(), table(5, 9, 9, 7), table(3, 9, 9, 9)
+    get = lambda r, h: PricesMixin._cheapest_price(c, r, t0 + timedelta(hours=h))      # noqa: E731
+    assert [get(a, 0), get(a, 0), get(b, 0), get(a, 0), get(a, 13), get(None, 0)] == [5, 5, 3, 5, 7, None]      # (kept for a cycle, #907)
+
+
 def test_export_keep_level_covers_the_usual_use_until_the_cheapest_price():
     from datetime import datetime, timedelta, timezone
     from hp.core.rates import RateTable, Slot

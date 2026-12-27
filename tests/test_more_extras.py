@@ -607,3 +607,9 @@ def test_evening_preview_gives_local_times_in_summer():
     text = evening.preview_text([PlanEvent(start, start + timedelta(hours=4), CHEAP)], now, now + timedelta(hours=24), soc=None, solar_kwh=None,
                         cost=None, currency="£")
     assert "Cheap rate Fri 00:30-Fri 04:30." in text, text
+
+
+def test_which_messages_wait_for_the_morning():
+    from core.routes import for_the_morning
+    assert for_the_morning("fullcharge:a") and for_the_morning("capacity") and for_the_morning("tariffdrift") and for_the_morning("billcheck")      # (#899)
+    assert not for_the_morning("offline:a") and not for_the_morning("event_low")
