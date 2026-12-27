@@ -211,7 +211,8 @@ export default (U) => {
     } else {
       const ent = (keepValues && d.entities) || {};
       const en = this._hass.entities || {}, dv = this._hass.devices || {};
-      const devs = Object.values(dv).filter((x) => Object.values(en).some((e) => e.device_id === x.id));
+      const used = new Set(Object.values(en).map((e) => e.device_id));     // (once: going through them for each device froze the page for seconds, #934)
+      const devs = Object.values(dv).filter((x) => used.has(x.id));
       box.innerHTML = `${help}
         ${devs.length ? `<div class="f"><label>${_t("batteries.auto_fill_from_a_device")}</label><select id="b-devsel"><option value="">${_t("batteries.choose_a_device")}</option>${devs.map((x) => `<option value="${esc(x.id)}">${esc(x.name_by_user || x.name || x.id)}</option>`).join("")}</select></div>` : ""}
         ${spec.entities.map((f) => `<div class="f"><label>${esc(f.label)}${f.req ? " *" : ""}</label><input type="text" id="e-${f.k}" list="dl-${f.k}" value="${esc(ent[f.k] || "")}" placeholder="${f.domains[0]}.…" autocomplete="off"><datalist id="dl-${f.k}">${this._entityOptions(f.domains)}</datalist></div>`).join("")}
