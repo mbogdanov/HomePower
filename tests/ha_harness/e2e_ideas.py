@@ -663,6 +663,27 @@ async def appliances(h):
     coord.apply_settings({**coord.config_entry.options, "price_peak": None, "price_offpeak": None, "offpeak_start": "", "offpeak_end": ""})
     real_rates = coord._rates
     coord._rates = lambda: None
+    import custom_components.homepower.coord_appliance as CA
+    from types import SimpleNamespace
+    was_util, late = CA.dt_util, now.replace(hour=23, minute=55, second=30)          # too soon for the run, also just before midnight (#920)
+    CA.dt_util = SimpleNamespace(**{**vars(was_util), "now": lambda: late})
+    try:
+        v0 = await coord.plan_appliance("switch.dishwasher", 30, "00:05")
+        assert dtm.datetime.fromisoformat(v0["by"]).date() == (late + dtm.timedelta(days=2)).date(), v0
+        await coord.cancel_appliance(v0["id"])
+    finally:
+        CA.dt_util = was_util
+    # the half-hour of a price-now sensor lasts half an hour, also in the hour the clocks repeat (#921)
+    import custom_components.homepower.coord_prices as CP
+    from zoneinfo import ZoneInfo
+    CP.dt_util = SimpleNamespace(**{**vars(was_util), "now": lambda: dtm.datetime(2026, 10, 25, 0, 40, tzinfo=dtm.timezone.utc).astimezone(ZoneInfo("Europe/London"))})
+    try:
+        coord.apply_settings({**coord.config_entry.options, "rates_entity": "sensor.rate_now2", "export_rates_entity": "sensor.rate_now2"})
+        for t in (real_rates(), coord._export_table()):
+            assert [s.end.timestamp() - s.start.timestamp() for s in t.slots] == [1800], t.slots
+    finally:
+        CP.dt_util = was_util
+        coord.apply_settings({**coord.config_entry.options, "rates_entity": "", "export_rates_entity": ""})
     v2 = await coord.plan_appliance("switch.dishwasher", 30, (now + dtm.timedelta(minutes=10)).strftime("%H:%M"))
     coord._rates = real_rates
     assert v2["price"] is None and "starts now" in v2["note"]

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from statistics import median
 
+from .clock import later
+
 # ---------------------------------------------------------------- usual load by time of day
 
 
@@ -781,7 +783,7 @@ class PlanLog:
         """The last `hours` hours as half-hour rows [start iso, planned W, actual W] (None = no reading), plus how closely
         the battery followed the plan over the slots that had both. In a half-hour it was told something for part of, the planned
         figure takes the rest as what it did, so the two differ only by what it did not follow (#908)."""
-        end = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0) + timedelta(minutes=30)
+        end = later(now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0), timedelta(minutes=30))
         end_utc, local = end.astimezone(timezone.utc), now.tzinfo
         rows, num, den, both = [], 0.0, 0.0, 0
         for k in range(hours * 2):

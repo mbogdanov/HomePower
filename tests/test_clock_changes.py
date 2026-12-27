@@ -139,3 +139,20 @@ def test_the_day_before_the_clocks_change_is_found_and_put_in_words():
     assert change_tomorrow(datetime(2026, 3, 7, 8, tzinfo=ZoneInfo("America/Havana"))) == (datetime(2026, 3, 8, 0), datetime(2026, 3, 8, 1))
     assert "2 hours" in change_text(datetime(2026, 1, 1, 1), datetime(2026, 1, 1, 3), [])
     assert change_tomorrow(datetime(2026, 3, 28, 8)) is None
+
+
+def test_a_half_hour_in_the_hour_the_clocks_repeat_lasts_half_an_hour():
+    """#921: 01:30 + 30 minutes on the wall clock is 02:00, an hour and a half later that night."""
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    from core.carbon import parse_carbon
+    from core.insights import PlanLog
+    from core.rates import parse_rates
+    tz = ZoneInfo("Europe/London")
+    row = {"start": "2026-10-25T01:30:00", "end": "2026-10-25T01:30:00", "value": 0.2}                 # (its end is no end)
+    assert [s.end - s.start for s in parse_rates({"raw_today": [row]}, tz)] == [timedelta(minutes=30)]
+    assert [s.end - s.start for s in parse_carbon({"forecast": [{**row, "value": 100}]}, tz)] == [timedelta(minutes=30)]
+    now = datetime(2026, 10, 25, 0, 40, tzinfo=timezone.utc).astimezone(tz)                             # 01:40, the first time round
+    rows = PlanLog({}).view("a", now)["rows"]
+    assert rows[-1][0] == "2026-10-25T01:30:00+01:00" and len(rows) == 48

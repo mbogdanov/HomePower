@@ -322,7 +322,7 @@ class PricesMixin:
                 try:
                     now = dt_util.now()
                     lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
-                    slots = [Slot(lo, lo + SLOT, _real(st.state))]
+                    slots = [Slot(lo, later(lo, SLOT), _real(st.state))]
                 except (TypeError, ValueError):
                     pass
             slots = scaled(slots, per_kwh_scale(st.attributes.get("unit_of_measurement")))     # (a price per MWh: per kWh)
@@ -508,7 +508,7 @@ class PricesMixin:
                 try:
                     now = dt_util.now()
                     lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
-                    slots = [Slot(lo, lo + SLOT, _real(st.state))]
+                    slots = [Slot(lo, later(lo, SLOT), _real(st.state))]
                 except (TypeError, ValueError):
                     pass
             slots = scaled(slots, per_kwh_scale(st.attributes.get("unit_of_measurement")))

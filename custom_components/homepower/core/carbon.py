@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
 
+from .clock import later
 from .rates import SLOT, Slot, _dt, _first, _missing_ends
 
 API = "https://api.carbonintensity.org.uk/intensity/{start}/fw48h"
@@ -51,7 +52,7 @@ def parse_carbon(attrs: dict[str, Any] | None, tz: tzinfo | None = None) -> list
             s, e, v = _dt(_first(it, _START), tz), _dt(_first(it, _END), tz), _value(it)
             if s is None or v is None:
                 continue
-            e = e if e is not None and e > s else ends.get(s, s + SLOT)
+            e = e if e is not None and e > s else ends.get(s, later(s, SLOT))
             out.append(Slot(s.astimezone(timezone.utc), e.astimezone(timezone.utc), v))
     seen: set[datetime] = set()
     uniq = []

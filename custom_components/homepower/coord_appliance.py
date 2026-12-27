@@ -64,9 +64,9 @@ class ApplianceMixin:
         except (TypeError, ValueError) as err:
             raise ValueError("'finished by' is not a time (HH:MM)") from err
         now = dt_util.now()
-        deadline = local_at(now.date(), at, now.tzinfo)
-        if deadline <= later(now, timedelta(minutes=minutes)):              # (real minutes, as cheapest_start counts them)
-            deadline = local_at(now.date() + timedelta(days=1), at, now.tzinfo)
+        # the first of those times the run can be finished by (real minutes, as cheapest_start counts them): asked for just before
+        # midnight that may be the day after tomorrow's (#920)
+        deadline = next(t for i in range(3) if (t := local_at(now.date() + timedelta(days=i), at, now.tzinfo)) > later(now, timedelta(minutes=minutes)))
         rates = self._rates()
         slots, guessed = rates.slots_to(now, deadline) if rates is not None else ([], None)
         start, price = ap.cheapest_start(slots, now, deadline, minutes)
