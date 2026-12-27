@@ -520,8 +520,8 @@ def test_naive_rate_timestamps_do_not_break_comparisons():
     RateTable(parse_rates(naive)).slots_between(NOW, NOW + timedelta(hours=1))      # must not raise
 
 
-def test_a_goal_waits_for_a_night_whose_prices_are_not_out_yet():
-    """09:00, prices known to midnight: 0.17 at 13:00 is the cheapest of them, but last night was 0.10 (#912)."""
+def test_prices_not_out_yet_go_by_those_of_a_day_earlier():
+    """09:00, prices known to midnight, a run by 07:00: the night to come by last night's. A goal goes by the known ones alone (#912)."""
     from zoneinfo import ZoneInfo
     tz = ZoneInfo("Europe/London")
     day = datetime(2026, 12, 3, tzinfo=tz)
@@ -553,9 +553,7 @@ def test_a_goal_waits_for_a_night_whose_prices_are_not_out_yet():
         d = DevIn(DeviceConfig("a", "a", "x", Capabilities(10000, 3000, 3000, 10, frozenset(Mode), True), extra={}), Actual(online=True, soc=50), controllable=True)
         return compute(World(now=at, devices=[d], rates=rates, goals=[Goal("g", frozenset(), 90, time(7))], settings=Settings(), grid_w=300.0))
     r = goal(table(24), day.replace(hour=13))
-    assert "a" not in r.wants or r.wants["a"].mode is not Mode.CHARGE
-    assert any("no prices from 00:00 yet" in n for n in r.notes), r.notes
-    assert goal(table(48), day.replace(hour=13) + timedelta(hours=12)).wants["a"].mode is Mode.CHARGE              # the night itself
+    assert r.wants["a"].mode is Mode.CHARGE and not any("yet" in n for n in r.notes), r.notes      # 0.17, the cheapest known
 
 
 def test_what_is_sent_is_said_in_words():

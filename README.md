@@ -475,9 +475,7 @@ EcoFlow batteries are listed if they report a schedule the same way, but only th
 ## Goals
 
 A goal is "be at 90% by 07:00". HomePower works out how much energy is missing and charges in the **cheapest half-hours**
-before the deadline, re-planning every cycle as prices and the charge level change. Where tomorrow's prices are not out yet
-(Agile and Nord Pool publish them in the afternoon), it goes by today's at the same times until they are, so a cheap night is
-waited for instead of charging at the cheapest hour of the day; the Plan tab says so.
+before the deadline, re-planning every cycle as prices and the charge level change.
 
 - **Days** the deadline applies to, which batteries, and an optional cap on charging power.
 - **Charge from:** *grid* (cheapest half-hours), *solar only* (surplus, nothing from the grid), or *solar first, then the
