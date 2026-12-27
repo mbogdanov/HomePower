@@ -527,6 +527,10 @@ async def main():
     years = [m for _w, m in sent[n:] if m["message"].startswith("2026 (")]
     assert len(years) == 1, sent[n:]
     assert "2026" in coord.more_view(jan1)["year"], coord.more_view(jan1)
+    mid = datetime(2026, 11, 20, 9, tzinfo=now.tzinfo)                            # the month under way, with today in it (#900)
+    coord.ledger.days["2026-11-20"] = {"charged": 1.0, "discharged": 1.0, "cost": 0.0, "value": 3.0, "bought": 0.0}
+    seen, month = coord.more_view(mid)["year"]["2026"], next(r for r in coord.monthly_reports(mid) if r["month"] == "2026-11")
+    assert next(m for m in seen["by_month"] if m["month"] == "2026-11")["saved"] == month["saved"], (seen, month)
     n = len(sent)
     for year, day, late in ((2028, 9, 1), (2029, 20, 1)):                         # off on 1 January: sent late, not after weeks
         await coord._more_messages(datetime(year, 1, day, 9, tzinfo=now.tzinfo))

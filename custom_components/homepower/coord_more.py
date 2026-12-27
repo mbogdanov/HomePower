@@ -444,6 +444,7 @@ class MoreMixin:
         if s.gauge_watch:
             out["gauge"] = [{**e, "name": names.get(e["did"], e["did"])} for e in self.gauge.events[-10:] if e["did"] in names]
         if s.year_report:
+            self._update_archive(now)          # today counted too, as in the monthly reports beside it
             out["year"] = {y: r for y in (str(now.year), str(now.year - 1)) if (r := self.month_archive.year(y, s.currency))}
         if s.heat_entities:
             out["heat"] = {"entities": list(s.heat_entities), "held": {k: {"base": h.base, "set_to": h.set_to, "phase": h.phase} for k, h in self.heat_held.items()},
