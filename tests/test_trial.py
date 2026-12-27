@@ -207,3 +207,26 @@ def test_time_nobody_watched_does_not_count_in_the_watch():
     ev, at = watch(at, 48)
     assert ev == "passed" and timedelta(hours=48) <= at - now - timedelta(hours=70) <= timedelta(hours=48.5)
     assert tr.load({"b": {**t.dump(), "seen": "2026-06-10T09:00:00"}}) == {}      # (a time with no zone: damaged)
+
+
+def _tried(power, sent_w=None, hours=3, stage="charge"):
+    t = tr.start("a", 7, T0, CAPS, 50)
+    t.stage, evs = stage, []
+    for m in range(1, 60 * hours + 1):
+        ev = tr.observe(t, T0 + timedelta(minutes=m), Actual(online=True, soc=50, power_w=power), CAPS, sent_w=sent_w)
+        evs += [(m, ev)] if ev else []
+    return t, evs
+
+
+def test_a_step_that_can_never_be_judged_ends():
+    """#937: a battery with no power reading was kept on Hold for good, one too cold to charge until it was warm."""
+    t, evs = _tried(None, stage="hold")
+    assert evs == [(180, "failed")] and t.stage == "failed" and "no power reading" in t.reason
+    t, evs = _tried(0.0, sent_w=0)
+    assert evs == [(180, "next")] and t.stage == "watch" and t.steps[-1]["ok"] and "too cold" in t.steps[-1]["detail"]
+    assert (t.skipped, t.tries) == (0, 0)
+    assert _tried(None, hours=2)[0].stage == "charge"                             # tried three times first
+    t = tr.start("a", 7, T0, CAPS, 50)                                            # not running (no readings): never counted
+    for h in range(1, 9):
+        assert tr.observe(t, T0 + timedelta(hours=2 * h), Actual(online=True, soc=50, power_w=0.0), CAPS) is None
+    assert t.stage == "hold" and t.tries == 0

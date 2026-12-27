@@ -269,6 +269,14 @@ async def trial(h):
             raise AssertionError("accepted")
         except ValueError as err:
             assert why in str(err), err
+    shown = coord.shown_actual                                   # no power reading: nothing to judge it by, so no trial (#937)
+    coord.shown_actual = lambda did: Actual(online=True, soc=50, power_w=None)
+    try:
+        await coord.start_trial("b", 1)
+        raise AssertionError("a trial with no power reading")
+    except ValueError as err:
+        assert "no power reading" in str(err) and not mgr.devices["b"]["control_enabled"], err
+    coord.shown_actual = shown
     v = await coord.start_trial("b", 1)
     assert v["stage"] == "hold" and mgr.devices["b"]["control_enabled"] and "b" in mgr.confirmed
     assert coord.overrides["b"][0].mode is Mode.HOLD

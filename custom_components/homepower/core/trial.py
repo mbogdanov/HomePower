@@ -20,6 +20,7 @@ SETTLE_MIN = 5                # readings in a step's first minutes are not judge
 SLOW_SETTLE_MIN = 10
 FULL_PCT = 98                 # a battery this full has stopped charging by itself: its readings are not judged
 MIN_READINGS = 10             # fewer readings than this in a step: it is not judged, it starts again
+MAX_TRIES = 3                 # hours of a step with readings that say nothing (no power figure, too cold): then it is not tried again (#937)
 STEP_PASS = 0.7               # share of the judged readings that must follow the step
 TEST_W = 500                  # the guided charge/discharge power (capped at the battery's own limit)
 WATCH_FIRST_H = 6             # the plan is first judged this many hours into the watch
@@ -40,6 +41,8 @@ class Trial:
     ok: int = 0                         # judged readings in this step that followed it, of `n`
     n: int = 0
     offline: int = 0
+    skipped: int = 0                    # readings in this step that could not be judged
+    tries: int = 0                      # hours of this step that ended with nothing but those
     reason: str = ""                    # why it ended (failed / stopped), or a note on a passed trial
     steps: list[dict[str, Any]] = field(default_factory=list)    # each finished step: name, ok, detail
     seen: str = ""                      # the watch's last reading: time without any is added on at its end (#842)
@@ -62,7 +65,7 @@ def load(raw: Any) -> dict[str, Trial]:
             aware = all(datetime.fromisoformat(x).tzinfo is not None for x in (t.stage_started, t.started, t.seen or t.started))  # (else: fails with now)
             # its counts whole numbers, its step a direction and its days as a trial can have (a huge one would overflow the
             # date it ends): anything else would fail the trial's step or its view every cycle
-            counts = all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in (t.power_w, t.ok, t.n, t.offline))
+            counts = all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in (t.power_w, t.ok, t.n, t.offline, t.skipped, t.tries))
             parts = (t.mode in ("charge", "discharge", "") and isinstance(t.reason, str) and isinstance(t.steps, list)
                      and all(isinstance(x, dict) for x in t.steps) and isinstance(t.hand_back, bool))
             if (aware and counts and parts and t.device_id == did and t.stage in STAGES + ("passed", "failed", "stopped")
@@ -124,7 +127,7 @@ def _cannot(t: Trial, act: Actual, caps: Capabilities, sent_w: int | None) -> bo
 
 def _next(t: Trial, now: datetime, name: str, ok: bool, detail: str) -> None:
     t.steps.append({"name": name, "ok": ok, "detail": detail})
-    t.ok = t.n = t.offline = 0
+    t.ok = t.n = t.offline = t.skipped = t.tries = 0
     t.stage_started = now.isoformat()
     t.seen = ""
     if not ok:
@@ -151,6 +154,8 @@ def observe(t: Trial, now: datetime, act: Actual | None, caps: Capabilities, pla
             elif act.power_w is not None and not _cannot(t, act, caps, sent_w):     # (no power figure: not judged, #546)
                 t.n += 1
                 t.ok += _follows(t, act, caps, sent_w)
+            else:
+                t.skipped += 1
         if since < timedelta(minutes=STEP_MIN):
             return None
         name = "Hold for an hour" if t.stage == "hold" else f"{t.mode.capitalize()} at {t.power_w} W for an hour"
@@ -165,6 +170,13 @@ def observe(t: Trial, now: datetime, act: Actual | None, caps: Capabilities, pla
                     hold_step(t, now)
                     return None
                 _next(t, now, name, True, "not judged: it was full or at its lowest charge, with no other way to test it")
+                return "next"
+            t.tries += t.skipped >= MIN_READINGS
+            if t.tries >= MAX_TRIES:             # it would be kept in this step for good (#937)
+                if act is not None and act.power_w is None:
+                    _next(t, now, name, False, "it gives no power reading, so what it does cannot be judged")
+                    return "failed"
+                _next(t, now, name, True, "not judged: it could not be asked to, for being too cold, say")
                 return "next"
             hold_step(t, now)                    # HomePower was not running for most of the step (a restart): it starts again
             return None
@@ -201,7 +213,7 @@ def hold_step(t: Trial, now: datetime) -> bool:
     whole hour once commands go out again. True when the trial is in a guided step."""
     if t.stage not in ("hold", "charge"):
         return False
-    t.stage_started, t.ok, t.n, t.offline = now.isoformat(), 0, 0, 0
+    t.stage_started, t.ok, t.n, t.offline, t.skipped = now.isoformat(), 0, 0, 0, 0
     return True
 
 
