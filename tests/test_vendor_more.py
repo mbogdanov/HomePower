@@ -579,6 +579,48 @@ def test_zendure_ha_after_a_restart_and_with_only_the_required_entities():
     assert ("number", "set_value", {"entity_id": "number.hyper_output_limit", "value": 2000}) in hass.calls
 
 
+def test_zendure_ha_2_is_read_but_not_steered(monkeypatch):
+    """Zendure-HA 2 has no AC mode select: the battery is still read, a command says why it cannot be given, and the power
+    manager is found under its new unique id (#932)."""
+    import sys
+    import types
+    from hp.drivers.zendure_ha import ZendureHaDriver, ZendureHaError
+    er = types.ModuleType("homeassistant.helpers.entity_registry")
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.entity_registry", er)
+    old = NS(entity_id="select.zendure_manager_operation", platform="zendure_ha", domain="select", unique_id="zendure_manager_operation")
+    new = NS(entity_id="select.zendure_mode", platform="zendure_ha", domain="select", unique_id="Zendure_mode")
+    reg = NS(entities={"m": old})
+    er.async_get = lambda h: reg
+    hass, saved = FakeHass(zh_states()), []
+    d = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ZH_ENT}, max_c=1200, max_d=1200), hass, on_orig=saved.append)
+    run(d.apply(Desired(Mode.CHARGE, 500)))
+    assert run(d.read()).mode is Mode.CHARGE and run(d.probe())["control"] is True
+    # 1.x with the select gone (switched off by the user): not reading, as before
+    mode = hass.st.pop("select.hyper_ac_mode")
+    assert not run(d.read()).online
+    hass.st["select.hyper_ac_mode"] = mode
+    # the manager renamed while HomePower runs: found again at once, and its mode still refuses a command
+    del hass.st["select.zendure_manager_operation"]
+    reg.entities["m"] = NS(entity_id="select.my_manager", platform="zendure_ha", domain="select", unique_id="zendure_manager_operation")
+    hass.st["select.my_manager"] = NS(state="smart", attributes={})
+    with pytest.raises(ZendureHaError, match="Operation: smart"):
+        run(d.apply(Desired(Mode.CHARGE, 500)))
+    # upgraded to 2 while HomePower was charging it
+    del hass.st["select.my_manager"], hass.st["select.hyper_ac_mode"]
+    reg.entities["m"], hass.st["select.zendure_mode"] = new, NS(state="off", attributes={})
+    a = run(d.read())
+    assert a.online and a.soc == 55 and a.power_w == 400 and a.mode is Mode.AUTO and a.set_power_w is None
+    assert run(d.probe())["control"] is False
+    n = len(hass.calls)
+    with pytest.raises(ZendureHaError, match="read this battery but not steer it"):
+        run(d.apply(Desired(Mode.CHARGE, 500)))
+    assert len(hass.calls) == n
+    run(d.apply(Desired(Mode.AUTO)))                       # its own limits go back; there is no mode to put back
+    assert [c[1] for c in hass.calls[n:]] == ["set_value", "set_value"] and saved[-1] is None
+    hass.st["sensor.hyper_electric_level"] = NS(state="unavailable", attributes={})
+    assert not run(d.read()).online
+
+
 def test_zendure_ha_finds_its_power_manager(monkeypatch):
     """Zendure-HA's Operation select is found in the entity registry; without one (or the registry), nothing is checked."""
     import sys
@@ -595,6 +637,11 @@ def test_zendure_ha_finds_its_power_manager(monkeypatch):
                                unique_id="zendure_manager_operation")})
     er.async_get = lambda h: reg
     assert d._manager_eid() == "select.zendure_manager_operation"
+    # switched off in Home Assistant (registered, no state): not searched for at every reading (#932)
+    looks = []
+    er.async_get = lambda h: looks.append(1) or reg
+    del hass.st["select.zendure_manager_operation"]
+    assert [d._manager_eid() for _ in range(5)] == ["select.zendure_manager_operation"] * 5 and len(looks) == 1
     er.async_get = lambda h: (_ for _ in ()).throw(RuntimeError("no registry"))
     d2 = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ZH_ENT}), hass)
     assert d2._manager_eid() is None and d2._manager_mode() is None

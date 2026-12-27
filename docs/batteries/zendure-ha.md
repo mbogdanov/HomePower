@@ -9,6 +9,9 @@ that, so HomePower drives its entities. Pick the device under **Auto-fill from a
 Set **Zendure Manager > Operation** to **Off** in Zendure-HA: in any other mode its own power manager sets the limits itself
 whenever the P1 meter changes. HomePower will not steer while it is on and says why.
 
+**Zendure-HA 2** (pre-releases since December 2026) has no AC Operation Mode to set, so with it HomePower reads the battery but
+cannot steer it, and says so when a command is due. Stay on Zendure-HA 1.4 to steer it.
+
 **Not verified on hardware by HomePower yet:** run Test control before relying on it. The entity names and values are from
 Zendure-HA's source (read for the entities only, no code taken).
 

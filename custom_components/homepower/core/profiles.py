@@ -215,7 +215,7 @@ DRIVERS: dict[str, dict[str, Any]] = {
         "mode_map": [],
         "setup_help": ("Set up Zendure's own Home Assistant integration (Zendure-HA) first, then choose the device under Auto-fill. "
                        "Set its Zendure Manager > Operation to Off: in any other mode its own power manager changes the limits "
-                       "HomePower sets. Max charge and discharge: the device's (Hyper 2000 1200 / 1200 W, Hub 1200 and 2000 "
+                       "HomePower sets. Zendure-HA 2 (a pre-release) can only be read, not steered: use 1.4. Max charge and discharge: the device's (Hyper 2000 1200 / 1200 W, Hub 1200 and 2000 "
                        "0 / 1200 W: no charging from the grid)."),
     },
     "anker_solix_cloud": {
