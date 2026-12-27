@@ -28,5 +28,6 @@ for (const sel of [".hint", "p.sub", "div.sub"]) {
   if (!rule || !/font-size:12px/.test(rule[2]) || !/--secondary-text-color/.test(rule[2])) bad.push(`${sel} has no style of its own`);
 }
 if (!/,textarea\{/.test(css)) bad.push("textarea has not the boxes' style");      // (a white box in a dark theme, #959)
+if (!/\.empty \.btn ha-icon\{--mdc-icon-size:20px;opacity:1\}/.test(sheet)) bad.push("a button on an empty page has the page's big faded icon");      // (#961)
 console.log(bad.length || n < 80 ? `FAILED (${n} inputs): ${bad.join(", ")}` : `OK: ${n} inputs, all styled`);
 process.exit(bad.length || n < 80 ? 1 : 0);

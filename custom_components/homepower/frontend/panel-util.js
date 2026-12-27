@@ -186,7 +186,7 @@ button.helpq.light:hover{color:inherit;opacity:.8}
 .bar-actions h2{margin:0;font-size:18px}
 .bar-actions h3{margin:0;font-size:16px}
 .empty{text-align:center;padding:40px 20px;color:var(--secondary-text-color)}
-.empty ha-icon{--mdc-icon-size:56px;opacity:.5}
+.empty ha-icon{--mdc-icon-size:56px;opacity:.5}.empty .btn ha-icon{--mdc-icon-size:20px;opacity:1}
 .empty h3{color:var(--primary-text-color);margin:10px 0 4px}
 .sch{display:flex;gap:12px;align-items:center}
 .sch .when{font-size:20px;font-weight:600}
