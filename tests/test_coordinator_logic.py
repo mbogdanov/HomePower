@@ -1295,6 +1295,57 @@ def test_the_round_trip_is_the_batteries_own_once_measured():
     assert c._round_trip() == 0.85
 
 
+def test_energy_nothing_buys_back_is_sold_only_for_a_good_price():
+    """#914: no goal, no charge schedule, nothing bought lately: what is sold is not bought back at the cheapest price."""
+    from datetime import datetime, time, timedelta, timezone
+    from hp.core.energy import Ledger
+    from hp.core.engine import DevIn, Settings, World, compute
+    from hp.core.goals import Goal
+    from hp.core.models import DeviceConfig, Mode
+    from hp.core.rates import RateTable, Slot
+    from hp.core.schedule import ScheduleEntry
+    t0 = datetime(2026, 11, 18, 10, 0, tzinfo=timezone.utc)
+    c = bare()
+    caps = Capabilities(10000, 3000, 3000, 10, frozenset(Mode), True)
+    c.adapters = [types.SimpleNamespace(config=types.SimpleNamespace(device_id="a", caps=caps, extra={}))]
+    c.settings = types.SimpleNamespace(export_keep_pct=0, x1_export_limit_plan=False, rates_unit="main", wear_cost=None, event_charge_pct=0, engine=types.SimpleNamespace(
+        export_discharge=True, hold_for_dearer=False, zero_import_device=None, export_limit_w=None))
+    c.profile = types.SimpleNamespace(expected_wh=lambda t, h, **_k: 400.0 * h)
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: None)
+    c.goals, c.schedules, c.ledger, c._exp_table = [], [], Ledger(), None
+    sells = [0.1]
+    c._export_price_now = lambda rates, t: sells[0]
+    table = RateTable([Slot(t0 + timedelta(minutes=30 * i), t0 + timedelta(minutes=30 * i + 30), 0.02 if i == 30 else 0.3) for i in range(40)])
+    act = {"a": Actual(online=True, soc=90.0)}
+    plan = c._day_plan(table, t0, act)
+    assert plan.export_wh == 0 and plan.export_now_w == 0 and plan.room_wh is None and abs(plan.sell_above - 0.5 * (39 * 0.3 + 0.02) / 40) < 1e-9
+    sells[0] = 0.2                                                       # over half the usual price: sold, and why is said
+    plan = c._day_plan(table, t0, act)
+    assert plan.export_now_w > 0 and plan.sell_above > plan.threshold
+
+    def why(p):
+        d = DevIn(DeviceConfig("a", "a", "x", caps, extra={}), Actual(online=True, soc=90), controllable=True)
+        return compute(World(now=t0, devices=[d], rates=table, day_plan=p, export_price_now=0.2, buyback_price=0.02, price_now=0.3, grid_w=300.0,
+                             settings=Settings(export_discharge=True))).reasons["a"]
+    assert "sold above 0.146 as nothing charges from the grid" in why(plan), why(plan)
+    sells[0] = 0.1
+    goal = Goal("g", frozenset(), 90, time(7))
+    for goals, schedules, days in (([goal], [], {}), ([], [ScheduleEntry("s", "a", time(1), time(5), Desired(Mode.CHARGE, 3000))], {}),
+                                   ([], [], {"2026-11-15": {"charged": 5.0, "grid": 4.0}})):
+        c.goals, c.schedules, c.ledger = goals, schedules, Ledger(days)
+        plan = c._day_plan(table, t0, act)
+        assert plan.export_now_w > 0 and plan.sell_above == plan.threshold, (goals, schedules, days)
+    assert "buying back costs 0.020" in why(plan)
+    c.goals, c.schedules = [Goal("g", frozenset(), 90, time(7), source="solar")], []
+    for days, want in (({"2026-11-15": {"charged": 20.0, "grid": 2.0}}, False), ({"2026-11-15": {"charged": 2.0, "grid": 0.9}}, False),
+                       ({"2026-11-01": {"charged": 5.0, "grid": 5.0}}, False), ({"2026-11-18": {"charged": 5.0, "bought": 0.4}}, True), ({}, False)):
+        c.ledger = Ledger(days)
+        assert c._refills(t0) is want, days
+    lg = Ledger()
+    lg.add("2026-11-18", "a", 4.0, 0.5, 0.0, 0.0, 0.1, 0.0, 4.0)
+    assert lg.days["2026-11-18"]["grid"] == 2.0 and lg.refilled("2026-11-18")
+
+
 def test_the_day_plan_leaves_the_reserve_out_of_what_it_plans_with():
     """#710: energy below a dull day's, frost or backup reserve is never discharged, so it is not there to plan with."""
     from datetime import datetime, timedelta, timezone

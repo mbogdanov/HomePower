@@ -85,6 +85,7 @@ class PricesMixin:
         adapters: list[DeviceAdapter]
         alerts: AlertTracker
         day_plan: Any
+        ledger: Any
         hass: HomeAssistant
         health: Health
         profile: LoadProfile
@@ -610,7 +611,13 @@ class PricesMixin:
         export_at = (lambda t: self._export_price_now(rates, t)) if s.engine.export_discharge else None
         return plan_day(now, imp, export_at, lambda t, h: self.profile.expected_wh(t, h, guess=True), budget, export_w, self._wear(rates),
                         horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=self._plan_export_limit(actuals),
-                        round_trip=self._round_trip())
+                        round_trip=self._round_trip(), refill=not s.engine.export_discharge or self._refills(now))
+
+    def _refills(self, now: datetime) -> bool:
+        """Does something charge the batteries from the grid: a goal due soon, a charge schedule, or (told elsewhere) what they
+        did this last week? If not, energy sold is not bought back at the cheapest price (#914)."""
+        due, charging = self._grid_refills(now)
+        return bool(due) or charging or self.ledger.refilled(now.strftime("%Y-%m-%d"))
 
     def _x1_export_limit(self, actuals: dict[str, Any]) -> float | None:
         """The tightest export limit an Anker X1 that measures the whole house reports in itself (an installer's grid-code
@@ -629,14 +636,20 @@ class PricesMixin:
     def _plan_horizon(self, now: datetime) -> float:
         """How far the day plan may look (core/dayplan.plan_horizon_h): past 24 hours only up to the first time a goal refills
         the batteries from the grid, and not at all while a charge schedule may."""
-        from .core.dayplan import MAX_HORIZON_H, plan_horizon_h
+        from .core.dayplan import plan_horizon_h
+
+        return plan_horizon_h(now, *self._grid_refills(now))
+
+    def _grid_refills(self, now: datetime) -> tuple[list[datetime], bool]:
+        """When goals next charge the batteries from the grid (within the longest look-ahead), and whether a schedule does."""
+        from .core.dayplan import MAX_HORIZON_H
         from .core.goals import next_deadline
         from .core.models import Mode
 
         goals = list(getattr(self, "goals", []) or []) + [g for g in [self._event_goal(now)] if g is not None]
         refills = [d for g in goals if g.enabled and g.source != "solar" and (d := next_deadline(g, now, int(MAX_HORIZON_H))) is not None]
         charging = any(e.enabled and e.desired.mode is Mode.CHARGE and e.source != "solar" for e in getattr(self, "schedules", []) or [])
-        return plan_horizon_h(now, refills, charging)
+        return refills, charging
 
     def _grid_event_on(self) -> bool:
         """Is a demand-flexibility event running (a saving session)? Any of the chosen entities on: a binary sensor, a calendar
