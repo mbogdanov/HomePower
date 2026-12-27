@@ -662,26 +662,27 @@ def _compute(w: World, show_watched: bool = False) -> Result:
 
     # ---- 3b. a battery on its own control follows the house, and would run the car as well, or go below a reserve kept for a
     # dull day or a frosty night: held while such a load is busy (#843) and at that reserve (#844). Not with solar to spare (it
-    # goes into the battery), nor while it charges itself; not with the grid down. The same while the car charges in an Intelligent
-    # Octopus dispatch: a little sun on its panels was enough for it to empty itself into the car (#927).
-    car = w.dispatching and not w.grid_event
-    if "discharge" in w.load_blocks or w.reserve_floor_pct or car:
+    # goes into the battery), nor while it charges itself; not with the grid down.
+    def feeds_load(d: DevIn) -> bool:
+        """Left to its own control it would power the house, and whatever runs in it, from its store (not take in spare solar)."""
+        is_held = d.commanded is Mode.HOLD
+        # (held, its own panels may still charge it: that is no reason to let it go, and hold it again the next cycle)
+        flow = meter_net_w(d.actual) if is_held else d.actual.power_w or 0.0
+        return is_held or flow < -50 if before is None else flow <= 50 and before > (-150 if is_held else 50)
+    if "discharge" in w.load_blocks or w.reserve_floor_pct:
         for d in w.devices:
             did, caps, wanted = d.config.device_id, d.config.caps, res.wants.get(d.config.device_id)
             if (wanted is not None and (wanted.mode is not Mode.AUTO or res.reasons[did] in ("manual override", "backup reserve"))
                     or not d.controllable or not d.actual.online or d.actual.off_grid or Mode.HOLD not in caps.supported_modes):
                 continue
             is_held, soc = d.commanded is Mode.HOLD, d.actual.soc
-            # (held, its own panels may still charge it: that is no reason to let it go, and hold it again the next cycle)
-            flow = meter_net_w(d.actual) if is_held else d.actual.power_w or 0.0
             reserve = (w.reserve_floor_pct > caps.min_soc and soc is not None        # (released a little higher than it is held)
                        and soc < w.reserve_floor_pct + BACKUP_MARGIN + (1 if is_held else 0))
-            if "discharge" not in w.load_blocks and not reserve and not car:
+            if "discharge" not in w.load_blocks and not reserve:
                 continue
-            if is_held or flow < -50 if before is None else flow <= 50 and before > (-150 if is_held else 50):
+            if feeds_load(d):
                 res.wants[did] = Desired(Mode.HOLD)
-                res.reasons[did] = (LOAD_REASON if "discharge" in w.load_blocks else f"held: {DISPATCH_REASON}" if car
-                                    else f"held at the reserve of {w.reserve_floor_pct}%")
+                res.reasons[did] = LOAD_REASON if "discharge" in w.load_blocks else f"held at the reserve of {w.reserve_floor_pct}%"
 
     # ---- 4. grid guards for batteries nobody has instructed (not on a reading too old to steer by: stuck on export, the
     # export guard would charge from the grid for good; on import, peak shaving would discharge to the floor)
@@ -768,7 +769,8 @@ def _compute(w: World, show_watched: bool = False) -> Result:
 
     for d in w.devices:
         did, caps = d.config.device_id, d.config.caps
-        solar_about = sun_about(d)
+        # (a little sun is no reason to let it empty itself into the car, #927)
+        solar_about = sun_about(d) and not (w.dispatching and not d.actual.off_grid and feeds_load(d))
         if (did in res.wants or not d.controllable or not d.actual.online or Mode.HOLD not in caps.supported_modes
                 or solar_about and (bought is None or bought < (-50 if d.release_pending else 50)) or w.grid_event):     # during a grid event stored energy is meant to be used, not held
             continue
@@ -778,7 +780,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
             # It is charging itself from the cheap rate (its own time-of-use setting): stop at the room-for-solar level.
             res.wants[did], res.reasons[did] = Desired(Mode.HOLD), f"stopped at {ceiling}% to leave room for solar"
             continue
-        if not solar_about and w.dispatching and d.actual.soc is not None and (d.actual.power_w or 0) <= 50:
+        if not solar_about and w.dispatching and d.actual.soc is not None and (d.commanded is Mode.HOLD or (d.actual.power_w or 0) <= 50):
             # the car charges at the cheap rate, and so does the house: keep the stored energy for when it is dear again (a battery
             # charging itself, from its own cheap-rate setting or its panels, is left to it: Hold would stop that)
             res.wants[did], res.reasons[did] = Desired(Mode.HOLD), f"held: {DISPATCH_REASON}"

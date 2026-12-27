@@ -91,6 +91,11 @@ def test_a_little_sun_does_not_let_a_battery_empty_itself_into_the_car():
     assert reason(1500.0, 2000.0, 7000.0)[0] is None                       # its panels are charging it: left to it
     assert reason(0.0, 300.0, -900.0, held=True)[0] is not Mode.HOLD       # spare solar going out: it may take that in
     assert reason(-3000.0, 300.0, 4000.0, grid_event=True)[0] is not Mode.HOLD      # a saving session wants the stored energy
+    # keeping the house under its import limit still comes first
+    d = replace(_dev("a", power=-3000.0), has_solar=True)
+    d = replace(d, actual=replace(d.actual, pv_w=300.0))
+    r = compute(World(now=T, devices=[d], grid_w=6000.0, dispatching=True, settings=Settings(import_limit_w=5000, peak_shaving=True)))
+    assert r.reasons["a"] == "peak shaving"
     # ...and one that cannot be told to discharge is handed to its own control for it, not held for the car
     d = _dev("a", power=0.0)
     caps = replace(d.config.caps, supported_modes=frozenset({Mode.AUTO, Mode.HOLD}))
