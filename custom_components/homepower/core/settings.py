@@ -84,14 +84,25 @@ class SettingsError(ValueError):
     pass
 
 
+# 23:30, 23.30, 23:30:00, 2330, 7, 7pm, 7:30 a.m.
+_TIME_RX = re.compile(r"(\d{1,2})(?:[:.](\d{1,2})(?:[:.]\d{1,2}(?:\.\d+)?)?|(\d\d))?\s*(?:([ap])\.?m\.?)?", re.ASCII)
+
+
 def _t(v: str) -> time | None:
     if not v:
         return None
     try:
-        h, m = str(v).strip().replace(".", ":").split(":")[:2]          # 23.30 as well as 23:30
-        if (int(h), int(m)) == (24, 0):
+        got = _TIME_RX.fullmatch(str(v).strip().lower())
+        if got is None:
+            raise ValueError("not a time")
+        h, m, half = int(got[1]), int(got[2] or got[3] or 0), got[4]
+        if half:                                                        # 4pm, 7:30 am: 12am is midnight, 12pm noon (#942)
+            if not 1 <= h <= 12:
+                raise ValueError("not an hour of am or pm")
+            h = h % 12 + (12 if half == "p" else 0)
+        elif (h, m) == (24, 0):
             return time(0, 0)                                           # the end of the day, as people write it
-        return time(int(h), int(m))
+        return time(h, m)
     except (ValueError, TypeError) as e:
         raise SettingsError(f"'{v}' is not a time (HH:MM)") from e
 
@@ -156,6 +167,8 @@ def parse_windows(v: str, same_ok: bool = False) -> list[tuple[time, time]]:
         bits = re.split(r"\s*(?:-|–|—|\bto\b)\s*", part, flags=re.IGNORECASE)        # 13:00-16:00, 13:00 to 16:00
         if len(bits) != 2:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
+        if len({bool(re.search(r"m\.?$", b.strip(), re.IGNORECASE)) for b in bits}) == 2:
+            raise SettingsError(f"'{part}' has am or pm on one end only: give it on both, such as 4pm-7pm")       # (4-7pm: not guessed)
         a, b = _t(bits[0].strip()), _t(bits[1].strip())
         if a is None or b is None:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")

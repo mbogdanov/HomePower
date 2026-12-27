@@ -535,7 +535,8 @@ Prices are needed for goals, savings and the cheap-rate features. Any of these w
   day or so is recorded, so a Glow's rate alone is enough to plan with; what you type always wins.
 - **A simple two-rate tariff:** type the standard rate, the cheap rate and when the cheap rate starts and ends. Quick-fill
   buttons cover Octopus Go, Intelligent Octopus Go, Economy 7, 23:30 - 07:30 and Cosy Octopus.
-- **Several cheap periods a day:** add more windows, for example `13:00-16:00, 22:00-00:00`.
+- **Several cheap periods a day:** add more windows, for example `13:00-16:00, 22:00-00:00`
+  (`1pm-4pm`, `1300-1600` and `13-16` are read too).
 - **A peak rate too** (optional, #421): tariffs such as Octopus Flux, Cosy and 100Green have a third, dearer rate at the
   busiest time of day. Type the peak rate and its hours (for example `16:00-19:00`); the *Octopus Flux* quick-fill
   button fills Flux's cheap and peak hours. The peak half-hours are priced at the peak rate, so charging and *keep stored
