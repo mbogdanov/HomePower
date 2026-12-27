@@ -1710,6 +1710,7 @@ export default {
  "plan.line_now": "Line = now",
  "plan.loading": "Loading…",
  "plan.looking_hours_ahead_tomorrow_s_prices": "(looking {p0} hours ahead: tomorrow's prices are known and no goal or schedule charges before then)",
+ "plan.manual_override_words": "a manual override",
  "plan.manufacturer_protection_is_active": "manufacturer protection is active",
  "plan.max": " · max ",
  "plan.max_total_charge_power_for_this": "Max total charge power for this goal (W, optional)",

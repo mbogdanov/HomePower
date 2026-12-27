@@ -100,6 +100,12 @@ async def main():
     # diagnostics, preview, test_control, energy, savings views
     diag = coord.diagnostics()["garage"]
     print("diag     :", diag["driver"], diag["online"], diag["word_order"], diag["connection"])
+    from custom_components.homepower.core.models import Desired as _De, Mode as _Mo
+    coord.set_override(["garage"], _De(_Mo.CHARGE, 900), 200)       # running: it is what happens next, whatever the schedules say (#949)
+    first = coord.preview_view(24)["segments"]["garage"][0]
+    assert (first["mode"], first["power_w"], first["source"]) == ("charge", 900, "manual override"), first
+    assert first["end"] == coord.overrides["garage"][1].isoformat(), first
+    coord.clear_override(["garage"])
     pv = coord.preview_view(24)
     print("preview  :", list(pv), len(pv["conflicts"]))
     res = await coord.test_control("garage")

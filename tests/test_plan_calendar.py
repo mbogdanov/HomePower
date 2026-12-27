@@ -20,7 +20,8 @@ PREVIEW = {
                        {"start": iso(4), "end": "x", "mode": "charge"}],
                  "b": [{"start": iso(0), "end": iso(2), "mode": "charge", "power_w": 0, "source": "schedule Sunny", "via": "solar"},
                        {"start": iso(2), "end": iso(3), "mode": "discharge", "power_w": None, "shared_w": 1500, "source": "schedule Evening", "via": ""},
-                       {"start": iso(3), "end": iso(4), "mode": "charge", "power_w": 700, "source": "schedule Top-up", "via": "both"}]},
+                       {"start": iso(3), "end": iso(4), "mode": "charge", "power_w": 700, "source": "schedule Top-up", "via": "both"},
+                       {"start": iso(7), "end": iso(8), "mode": "hold", "power_w": None, "source": "manual override", "via": ""}]},
     "events": [{"start": iso(5), "end": iso(6)}, {"start": iso(6), "end": iso(7)}, {"start": "?", "end": iso(7)}],
 }
 
@@ -37,6 +38,7 @@ def test_events():
     b_charges = sorted(e.description for e in ev if e.summary == "b: charge")
     assert b_charges == ["b is planned to charge at 700 W from solar and the grid (schedule Top-up)",
                          "b is planned to charge from spare solar only (schedule Sunny)"], b_charges
+    assert d["b: hold"] == "b is planned to hold (manual override)"
     assert len({e.uid for e in ev}) == len(ev) and ev == sorted(ev, key=lambda e: (e.start, e.summary))
     assert plan_events({}, {}) == []
 

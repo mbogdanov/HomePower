@@ -406,7 +406,7 @@ class ReportsMixin:
         cfgs = {a.config.device_id: self._effective_config(a.config) for a in self.adapters}
         kw = dict(condition_ok=self._condition_ok, away=self.away,
                   does=lambda did, e: carries_out(cfgs[did].caps, self._has_solar(cfgs[did]), e))
-        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, **kw)
+        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, overrides=self.overrides, **kw)
         unit = self._unit(self._rates())
         return {
             "segments": {d: [{"start": s.start.isoformat(), "end": s.end.isoformat(), "mode": s.mode,

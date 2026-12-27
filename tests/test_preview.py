@@ -84,3 +84,22 @@ def test_a_clash_is_two_schedules_asking_for_different_things():
     never, only_hold = (lambda did, e: False), (lambda did, e: e.desired.mode is Mode.HOLD)
     assert not clash({}, {"mode": Mode.HOLD}, never)
     assert clash({}, {"mode": Mode.HOLD}, only_hold)                                          # (the first wins: it may do nothing)
+
+
+@pytest.mark.parametrize("day", [date(2026, 12, 23), date(2026, 10, 24), date(2026, 3, 28)])
+def test_a_manual_override_comes_before_the_schedules_until_it_ends(day):
+    """#949: also while the clocks change under it; an override to the battery's own control is a gap, and others keep their plan."""
+    tz = ZoneInfo("Europe/London")
+    now = datetime.combine(day, time(22, 10), tz)
+    until = (now.astimezone(timezone.utc) + timedelta(hours=5, minutes=7)).astimezone(tz)
+    rows = [entry("s", time(22), time(9), Mode.HOLD)]
+    got = preview(rows, ["a", "b", "c"], now, hours=8, overrides={"a": (Desired(Mode.CHARGE, 700), until), "b": (Desired(Mode.AUTO), until)})
+    end = now.astimezone(timezone.utc) + timedelta(hours=8)
+
+    def spans(did):
+        return [(s.start.astimezone(timezone.utc), s.end.astimezone(timezone.utc), s.mode, s.power_w, s.source) for s in got[did]]
+    u, n = until.astimezone(timezone.utc), now.astimezone(timezone.utc)
+    after = (u, end, "hold", 1000, "schedule s")
+    assert spans("a") == [(n, u, "charge", 700, "manual override"), after]
+    assert spans("b") == [after]
+    assert spans("c") == [(n, end, "hold", 1000, "schedule s")]

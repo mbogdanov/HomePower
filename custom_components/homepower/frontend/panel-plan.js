@@ -540,7 +540,8 @@ export default (U) => {
   _planWords(pv) {
     const hm = (iso) => new Date(iso).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" }));
     const room = (this.live.solar_room || {}), rb = room.batteries || {};
-    const why = (src) => src === "goal plan" ? _t("plan.to_reach_a_goal_in_the") : src.startsWith("schedule ") ? _t("plan.schedule", { p0: src.slice(9) }) : src;
+    const why = (src) => src === "goal plan" ? _t("plan.to_reach_a_goal_in_the") : src.startsWith("schedule ") ? _t("plan.schedule", { p0: src.slice(9) })
+      : src === "manual override" ? _t("plan.manual_override_words") : src;
     const items = this.data.devices.map((d) => {
       const { segs: all, app } = this._planSegs(d, pv), segs = all.filter((sg) => Date.parse(sg.end) > Date.now());
       const lines = segs.map((sg) => {
