@@ -263,7 +263,7 @@ a{color:var(--hp-auto)}
 .seg2{container-type:inline-size}.seg2 .sg-n{margin-right:4px}.seg2 .sg-l{overflow:hidden;text-overflow:ellipsis}@container (max-width:105px){.seg2 .sg-n{display:none}}@container (max-width:62px){.seg2 .sg-m{display:none}}@container (max-width:36px){.seg2 .sg-p,.seg2 .sg-l{display:none}}
 .rule{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;align-items:end;margin:6px 0}
 .steps div{padding:3px 0}.ok{color:var(--hp-ok)}.bad{color:var(--hp-err)}
-@media(max-width:600px){.plot-x span:nth-child(2),.plot-x span:nth-child(4){display:none}.tl .row,.axis{grid-template-columns:80px 1fr}.tl .nm{font-size:12px}.two,.three{grid-template-columns:1fr}.seg-pick{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.plot-x span:nth-child(2),.plot-x span:nth-child(4){display:none}.tl .row,.axis{grid-template-columns:80px 1fr}.tl .nm{font-size:12px}.two,.three{grid-template-columns:1fr}.three>.f{grid-column:auto!important}.seg-pick{grid-template-columns:repeat(2,1fr)}}
 `;
 
 

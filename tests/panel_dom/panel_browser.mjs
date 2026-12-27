@@ -244,6 +244,11 @@ const narrow = await page.evaluate(async () => {
   p._closeModal(); p.data = keep; p._lastHtml = null; p._render();
   return out;
 });
+const widths = await page.evaluate(() => {
+  const p = window.__panel; p._batteryModal(p.data.devices.find((d) => d.kind.startsWith("anker")) || p.data.devices[0], false);
+  const w = ["c-host", "c-port"].map((id) => Math.round(p.shadowRoot.getElementById(id).getBoundingClientRect().width)); p._closeModal(); return w;
+});
+must("narrow phone: the address and port boxes are the same width (#977)", widths[0] === widths[1] && widths[0] > 100, widths.join());
 must("narrow phone: long sensor names wrap (#977)", !narrow.length, narrow.join(", "));
 await page.setViewportSize({ width: 390, height: 844 });
 
