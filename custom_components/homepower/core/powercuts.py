@@ -133,7 +133,9 @@ def _text(v: Any) -> str:
     """A message as plain text: tags out, line breaks as spaces, not endless."""
     t = html.unescape(re.sub(r"<[^>]*>", " ", str(v or "")))
     t = re.sub(r"\s+", " ", t).strip()
-    return t if len(t) <= MESSAGE_LEN else t[:MESSAGE_LEN - 1].rstrip() + "…"
+    if len(t) <= MESSAGE_LEN:
+        return t
+    return t[:MESSAGE_LEN - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"      # (never in the middle of a word)
 
 
 def _count(*vals: Any) -> int | None:

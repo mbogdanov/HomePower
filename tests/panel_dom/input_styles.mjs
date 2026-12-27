@@ -29,5 +29,6 @@ for (const sel of [".hint", "p.sub", "div.sub"]) {
 }
 if (!/,textarea\{/.test(css)) bad.push("textarea has not the boxes' style");      // (a white box in a dark theme, #959)
 if (!/\.empty \.btn ha-icon\{--mdc-icon-size:20px;opacity:1\}/.test(sheet)) bad.push("a button on an empty page has the page's big faded icon");      // (#961)
+if (!/button\.btn,a\.btn\{[^}]*vertical-align:middle\}/.test(sheet)) bad.push("a button with an icon sits higher than one without");      // (#967)
 console.log(bad.length || n < 80 ? `FAILED (${n} inputs): ${bad.join(", ")}` : `OK: ${n} inputs, all styled`);
 process.exit(bad.length || n < 80 ? 1 : 0);

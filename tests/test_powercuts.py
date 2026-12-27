@@ -46,6 +46,8 @@ def test_times():
 def test_words_and_counts():
     assert pc._text("Sorry.<br/><br/>Call &amp; quote <a href='x'>it</a>") == "Sorry. Call & quote it"
     assert len(pc._text("x" * 5000)) == pc.MESSAGE_LEN and pc._text("x" * 5000).endswith("…")
+    cut = pc._text("we're aiming, " * 500)                  # cut between two words, not inside one (#967)
+    assert cut.endswith(("we're…", "aiming…")) and pc.MESSAGE_LEN - 10 < len(cut) <= pc.MESSAGE_LEN
     assert pc._count("0", "15") == 15 and pc._count(None, "x", 0) is None
 
 

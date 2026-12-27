@@ -57,10 +57,10 @@ export default (U) => {
       return `<div class="card"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="${m.supply === "gas" ? "mdi:meter-gas" : "mdi:meter-electric"}"></ha-icon><b>${esc(m.name)}</b>${m.available ? "" : ` <span class="chip warn">${_t("ihd.no_data_yet")}</span>`}</div>
         <div class="chips">${chips.join("")}</div><table class="kv" style="margin-top:8px;font-size:13px">${rows.join("")}</table></div>`;
     }).join("");
-    const points = (g.meter_points || []).length ? `<div class="card" style="margin-top:12px"><h3>${_t("ihd.meter_points")}</h3><table class="kv" style="font-size:13px">${g.meter_points.map((p) =>
+    const points = (g.meter_points || []).length ? `<div class="card" style="margin-top:12px"><h2>${_t("ihd.meter_points")}</h2><table class="kv" style="font-size:13px">${g.meter_points.map((p) =>
       `<tr><th scope="row">${esc(p.kind)}${p.meter ? " · " + esc(p.meter) : ""}</th><td>${p.verified ? _t("ihd.verified") : _t("ihd.not_verified")}${p.valid_until ? " · " + _t("ihd.data_may_be_read_until") + " " + when(p.valid_until, this._tzOpt()) : ""}</td></tr>`).join("")}</table>
       ${hint(_t("ihd.the_meter_point_numbers_are_on"))}</div>` : "";
-    const displays = (g.displays || []).length ? `<div class="card" style="margin-top:12px"><h3>${_t("ihd.glow_displays")}</h3><table class="kv" style="font-size:13px">${g.displays.map((d) =>
+    const displays = (g.displays || []).length ? `<div class="card" style="margin-top:12px"><h2>${_t("ihd.glow_displays")}</h2><table class="kv" style="font-size:13px">${g.displays.map((d) =>
       `<tr><th scope="row">${esc(d.name)}</th><td>${d.online == null ? "–" : d.online ? `<span style="color:var(--hp-ok)">${_t("ihd.online")}</span>` : `<span style="color:var(--hp-warn)">${_t("ihd.offline")}</span>`} · ${_t("ihd.last_seen")} ${when(d.last_seen, this._tzOpt())}</td></tr>`).join("")}</table></div>` : "";
     const none = g.status === "ok" && !(g.meters || []).length ? `<div class="card empty"><h3>${_t("ihd.no_smart_meters_on_this_account")}</h3>${_t("ihd.check_in_the_bright_app_that")}</div>` : "";
     return head + take + top + this._tariffBandsCard() + acct + none + `<div class="grid g-cards">${meters}</div>` + points + displays + this._hwView() + this._tbView() + this._geoView() + this._octoView() + this._n3View() + this._ihdMore();
@@ -360,7 +360,7 @@ export default (U) => {
     return `<div class="card" style="margin-top:12px"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="mdi:tablet-dashboard"></ha-icon><b>${_t("ihd.cham_title")}</b></div>
       <p>${_t("ihd.cham_intro")}</p>${used.length ? `<p class="sub">${_t("ihd.cham_in_use", { p0: used.join(" · ") })}</p>` : ""}
       ${btns ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${btns}</div>` : ""}</div>
-      <div class="card" style="margin-top:12px"><h3>${_t("ihd.other_in_home_displays")}</h3>
+      <div class="card" style="margin-top:12px"><h2>${_t("ihd.other_in_home_displays")}</h2>
       <p>${_t("ihd.only_glow_and_homewizard_so_far")}</p></div>`;
   },
 
