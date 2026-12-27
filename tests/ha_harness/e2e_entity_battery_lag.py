@@ -123,6 +123,10 @@ async def main():
         # one that can only be read (EcoFlow through EcoFlow-Cloud): said, whatever is allowed, and nothing sent (#944)
         await mgr.save_device({"device_id": "delta", "name": "Delta", "kind": "ecoflow_cloud_delta_pro_3", "capacity_wh": 4000, "max_charge_w": 2000,
                                "max_discharge_w": 2000, "control_enabled": True, "entities": {"soc": "sensor.soc"}})
+        await mgr.save_schedule({"id": "all", "start": "00:00", "end": "23:59", "mode": "discharge", "device_ids": []})
+        seen = coord.preview_view(24)["segments"]          # (left alone, so not in the plan either, #945)
+        assert not seen["delta"] and seen["solis"], seen
+        await mgr.delete_schedule("all")
         res = await coord.test_control("delta")
         assert not res["ok"] and len(res["steps"]) == 1 and "read only" in res["steps"][0]["detail"] and not inv.sent, res
     finally:

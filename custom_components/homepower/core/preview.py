@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from .models import Mode
+from .models import Capabilities, Mode
 from .planner import Alloc
 from .schedule import ScheduleEntry, resolve_entry
 
@@ -47,17 +47,30 @@ def _steps(start: datetime, hours: int, step_min: int, cuts: list[datetime] | No
         t = nxt
 
 
+def carries_out(caps: Capabilities, has_solar: bool | None, e: ScheduleEntry) -> bool:
+    """Will this battery be told anything by this schedule? One that cannot do its mode on command is left alone (as
+    core/engine.py does), but for spare solar only: there Hold does, letting its own panels charge it (#945)."""
+    if (e.desired.mode is Mode.CHARGE and e.source == "solar" and (Mode.CHARGE not in caps.supported_modes or not caps.power_control)
+            and Mode.HOLD in caps.supported_modes):
+        return has_solar is not False
+    return e.desired.mode in caps.supported_modes
+
+
 def preview(
     schedules: list[ScheduleEntry], device_ids: list[str], start: datetime, hours: int = 24, step_min: int = 15,
     condition_ok: Callable[[str], bool] | None = None, away: bool = False, allocs: list[Alloc] | None = None,
+    does: Callable[[str, ScheduleEntry], bool] | None = None,
 ) -> dict[str, list[Segment]]:
-    """Per battery, merged segments of schedule (or planned goal) behaviour. Gaps mean 'no instruction'."""
+    """Per battery, merged segments of schedule (or planned goal) behaviour. Gaps mean 'no instruction'. `does`: whether a
+    battery is told anything by a schedule (carries_out)."""
     out: dict[str, list[Segment]] = {d: [] for d in device_ids}
     for t, nxt in _steps(start, hours, step_min, _cuts(schedules, start, hours)):
         for did in device_ids:
             e = resolve_entry(schedules, did, t, condition_ok, away)
             key: tuple[str, int | None, str, int | None, str] | None
-            if e is not None:
+            if e is not None and does is not None and not does(did, e):
+                key = None
+            elif e is not None:
                 shared = e.total_power_w if e.desired.mode in (Mode.CHARGE, Mode.DISCHARGE) else None
                 via = e.source if e.desired.mode is Mode.CHARGE else ""
                 key = (e.desired.mode.value, None if shared else e.desired.power_w, f"schedule {e.id}", shared or None, via)

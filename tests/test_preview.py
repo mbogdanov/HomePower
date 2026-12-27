@@ -43,3 +43,23 @@ def test_the_look_ahead_is_what_the_schedules_say_each_minute(zone, day):
             said = [x[2] for x in spans if x[0] <= t < x[1]]
             e = resolve_entry(entries, "a", t.astimezone(tz))
             assert said == ([f"schedule {e.id}"] if e else []), (zone, now, t, said, e)
+
+
+def test_the_look_ahead_shows_only_what_each_battery_will_be_told():
+    """#945: a schedule asking for what a battery cannot do on command leaves that battery alone, in the plan as in the engine."""
+    from core.engine import DevIn, World, compute
+    from core.models import Actual, Capabilities, DeviceConfig
+    from core.preview import carries_out
+    rnd, now, told = random.Random(945), datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc), set()
+    for _ in range(3000):
+        modes = frozenset({Mode.AUTO, *rnd.sample([Mode.CHARGE, Mode.HOLD, Mode.DISCHARGE], rnd.randrange(4))})
+        caps, solar = Capabilities(5000, 2000, 2000, 10, modes, power_control=rnd.random() < 0.5), rnd.choice([None, True, False])
+        e = ScheduleEntry(id="s", device_ids=frozenset(), start=time(11), end=time(13), desired=Desired(rnd.choice([Mode.CHARGE, Mode.HOLD, Mode.DISCHARGE]), 1000),
+                          source=rnd.choice(["grid", "solar", "both"]))
+        cfg = DeviceConfig("a", "a", "x", caps)
+        res = compute(World(now=now, devices=[DevIn(cfg, Actual(online=True, soc=50, power_w=0.0, mode=Mode.AUTO), has_solar=solar)], schedules=[e], grid_w=-1500))
+        does = lambda _did, x, c=caps, s=solar: carries_out(c, s, x)
+        shown = bool(preview([e], ["a"], now, hours=1, does=does)["a"])
+        assert shown == res.reasons.get("a", "").startswith("schedule 's'"), (e.desired.mode, e.source, sorted(modes), caps.power_control, solar, res)
+        told.add(shown)
+    assert told == {True, False} and preview([e], ["a"], now, hours=1)["a"]

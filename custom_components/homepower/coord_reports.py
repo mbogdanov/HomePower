@@ -22,7 +22,7 @@ from .core.models import Actual, battery_pv_used
 
 # said with the cover figure while a battery counted is not marked as powering the house in a power cut (#609)
 ASSUMES_HOUSE = "assuming the batteries can power the house in a power cut (a plug-in battery powers only its backup sockets)"
-from .core.preview import find_conflicts, preview as build_preview
+from .core.preview import carries_out, find_conflicts, preview as build_preview
 from .core.rates import to_main_units
 from .core.reserve import limits_shown
 from .core.report import charge_efficiency, ecoflow_report, hw_report_due
@@ -95,6 +95,7 @@ class ReportsMixin:
         _export_view: Any
         _forecast_by_day: Any
         _has_solar: Any
+        _effective_config: Any
         _house_load: Any
         _whole_draw: Any
         _solar_total: Any
@@ -403,7 +404,9 @@ class ReportsMixin:
         now = dt_util.now()
         ids = [a.config.device_id for a in self.adapters]
         kw = dict(condition_ok=self._condition_ok, away=self.away)
-        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, **kw)
+        cfgs = {a.config.device_id: self._effective_config(a.config) for a in self.adapters}
+        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs,
+                             does=lambda did, e: carries_out(cfgs[did].caps, self._has_solar(cfgs[did]), e), **kw)
         unit = self._unit(self._rates())
         return {
             "segments": {d: [{"start": s.start.isoformat(), "end": s.end.isoformat(), "mode": s.mode,
