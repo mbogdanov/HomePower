@@ -150,3 +150,16 @@ def test_a_charge_with_no_effect_when_nearly_full_is_not_counted_against_the_bat
         t.start("e", "charge", 9000.0 + i * 1000, "x", 40, 0)
         t.observe("e", 9700.0 + i * 1000, 40, 0, "hold")
     assert t.verdict("e") == "unreliable"
+
+
+def test_the_note_says_a_schedule_does_nothing_exactly_when_the_engine_leaves_the_battery_alone():
+    """#945: every set of modes, mode and source, against what the battery is then told."""
+    from itertools import product
+    from hp.core.models import Desired
+    from hp.core.preview import carries_out
+    from hp.core.schedule import ScheduleEntry
+    for own, mode, source in product(product((True, False), repeat=3), (Mode.CHARGE, Mode.HOLD, Mode.DISCHARGE), ("grid", "solar", "both")):
+        modes = frozenset({Mode.AUTO, *(m for m, on in zip((Mode.CHARGE, Mode.HOLD, Mode.DISCHARGE), own) if on)})
+        e = ScheduleEntry("s", frozenset(), time(1), time(2), Desired(mode, 1000), source=source)
+        said = schedule_warnings({"mode": mode.value, "power_w": 1000, "source": source}, [{"device_id": "a", "name": "A", "supported_modes": [m.value for m in modes]}])
+        assert any("will not do anything" in x for x in said) == (not carries_out(Capabilities(5000, 2000, 2000, 10, modes), None, e)), (modes, mode, source, said)

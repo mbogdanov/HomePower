@@ -622,8 +622,9 @@ class ReportsMixin:
                 # while reads have only failed for a short time (another Modbus client may hold the battery) the last reading is shown
                 act, want, link = self.shown_actual(did) or st.actual, st.desired, self.link(did)
                 stale = link == "stale" and act is not None and act.online
-                active = [s.id for s in self.schedules if s.applies(did, now)
-                          and (not s.condition_entity or self._condition_ok(s.condition_entity))]
+                cfg = self._effective_config(a.config)
+                active = [s.id for s in self.schedules if s.applies(did, now) and s.present(self.away)
+                          and (not s.condition_entity or self._condition_ok(s.condition_entity)) and carries_out(cfg.caps, self._has_solar(cfg), s)]
                 ov = self.overrides.get(did)
                 out[did] = {
                     "online": bool(act and act.online),

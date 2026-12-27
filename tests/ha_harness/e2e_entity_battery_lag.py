@@ -126,7 +126,14 @@ async def main():
         await mgr.save_schedule({"id": "all", "start": "00:00", "end": "23:59", "mode": "discharge", "device_ids": []})
         seen = coord.preview_view(24)["segments"]          # (left alone, so not in the plan either, #945)
         assert not seen["delta"] and seen["solis"], seen
+        await mgr.save_schedule({"id": "gone", "start": "00:00", "end": "23:59", "mode": "charge", "device_ids": [], "presence": "away"})
+        now_on = {k: v["active_schedules"] for k, v in coord.view()["devices"].items()}      # (at home: the away one is not on)
+        assert now_on["delta"] == [] and now_on["solis"] == ["all"], now_on
+        await mgr.set_away(True)
+        assert coord.view()["devices"]["solis"]["active_schedules"] == ["all", "gone"]
+        await mgr.set_away(False)
         await mgr.delete_schedule("all")
+        await mgr.delete_schedule("gone")
         res = await coord.test_control("delta")
         assert not res["ok"] and len(res["steps"]) == 1 and "read only" in res["steps"][0]["detail"] and not inv.sent, res
     finally:

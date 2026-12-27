@@ -91,7 +91,8 @@ def schedule_warnings(s: dict[str, Any], devices: list[dict[str, Any]]) -> list[
         if d.get("control_enabled") is False:
             continue
         modes = set(d.get("supported_modes") or [])
-        if mode in ("charge", "discharge", "hold") and modes and mode not in modes:
+        # (spare solar only: Hold does for one that cannot be told to charge, its own panels go on charging it, #945)
+        if mode in ("charge", "discharge", "hold") and modes and mode not in modes and not (mode == "charge" and s.get("source") == "solar" and "hold" in modes):
             out.append(f"{_name(d)} cannot {mode} on command, so this schedule will not do anything to it.")
         elif mode == "charge" and d.get("power_control") is False and s.get("power_w"):
             out.append(f"{_name(d)} picks its own charge rate, so the power you set is ignored: it charges at its own speed and stops at the target.")

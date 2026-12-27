@@ -98,7 +98,7 @@ def find_conflicts(
         for did in device_ids:
             hits = [
                 e for e in schedules
-                if e.applies(did, t) and (e.presence == "any" or (e.presence == "away") == away)
+                if e.applies(did, t) and e.present(away)
                 and (not e.condition_entity or condition_ok is None or condition_ok(e.condition_entity))
             ]
             if len(hits) < 2:
