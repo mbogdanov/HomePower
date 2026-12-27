@@ -121,6 +121,20 @@ await pick("goodwe");
 must("GoodWe: its mode names", root.getElementById("mm-hold") && root.getElementById("b-invchk"));
 must("GoodWe: its power is + discharging, so the box for that starts ticked (#763)", root.getElementById("b-invchk").checked);
 
+// a field's list of entities is filled when the field is entered (#935); only devices that have entities are offered (#934)
+{
+  const was = el._hass, name = (n) => ({ state: "1", attributes: { friendly_name: n } });
+  el._hass = { ...was, states: { "sensor.gw_soc": name("SoC"), "sensor.other": name("Other"), "select.gw_mode": name("Mode") },
+    entities: { "sensor.gw_soc": { entity_id: "sensor.gw_soc", device_id: "gw" } }, devices: { gw: { id: "gw", name: "GoodWe" }, bare: { id: "bare", name: "Bare" } } };
+  await pick("goodwe");
+  const opts = (id) => [...root.getElementById(id).querySelectorAll("option")].map((o) => o.value).filter(Boolean).join();
+  must("only a device with entities can be auto-filled from", opts("b-devsel") === "gw", opts("b-devsel"));
+  must("no list of entities is drawn before its field is entered", ["dl-soc", "dl-power", "dl-mode"].every((id) => opts(id) === ""));
+  root.getElementById("e-soc").focus();
+  must("entering the field lists the entities of its kind", opts("dl-soc") === "sensor.gw_soc,sensor.other" && opts("dl-power") === "", opts("dl-soc"));
+  el._hass = was;
+}
+
 // a power entity in kW is shown in W, and the grid figure only ever comes from the server (the meter may be a kWh counter)
 el.hass = { ...el._hass, states: { "sensor.p": { state: "-1.25", attributes: { unit_of_measurement: "kW" } }, "sensor.kwh": { state: "8123", attributes: { unit_of_measurement: "kWh" } } } };
 const kw = el._reading({ device_id: "x", entities: { power: "sensor.p" } });
