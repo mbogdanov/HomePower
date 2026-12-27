@@ -23,6 +23,8 @@ ROUND_TRIP = 0.85             # energy back out of a battery for each unit put i
 CHARGE_EFF = 0.9              # what is left of a kWh of spare solar once it has been stored
 DEFAULT_LOAD_W = 400.0        # the house's draw where its usual use has not been learned yet
 MIN_CHUNK_WH = 10.0
+NO_REFILL_SHARE = 0.5         # nothing charges from the grid: sold only for more than this share of the average price (measured on 120 days of
+#                               real Agile prices: 0.5 to 0.8 alike, up to 11 pounds better than by the cheapest price; #914)
 NOW_FIRST = 1.002             # selling now counts for this much more than later: no stopping and starting between equals
 BASE_HORIZON_H = 24.0         # how far ahead the plan looks at least (where prices are known)
 MAX_HORIZON_H = 48.0          # and at most, when tomorrow's prices are out and nothing refills the batteries from the grid sooner
@@ -65,6 +67,7 @@ class DayPlan:
     until: datetime | None = None      # the cheapest coming import slot: the plan covers the time up to it
     budget_wh: float = 0.0
     threshold: float = 0.0             # a kWh must be worth more than this to be used (buying it back, losses, wear)
+    sell_above: float = 0.0            # and more than this to be sold (higher where nothing charges the batteries from the grid)
     export_now_w: int = 0
     hold_now: bool = False
     room_wh: float | None = None       # what more stored energy could still earn clearly more with than going out now (None: selling now does not pay)
@@ -109,12 +112,13 @@ def _export_value(p: PlanSlot, house_cap_w: float, export_max_w: float, out_cap_
 def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[[datetime], float | None] | None,
              usage_wh: Callable[[datetime, float], float | None] | None, budget_wh: float, export_max_w: float,
              wear: float = 0.0, horizon_h: float = 24.0, discharge_max_w: float | None = None,
-             export_limit_w: float | None = None, round_trip: float = ROUND_TRIP) -> DayPlan | None:
+             export_limit_w: float | None = None, round_trip: float = ROUND_TRIP, refill: bool = True) -> DayPlan | None:
     """`import_slots`: price slots (main units) covering at least now..now+horizon. `export_max_w`: the discharge power of the
     batteries that can be told to export; `discharge_max_w`: of all the batteries (what can run the house; None = no limit).
     `export_limit_w`: the house's export limit (None = none, 0 = no export at all): what can go out to the grid in a half-hour beyond the house's
     load, whatever the batteries' power, so a limited half-hour is not given more energy than can leave (#686). `round_trip`: the
-    batteries' own, where it has been measured (#880).
+    batteries' own, where it has been measured (#880). `refill`: something charges the batteries from the grid; if not, what is
+    sold is not bought back at the cheapest price, and must earn at least NO_REFILL_SHARE of the average one (#914).
     Returns None without enough prices to plan."""
     house_cap_w = float("inf") if discharge_max_w is None else max(0.0, discharge_max_w)
     out_cap_w = float("inf") if export_limit_w is None else max(0.0, float(export_limit_w))
@@ -125,6 +129,10 @@ def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[
     cheapest = min(ahead, key=lambda s: (s.price, s.start))
     plan = DayPlan(until=cheapest.start if cheapest.start > now_u else now_u, budget_wh=max(0.0, budget_wh),
                    threshold=max(0.0, cheapest.price) / round_trip + max(0.0, wear), horizon_h=horizon_h)
+    plan.sell_above = plan.threshold
+    if not refill:
+        spans = [(s.end - s.start).total_seconds() for s in ahead]
+        plan.sell_above = max(plan.threshold, NO_REFILL_SHARE * sum(s.price * h for s, h in zip(ahead, spans)) / sum(spans))
     for s in ahead:
         if s is cheapest:
             break                                  # from here refilling is cheapest: the plan covers the time before it
@@ -152,6 +160,8 @@ def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[
     for value, i, kind in uses:
         if left < MIN_CHUNK_WH or value <= plan.threshold:
             break
+        if kind == "export" and value <= plan.sell_above:
+            continue
         p = plan.slots[i]
         hours = p.hours
         house_room = max(0.0, min(p.load_wh, house_cap_w * hours) - p.house_wh)   # the batteries cannot run more than their power
@@ -171,7 +181,7 @@ def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[
             p.export_wh += out
             left -= house + out
     sells_at = plan.slots[0].export_price
-    if sells_at is not None and export_max_w > 0 and sells_at > plan.threshold:
+    if sells_at is not None and export_max_w > 0 and sells_at > plan.sell_above:
         plan.room_wh = sum(max(0.0, min(p.load_wh, house_cap_w * p.hours) - p.house_wh) for p in plan.slots if p.import_price * CHARGE_EFF > sells_at)
         plan.room_wh += sum(max(0.0, min(export_max_w * p.hours - p.house_wh, out_cap_w * p.hours) - p.export_wh) for p in plan.slots[1:]
                             if p.export_price is not None and _export_value(p, house_cap_w, export_max_w, out_cap_w) * CHARGE_EFF > sells_at)

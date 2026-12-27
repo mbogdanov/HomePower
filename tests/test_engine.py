@@ -520,6 +520,51 @@ def test_naive_rate_timestamps_do_not_break_comparisons():
     RateTable(parse_rates(naive)).slots_between(NOW, NOW + timedelta(hours=1))      # must not raise
 
 
+def test_prices_not_out_yet_go_by_those_of_a_day_earlier():
+    """09:00, prices known to midnight, a run by 07:00: the night to come by last night's. A goal goes by the known ones alone (#912)."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/London")
+    day = datetime(2026, 12, 3, tzinfo=tz)
+
+    def price(t):
+        h = t.astimezone(tz).hour
+        return .10 if h < 6 else .17 if h == 13 else .25
+
+    def table(hours, start=day):
+        return RateTable([Slot(start + timedelta(minutes=30 * i), start + timedelta(minutes=30 * i + 30), price(start + timedelta(minutes=30 * i)))
+                          for i in range(hours * 2)])
+    now, by = day.replace(hour=9), day.replace(hour=7) + timedelta(days=1)
+    slots, since = table(24).slots_to(now, by)
+    assert since == day + timedelta(days=1) and slots[-1].end == by and all(a.end == b.start for a, b in zip(slots, slots[1:]))
+    assert [s.price for s in slots if s.start >= since] == [.10] * 12 + [.25] * 2
+    assert table(48).slots_to(now, by) == (table(48).slots_between(now, by), None)                     # all known
+    assert RateTable([Slot(now, now + timedelta(minutes=30), .2)]).slots_to(now, now + timedelta(hours=25))[1] is None          # a price-now sensor: nothing to go by
+    assert table(4).slots_to(now, by) == ([], None)                                                     # no price ahead: none made up
+    late = table(15, now)                                                                              # only what is to come, no last night in it
+    assert late.slots_to(now, by)[1] is None and late.slots_to(now, by)[0][-1].end == day + timedelta(days=1)
+    # Agile: known to 23:00, and nothing said of 23:00 to midnight; clocks going back: the same times by the clock
+    agile = table(23).slots_to(now, by)[0]
+    assert not any(s.start <= day.replace(hour=23) < s.end for s in agile) and agile[-1].end == by
+    back = datetime(2026, 10, 24, tzinfo=tz)
+    got = table(24, back).slots_to(back.replace(hour=9), back.replace(hour=7) + timedelta(days=1))[0]
+    assert [s for s in got if s.start.astimezone(tz).hour == 6 and s.start.astimezone(tz).day == 25][0].price == .25
+
+    def goal(rates, at):
+        d = DevIn(DeviceConfig("a", "a", "x", Capabilities(10000, 3000, 3000, 10, frozenset(Mode), True), extra={}), Actual(online=True, soc=50), controllable=True)
+        return compute(World(now=at, devices=[d], rates=rates, goals=[Goal("g", frozenset(), 90, time(7))], settings=Settings(), grid_w=300.0))
+    r = goal(table(24), day.replace(hour=13))
+    assert r.wants["a"].mode is Mode.CHARGE and not any("yet" in n for n in r.notes), r.notes      # 0.17, the cheapest known
+
+
+def test_what_is_sent_is_said_in_words():
+    from core.reconcile import Diff, in_words
+    d = [Diff("mode", Mode.HOLD, Mode.DISCHARGE), Diff("power_w", 904, 703), Diff("target_soc", 90, 80), Diff("mode", Mode.AUTO, "hold / charge")]
+    assert in_words(d) == "hold (now discharge), 904 W (now 703 W), target 90% (now 80%), auto (now hold / charge)"      # (#909)
+    assert in_words(d[:2], sending=False) == "discharge, not hold, 703 W, not 904 W" and in_words([]) == ""
+    assert in_words([Diff("mode", Mode.HOLD, ""), Diff("power_w", 904, 703.4567)]) == "hold (now not known), 904 W (now 703 W)"      # (#918)
+    assert in_words([Diff("power_w", 904, 0)]) == "904 W (now 0 W)"
+
+
 def test_setpoint_rounding_is_not_a_mismatch():
     from core.reconcile import diff
     d = Desired(Mode.CHARGE, 1999)
@@ -960,3 +1005,76 @@ def test_prices_given_as_times_with_a_zone_when_the_clocks_go_back(step, ends):
     table = RateTable(parse_rates({"raw_today": rows}, tz), None, None)
     assert [table.price_at(t.astimezone(tz)) for t in at[:-1]] == [float(i) for i in range(n)]
     assert [(x.start, x.end) for x in table.slots_between(d.astimezone(tz), at[-1].astimezone(tz))] == list(zip(at, at[1:]))
+
+
+def test_a_goal_keeps_the_charging_power_while_it_is_enough_and_not_much_more():
+    """#923: worked out again from a level in whole per cent, the power was sent up and down some fifteen times a night."""
+    now = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+    rates = RateTable([Slot(now, now + timedelta(minutes=30), 0.1)])
+
+    def power(set_w, others=0, commanded=Mode.CHARGE, mode=Mode.CHARGE, limit=None, soc=75.0):
+        def one(did, w):
+            d = dev(did, soc=soc, cap=5000, mc=3000, mode=mode)
+            return replace(d, commanded=commanded, actual=replace(d.actual, set_power_w=w))
+        devs = [one("a", set_w)] + ([one("b", others)] if others else [])
+        goal = Goal("g", frozenset(), 80, time(3, 30), max_power_w=limit)
+        return compute(world(devs, now=now, rates=rates, goals=[goal])).wants["a"].power_w
+
+    need = power(None)
+    assert 400 < need < 700
+    assert power(need + 100) == need + 100                                  # enough, and not much more: left as it is
+    assert power(need - 100) == need                                        # too little: raised
+    assert power(2 * need) == need                                          # far more than needed: lowered
+    assert power(need + 100, commanded=Mode.AUTO) == need                   # not HomePower's own charge
+    assert power(need + 100, mode=Mode.HOLD) == need
+    assert power(need + 100, others=need + 100, limit=2 * need + 200) == need + 100
+    assert power(need + 100, others=need + 100, limit=2 * need + 150) == need      # together over the goal's own limit
+    assert power(4000, soc=48.0) == 3000                                    # never above what the battery can take
+
+
+def test_paid_export_keeps_its_power_while_it_is_near_the_planned_one():
+    """#925: as #923 for selling: the planned power moved every other minute, and each move was a command."""
+    from core.dayplan import DayPlan
+    now = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
+
+    class Plan(DayPlan):
+        to_sell_wh = 3000.0
+
+    def sold(planned, *set_w, commanded=Mode.DISCHARGE, mode=Mode.DISCHARGE):
+        plan = Plan(until=now, budget_wh=5000.0)
+        plan.export_now_w = planned
+        devs = []
+        for i, w in enumerate(set_w):
+            d = dev("ab"[i], soc=80.0, cap=10000, md=3000, mode=mode)
+            devs.append(replace(d, commanded=commanded, actual=replace(d.actual, set_power_w=w)))
+        wants = compute(world(devs, now=now, settings=Settings(export_discharge=True), export_price_now=0.3, buyback_price=0.1, day_plan=plan)).wants
+        return [wants[k].power_w for k in sorted(wants)]
+
+    assert sold(1000, None) == [1000]
+    assert sold(1000, 1400) == [1400] and sold(1000, 810) == [810]         # near enough: left as it is
+    assert sold(1000, 1600) == [1000] and sold(1000, 700) == [1000]
+    assert sold(1000, 1400, commanded=Mode.AUTO) == [1000] and sold(1000, 1400, mode=Mode.AUTO) == [1000]
+    assert sold(1000, 700, 500) == [700, 500]                              # judged together
+    assert sold(1000, 1100, None) == [500, 500]                            # one that does not sell yet gets its share
+
+
+def test_an_override_comes_first_under_the_power_limits_and_what_they_cut_is_said():
+    """#926: a charge asked for by hand got nothing while a goal took all the room, and the reason still said only "manual override"."""
+    now = datetime(2026, 12, 1, 1, 0, tzinfo=timezone.utc)
+    devs = [dev("a", soc=20.0), dev("b", soc=40.0)]
+
+    def run(cap, over=None, scheds=()):
+        r = compute(world(devs, now=now, rates=RateTable([Slot(now, now + timedelta(hours=2), 0.1)]), settings=Settings(charge_cap_w=cap),
+                          goals=[Goal("g", frozenset(["a"]), 100, time(3, 0))], overrides=over or {}, schedules=list(scheds)))
+        return {k: (x.mode, x.power_w, r.reasons[k]) for k, x in r.wants.items()}
+
+    by_hand = {"b": Desired(Mode.CHARGE, 800)}
+    got = run(3000, by_hand)
+    assert got["b"] == (Mode.CHARGE, 800, "manual override") and got["a"] == (Mode.CHARGE, 2200, "goal 'g'")
+    got = run(500, by_hand)
+    assert got["b"] == (Mode.CHARGE, 500, "manual override (less than asked: the power limits in Settings)")
+    assert got["a"][0] is Mode.HOLD and got["a"][2] == "goal 'g' (held: the power limits in Settings leave no room for it)"
+    assert run(1000, {"b": Desired(Mode.CHARGE)})["b"][2].endswith("(less than asked: the power limits in Settings)")
+    assert run(1000, scheds=[sched(start=time(0), end=time(4), devs=["b"])])["b"][0] is Mode.HOLD                # the goal's battery is first in the list
+    assert run(4000, scheds=[sched(start=time(0), end=time(4), devs=["b"])])["b"][1:] == (
+        1000, "schedule 's' (less than asked: the power limits in Settings)")

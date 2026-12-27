@@ -188,6 +188,27 @@ async def main():
     pre = [m for _w, m in sent[n:] if m["message"].startswith("Tonight and tomorrow")]
     assert len(pre) == 1 and "Nothing planned" in pre[0]["message"], sent[n:]
     assert "Tonight and tomorrow" in coord.preview_message(now)
+    # what the house takes before the charging begins is bought back with it (#931): of batteries a goal fills, that are read
+    from custom_components.homepower.core.goals import Goal
+    from custom_components.homepower.core.models import Actual as _Act, Mode as _Mode
+    first, was = coord.adapters[0].config, (coord.shown_actuals, coord.goals, coord.profile, coord.adapters, coord.solar_view)
+    row = {"start": (now + timedelta(hours=4)).isoformat(), "end": (now + timedelta(hours=5)).isoformat(), "power_w": 1000, "price": 0.1}
+    coord.adapters = coord.adapters[:1]
+    coord.goals = [Goal(id="n", device_ids=frozenset(), target_soc=100, by=now.time())]
+    coord.shown_actuals = lambda: {first.device_id: _Act(online=True, mode=_Mode.AUTO, soc=100)}
+    coord.profile = SimpleNamespace(expected_wh=lambda t, h, guess=False: 300.0)
+    coord.solar_view = lambda _n: {"remaining_kwh": 0.2}
+    kept = coord._given()
+    assert abs(coord._refill_cost(now, [row]) - 0.1 / kept ** 2 * 0.1) < 1e-6, coord._refill_cost(now, [row])
+    coord.goals = []
+    assert coord._refill_cost(now, [row]) == 0.0
+    coord.goals = [Goal(id="n", device_ids=frozenset(), target_soc=100, by=now.time())]
+    for acts in ({}, {first.device_id: _Act(online=False, mode=_Mode.AUTO, soc=100)}):
+        coord.shown_actuals = lambda acts=acts: acts
+        assert coord._refill_cost(now, [row]) == 0.0
+    coord.profile = SimpleNamespace(expected_wh=lambda t, h, guess=False: None)
+    assert coord._refill_cost(now, [row]) is None
+    coord.shown_actuals, coord.goals, coord.profile, coord.adapters, coord.solar_view = was
     save(preview_time=(now + timedelta(hours=2)).strftime("%H:%M"))
     n = len(sent)
     await coord._more_messages(now + timedelta(days=1))  # not its time yet
@@ -527,6 +548,10 @@ async def main():
     years = [m for _w, m in sent[n:] if m["message"].startswith("2026 (")]
     assert len(years) == 1, sent[n:]
     assert "2026" in coord.more_view(jan1)["year"], coord.more_view(jan1)
+    mid = datetime(2026, 11, 20, 9, tzinfo=now.tzinfo)                            # the month under way, with today in it (#900)
+    coord.ledger.days["2026-11-20"] = {"charged": 1.0, "discharged": 1.0, "cost": 0.0, "value": 3.0, "bought": 0.0}
+    seen, month = coord.more_view(mid)["year"]["2026"], next(r for r in coord.monthly_reports(mid) if r["month"] == "2026-11")
+    assert next(m for m in seen["by_month"] if m["month"] == "2026-11")["saved"] == month["saved"], (seen, month)
     n = len(sent)
     for year, day, late in ((2028, 9, 1), (2029, 20, 1)):                         # off on 1 January: sent late, not after weeks
         await coord._more_messages(datetime(year, 1, day, 9, tzinfo=now.tzinfo))
@@ -537,6 +562,29 @@ async def main():
     await coord._more_messages(datetime(2031, 1, 1, 9, tzinfo=now.tzinfo))     # (nothing kept for the year)
     assert sent[-1][1]["message"] == "Nothing was recorded in 2030.", sent[-1]
     save(year_report=False)
+
+    # ---- the clocks change tomorrow (#904): said once from 08:00, not on other days, taken down the day after they have changed
+    def told():
+        return [m["message"] for _w, m in sent[n:] if m["message"].startswith("The clocks go")]
+    n = len(sent)
+    save(clock_change_notify=False)
+    await coord._more_messages(datetime(2027, 3, 27, 9, tzinfo=now.tzinfo))
+    assert not told()                                                             # off unless switched on
+    save(clock_change_notify=True)
+    for when in (datetime(2027, 3, 26, 9), datetime(2027, 3, 27, 7, 59), datetime(2027, 3, 28, 9)):
+        await coord._more_messages(when.replace(tzinfo=now.tzinfo))
+    assert not told()
+    for when in (datetime(2027, 3, 27, 8), datetime(2027, 3, 27, 20), datetime(2027, 3, 28, 9)):
+        await coord._more_messages(when.replace(tzinfo=now.tzinfo))
+    assert len(told()) == 1 and "forward 1 hour tomorrow, Sunday 28-03-2027" in told()[0] and coord._event_state["clocks_sent"] == "2027-03-27", told()
+    await coord._more_messages(datetime(2027, 3, 29, 0, 1, tzinfo=now.tzinfo))
+    assert "clocks_sent" not in coord._event_state
+    await coord._more_messages(datetime(2027, 10, 30, 9, tzinfo=now.tzinfo))
+    assert len(told()) == 2 and "back 1 hour" in told()[1]
+    save(clock_change_notify=False)
+    await coord._more_messages(datetime(2027, 10, 30, 10, tzinfo=now.tzinfo))     # switched off: taken down
+    assert "clocks_sent" not in coord._event_state
+    print("clocks   : told the day before they change")
     print("year     :", years[0]["message"][:60])
 
     # ---- the live view carries the region names and the panel's settings data; all of it JSON

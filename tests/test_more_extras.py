@@ -444,7 +444,7 @@ def test_routes():
             routes.parse(bad)
     assert routes.group_of("offline:a") == "urgent" and routes.group_of("alarm:a:x") == "urgent"
     assert routes.group_of("event_low") == "headsups" and routes.group_of("event_preview") == "reports"
-    assert routes.group_of("tariff_Go") == "tariff" and routes.group_of("billcheck") == "tariff" and routes.group_of("soiling") == "other"
+    assert routes.group_of("tariff_Go") == "tariff" and routes.group_of("billcheck") == "tariff" and routes.group_of("event_clocks") == "tariff" and routes.group_of("soiling") == "other"
     assert routes.targets(r, "offline:a", "notify.main", True) == (["notify.mobile_app_a", "notify.mobile_app_b"], False)
     assert routes.targets(r, "event_summary", "notify.main", False) == ([], True)
     assert routes.targets(r, "soiling", "notify.main", True) == (["notify.main"], True)
@@ -598,3 +598,46 @@ def test_a_battery_hovering_at_one_level_is_not_a_stuck_gauge():
     out = [g.observe("a", "2026-05-01", "12:00", 43_200 + i * 10.0, 50, -1000.0, 10_000) for i in range(900)]
     found = [e for e in out if e]
     assert len(found) == 1 and found[0]["kind"] == "stuck" and 1.9 < found[0]["kwh"] < 2.1
+
+
+def test_evening_preview_gives_local_times_in_summer():
+    """The cheap half-hours come in UTC: read as they are, the cheap rate was an hour early all summer (#901)."""
+    now = datetime(2027, 7, 1, 20, 0, tzinfo=ZoneInfo("Europe/London"))
+    start = datetime(2027, 7, 1, 23, 30, tzinfo=timezone.utc)            # 00:30 in the UK, the next day
+    text = evening.preview_text([PlanEvent(start, start + timedelta(hours=4), CHEAP)], now, now + timedelta(hours=24), soc=None, solar_kwh=None,
+                        cost=None, currency="£")
+    assert "Cheap rate Fri 00:30-Fri 04:30." in text, text
+
+
+def test_which_messages_wait_for_the_morning():
+    from core.routes import for_the_morning
+    assert for_the_morning("fullcharge:a") and for_the_morning("capacity") and for_the_morning("tariffdrift") and for_the_morning("billcheck")      # (#899)
+    assert not for_the_morning("offline:a") and not for_the_morning("event_low")
+
+
+def test_the_preview_counts_what_the_house_takes_before_the_charge():
+    """#931: the plan at 18:00 buys only what is missing at 18:00; the night charge was up to seven times that."""
+    now = datetime(2026, 12, 10, 18, tzinfo=LON)
+    row = {"start": (now + timedelta(hours=5, minutes=30)).isoformat(), "end": (now + timedelta(hours=6)).isoformat(), "power_w": 2000, "price": 0.10}
+    asked: list[float] = []
+
+    def use(h):
+        asked.append(h)
+        return 3600.0
+    # two batteries of the same size, both filled: 3.6 kWh / 0.9 out of them, bought back at / 0.9
+    both = [(5000.0, 0.0, 5000.0), (5000.0, 0.0, 5000.0)]
+    assert evening.refill_cost([row], now, use, both, 1.0, 0.9) == pytest.approx(3.6 / 0.81 * 0.10) and asked == [5.5]
+    assert evening.refill_cost([row], now, use, both[:1], 0.5, 1.0) == pytest.approx(0.18)            # a goal fills one of the two
+    assert evening.refill_cost([row], now, use, [(1000.0, 0.0, 5000.0)], 1.0, 1.0) == pytest.approx(0.10)     # no more than is stored
+    assert evening.refill_cost([row], now, use, [(5000.0, 3000.0, 5000.0)], 1.0, 1.0) == pytest.approx(0.06)  # above the target first
+    assert evening.refill_cost([row], now, lambda _h: None, both, 1.0, 1.0) is None
+    assert evening.refill_cost([row], now, use, [], 0.0, 1.0) == 0.0
+    assert evening.refill_cost([{**row, "price": None}], now, use, both, 1.0, 1.0) == 0.0
+    assert evening.refill_cost([row], now + timedelta(hours=5, minutes=30), use, both, 1.0, 1.0) == 0.0      # under way
+
+    def text(cost, before):
+        return evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=cost, currency="£", before=before)
+    assert "about £0.70, with what the house usually uses before it." in text(0.1, 0.6)
+    assert "about £0.10 for what is missing now; what the house uses before then comes on top." in text(0.1, None)
+    assert "about £0.10." in text(0.1, 0.0) and "Planned grid" not in text(None, 0.6)
+    assert "about £0.70 paid to you, with what" in text(-0.1, -0.6)

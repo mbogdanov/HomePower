@@ -67,6 +67,22 @@ def test_an_empty_battery_does_not_charge_from_what_another_sells(event):
     assert "1" not in run([90, 11], load=5000, event=event, minutes=2)[4].wants
 
 
+@pytest.mark.parametrize("pv,watts,held", [(1500, True, True), (2800, True, False), (1500, False, False)])
+def test_a_battery_with_its_own_panels_does_not_store_what_it_then_sells(pv, watts, held):
+    """At the level it may sell down to, its own sun goes straight out: stored first, it was sold again minutes later (#911).
+    Near its inverter's limit, or held through its reserve (it charges all the same), it is left to charge."""
+    caps = Capabilities(10000, 3000, 3000, 10, frozenset(Mode), watts)
+    d = [DevIn(DeviceConfig("a", "a", "x", caps, extra={"control_enabled": True}), Actual(online=True, soc=13, power_w=0.0, pv_w=pv), controllable=True)]
+    r = compute(World(now=T0, devices=d, settings=Settings(export_discharge=True), price_now=.25, buyback_price=.08, export_price_now=.2,
+                      export_better=True, grid_w=300.0 - pv, export_keep_pct=12))
+    assert (r.reasons.get("a") == "held: spare solar earns more going out now than stored") is held, r
+    # beside one that sells, with sun of its own that the house takes: left to charge from it, not held for the other's sake
+    two = [d[0], DevIn(DeviceConfig("b", "b", "x", replace(caps, power_control=True), extra={"control_enabled": True}), Actual(online=True, soc=80, power_w=0.0), controllable=True)]
+    r = compute(World(now=T0, devices=two, settings=Settings(export_discharge=True), price_now=.25, buyback_price=.08, export_price_now=.2,
+                      grid_w=100.0, export_keep_pct=13))
+    assert r.wants["b"].mode is Mode.DISCHARGE and "a" not in r.wants, r
+
+
 @pytest.mark.parametrize("sun", [800, 2500, 4000])
 def test_spare_solar_goes_straight_out_while_selling_pays(sun):
     flips, _, charged, sent, r = run([13], sun=sun, minutes=60)
@@ -164,3 +180,17 @@ def test_selling_starts_with_a_price_sensor_that_gives_only_the_price_now(minute
 def test_what_there_is_to_sell_without_an_export_price_is_what_is_planned_to_go_out():
     slot = PlanSlot(T0, T0 + timedelta(minutes=30), .25, None, 150, 150, 0)
     assert DayPlan([slot], budget_wh=5000).to_sell_wh == 0 and DayPlan().to_sell_wh == 0
+
+
+def test_nothing_buys_it_back_the_house_still_uses_what_is_not_sold():
+    """#914: too cheap to sell where nothing charges from the grid: the house uses it, also in half-hours cheaper than that."""
+    t0 = datetime(2026, 11, 18, 10, 0, tzinfo=timezone.utc)
+
+    def plan(prices, sells):
+        slots = [Slot(t0 + timedelta(minutes=30 * i), t0 + timedelta(minutes=30 * i + 30), p) for i, p in enumerate(prices)]
+        return plan_day(t0, slots, lambda t: sells, lambda a, h: 400.0 * h, 9000.0, 3000.0, refill=False)
+    p = plan([.12] * 4 + [.45] * 8 + [.02], .13)
+    assert p.threshold < .12 < .13 < p.sell_above and p.export_wh == 0
+    assert all(s.house_wh == pytest.approx(200) for s in p.slots) and len(p.slots) == 12
+    flat = plan([.3] * 6 + [.29] + [.3] * 5, .2)
+    assert flat.sell_above == flat.threshold > .3 and flat.export_wh == 0          # (buying it back is no cheaper: never sold for less)

@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from .core.alarm_help import explain
 from .core.clock import later
 from .core.octopus_live import REGION_NAMES as OCTOPUS_REGIONS
+from .core.powercuts import DNO_NAMES
 from .core.device_details import pack_fields
 from .core.insights import RECENT_WEEKS
 from .core.models import Actual, battery_pv_used
@@ -71,6 +72,7 @@ class ReportsMixin:
         pushover_service: Any
         bad_data: Any
         update_view: Any
+        powercuts_view: Any
         reading_log: Any
         alert_label: Any
         _meters_for_report: Any
@@ -86,6 +88,7 @@ class ReportsMixin:
         _day_ahead: Any
         _event_windows: Any
         _export_better: Any
+        _forecast_saves: Any
         _dispatch_found: Any
         _dispatching: Any
         _carbon_view: Any
@@ -476,7 +479,7 @@ class ReportsMixin:
         from dataclasses import fields
 
         plain = {f.name: getattr(self.settings, f.name) for f in fields(self.settings)
-                 if isinstance(getattr(self.settings, f.name), (int, float, str, bool, type(None))) and not re.search(r"notify|entit|pushover|calendar", f.name)}     # (entit: "entities" too, #406)
+                 if isinstance(getattr(self.settings, f.name), (int, float, str, bool, type(None))) and not re.search(r"notify|entit|pushover|calendar|postcode", f.name)}     # (entit: "entities" too, #406)
         return self.scrub({"made_at": now.isoformat(), "startup": self.startup_note, "settings": plain,
                 "batteries": diag, "command_traces": self.traces.dump(), "charge_rates": dict(self.rate_learner.rates),
                 "plan_against_actual": {a.config.device_id: self.plan_log.view(a.config.device_id, now) for a in self.adapters},
@@ -489,7 +492,7 @@ class ReportsMixin:
                 # what a replay needs (tools/replay.py): the saved options (the settings above are only part of them), each
                 # battery's limits, and the last day of readings. Nothing naming an entity or a notify target goes in.
                 "options": {k: v for k, v in dict(getattr(getattr(self, "config_entry", None), "options", None) or {}).items()
-                            if not re.search(r"notify|entit|rules|service|pushover|calendar", k)
+                            if not re.search(r"notify|entit|rules|service|pushover|calendar|postcode", k)
                             and not (isinstance(v, str) and re.fullmatch(r"[a-z_]+\.[a-z0-9_]+(\s*[,;]\s*[a-z_]+\.[a-z0-9_]+)*", v.strip()))},
                 "battery_setup": {a.config.device_id: {"kind": a.config.kind, "capacity_wh": a.config.caps.capacity_wh,
                                                        "max_charge_w": a.config.caps.max_charge_w, "max_discharge_w": a.config.caps.max_discharge_w,
@@ -691,6 +694,13 @@ class ReportsMixin:
             _LOGGER.debug("update view failed", exc_info=True)
             return None
 
+    def _safe_powercuts_view(self) -> dict[str, Any] | None:
+        try:
+            return cast("dict[str, Any] | None", self.powercuts_view())
+        except Exception:  # noqa: BLE001 - only shown: never in the way of the live view
+            _LOGGER.debug("power cuts view failed", exc_info=True)
+            return None
+
     def view(self) -> dict[str, Any]:
         """JSON-safe live view for the panel."""
         now = dt_util.now()
@@ -719,14 +729,14 @@ class ReportsMixin:
             "meter_entity": self.grid_source, "rates_entity": self._rates_entity(),
             "hw_report_ask": self._hw_report_ask(now), "grid_mirror": sorted(getattr(self, "grid_mirror", ())),
             "combined": self._combined(actuals), "solar_forecast": self.solar_view(now), "ecoflow_live": self.manager.live_status(), "anker_app": self.manager.anker_view(), "ecoflow_app": self.manager.ecoflow_app_view(), "setup": self.setup_check(), "solar_room": self.solar_room, "export_better": self._export_better(rates, now), "paid_now": bool(getattr(self, "_paid_now", False)), "dispatch_found": self._dispatch_found(), "dispatching": self._dispatching(), "carbon": self._carbon_view(now),
-            "export": self._export_view(rates, now), "grid_event": self.grid_event,
+            "export": self._export_view(rates, now), "grid_event": self.grid_event, "forecast_saves": self._forecast_saves(rates, now),
             "divert": {"entity": self.settings.divert_entity, "on": self.diverter.on} if self.settings.divert_entity else None,
             "daily": {"self_consumption": self.daily.self_consumption(day_key), "cheap_share": self.daily.cheap_share(day_key)},
             "plan_actual": {a.config.device_id: self.plan_log.view(a.config.device_id, now) for a in self.adapters},
             "shadow": {a.config.device_id: v for a in self.adapters       # (monitor-only ones: a controlled battery's is history)
                        if not a.config.extra.get("control_enabled", True) and (v := self.shadow.view(a.config.device_id, now))},
             "trials": self.trials_view(now), "big_loads": self._big_loads(), "goal_ranges": self._goal_ranges(now, actuals),
-            "monthly": self.monthly_reports(now), "appliances": self.appliances_view(), "advice": self.advice_view(now, rates), "update": self._safe_update_view(), "pushover_service": self.pushover_service(), "voice_note": getattr(self, "voice_note", None), "pushover_sounds": _pushover_sounds(),
+            "monthly": self.monthly_reports(now), "appliances": self.appliances_view(), "advice": self.advice_view(now, rates), "update": self._safe_update_view(), "powercuts": self._safe_powercuts_view(), "dnos": DNO_NAMES, "pushover_service": self.pushover_service(), "voice_note": getattr(self, "voice_note", None), "pushover_sounds": _pushover_sounds(),
             "bad_data": self.bad_data.view({a.config.device_id: a.config.name for a in self.adapters}) if self.settings.bad_periods else None,
             "health": {a.config.device_id: {"efficiency": self.health.efficiency(a.config.device_id)[-8:],
                                              "left_out_weeks": self.health.left_out(a.config.device_id),

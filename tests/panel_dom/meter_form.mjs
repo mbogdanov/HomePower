@@ -136,6 +136,16 @@ must("a held reading says so", /Missed a reading: showing the last one/.test(roo
 el.live = { ...el.live, meters: { house: { online: false, error: "no reply", channels: {} } } }; el._render();
 must("an offline meter says why", /No reading: no reply/.test(root.textContent));
 
+// the search fails: the reason is said, what was found before stays, and the button works again
+{
+  const was = el._hass.callWS, says = [], quiet = globalThis.alert;
+  globalThis.alert = (m) => says.push(m);
+  el._hass.callWS = async (q) => { if (q.type === "homepower/meter/found") throw { message: "the search failed" }; return was(q); };
+  click('[data-act="find-meter"]'); await wait(40);
+  must("a failed search for meters says why and keeps what was found", says.join() === "the search failed" && /10\.0\.0\.7/.test(root.textContent) && !root.querySelector('[data-act="find-meter"]').disabled, says.join());
+  globalThis.alert = quiet; el._hass.callWS = was;
+}
+
 // an offline meter's alert names the meter, not "meteroffline"
 el.live = { ...el.live, alerts: ["meteroffline:house"] };
 const ban = el._alertsBanner();

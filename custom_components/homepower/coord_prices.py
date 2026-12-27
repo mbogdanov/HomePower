@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from homeassistant.util import dt as dt_util
 
@@ -77,6 +77,7 @@ class PricesMixin:
         _price_lists: dict[str, list[Slot]]                      # the lists of price sensors that have none themselves (#811)
         _price_ask: dict[str, float]
         _prices_busy: bool
+        _forecast_by_day: Any
         _glow: Any
         _log: Any
         _measures_house: Any
@@ -85,6 +86,7 @@ class PricesMixin:
         adapters: list[DeviceAdapter]
         alerts: AlertTracker
         day_plan: Any
+        ledger: Any
         hass: HomeAssistant
         health: Health
         profile: LoadProfile
@@ -319,7 +321,7 @@ class PricesMixin:
             if not slots:  # a plain price sensor: its state is the price right now
                 try:
                     now = dt_util.now()
-                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
+                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0).astimezone(timezone.utc)   # (as every slot: times of one zone compare by the clock, #924)
                     slots = [Slot(lo, lo + SLOT, _real(st.state))]
                 except (TypeError, ValueError):
                     pass
@@ -494,6 +496,29 @@ class PricesMixin:
             return False
         return exp + self._wear(rates) > to_main_units(cheapest, self._unit(rates)) / 0.9
 
+    def _forecast_saves(self, rates: RateTable | None, now: datetime) -> bool | None:
+        """Is it cheaper for a goal to buy less when sun is coming? The room is filled either from the grid at the cheap price or
+        with sun that would have been sold: only where selling pays less than the cheap rate (or nothing). False: filling up at
+        the cheap rate and selling the sun pays more (7p nights, 15p export). None: it depends on the day (#928)."""
+        local = now.astimezone(dt_util.DEFAULT_TIME_ZONE)
+        noon = local.replace(hour=12, minute=0, second=0, microsecond=0) + timedelta(days=int(local.hour >= 12))
+        sells = self._export_price_now(rates, noon)
+        if not sells:
+            return True
+
+        def many(t: RateTable | None) -> bool:             # half-hourly prices, not two or three rates
+            return t is not None and len({x.price for x in t.slots}) > 3
+        if many(rates) and many(getattr(self, "_exp_table", None)):
+            return True                                    # (measured on 100 days of Agile and Agile Outgoing, #917)
+        ahead = sorted(x.price for x in rates.slots_between(now, now + timedelta(hours=24))) if rates is not None else []
+        if not ahead:
+            return None
+        cheap = to_main_units(sum(ahead[:6]) / len(ahead[:6]), self._unit(rates))
+        if sells < cheap:
+            return True
+        # (with an export limit the sun a full battery leaves over may not all go out)
+        return None if many(rates) or sells <= cheap * 1.1 or self.settings.engine.export_limit_w else False
+
     def _export_table(self) -> RateTable | None:
         """Export prices from the sensor chosen in Settings (Agile Outgoing, Flux, Nord Pool...): price slots in its attributes,
         or a plain sensor whose state is the export price right now."""
@@ -505,7 +530,7 @@ class PricesMixin:
             if not slots:
                 try:
                     now = dt_util.now()
-                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
+                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0).astimezone(timezone.utc)   # (as every slot: times of one zone compare by the clock, #924)
                     slots = [Slot(lo, lo + SLOT, _real(st.state))]
                 except (TypeError, ValueError):
                     pass
@@ -553,7 +578,7 @@ class PricesMixin:
         cheapest = min(ahead, key=lambda s: s.price)
         hours = max(0.0, (cheapest.start - now).total_seconds() / 3600)      # both are real instants
         cap = sum(a.config.caps.capacity_wh for a in self.adapters)
-        need = (self.profile.expected_wh(now, hours) or 0.0) / self._given() if hours >= 0.5 else 0.0      # (what they lose on the way out too, #877)
+        need = (self.profile.expected_wh(now, hours, guess=True) or 0.0) / self._given() if hours >= 0.5 else 0.0      # (what they lose on the way out too, #877)
         if not need or cap <= 0:
             return keep
         base = max((a.config.caps.min_soc for a in self.adapters), default=0)
@@ -608,9 +633,18 @@ class PricesMixin:
             if c.power_control and Mode.DISCHARGE in c.supported_modes and a.config.device_id != s.engine.zero_import_device:
                 export_w += c.max_discharge_w
         export_at = (lambda t: self._export_price_now(rates, t)) if s.engine.export_discharge else None
-        return plan_day(now, imp, export_at, self.profile.expected_wh, budget, export_w, self._wear(rates),
+        return plan_day(now, imp, export_at, lambda t, h: self.profile.expected_wh(t, h, guess=True), budget, export_w, self._wear(rates),
                         horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=self._plan_export_limit(actuals),
-                        round_trip=self._round_trip())
+                        round_trip=self._round_trip(), refill=not s.engine.export_discharge or self._refills(now))
+
+    def _refills(self, now: datetime) -> bool:
+        """Does something charge the batteries from the grid: a goal due soon, a charge schedule, or (told elsewhere) what they
+        did this last week? If not, energy sold is not bought back at the cheapest price (#914). Nor by a goal that charges less for
+        the sun to come: it leaves what was sold to the sun, and where that does not come the house pays (#919)."""
+        due, charging = self._grid_refills(now)
+        if charging or not due:
+            return charging or self.ledger.refilled(now.strftime("%Y-%m-%d"))
+        return any(not g.use_forecast for g in self._grid_goals(now)) or not self._forecast_by_day(now)
 
     def _x1_export_limit(self, actuals: dict[str, Any]) -> float | None:
         """The tightest export limit an Anker X1 that measures the whole house reports in itself (an installer's grid-code
@@ -629,14 +663,24 @@ class PricesMixin:
     def _plan_horizon(self, now: datetime) -> float:
         """How far the day plan may look (core/dayplan.plan_horizon_h): past 24 hours only up to the first time a goal refills
         the batteries from the grid, and not at all while a charge schedule may."""
-        from .core.dayplan import MAX_HORIZON_H, plan_horizon_h
+        from .core.dayplan import plan_horizon_h
+
+        return plan_horizon_h(now, *self._grid_refills(now))
+
+    def _grid_goals(self, now: datetime) -> list[Goal]:
+        """The goals that charge from the grid, the charge before a grid event included."""
+        goals = list(getattr(self, "goals", []) or []) + [g for g in [self._event_goal(now)] if g is not None]
+        return [g for g in goals if g.enabled and g.source != "solar"]
+
+    def _grid_refills(self, now: datetime) -> tuple[list[datetime], bool]:
+        """When goals next charge the batteries from the grid (within the longest look-ahead), and whether a schedule does."""
+        from .core.dayplan import MAX_HORIZON_H
         from .core.goals import next_deadline
         from .core.models import Mode
 
-        goals = list(getattr(self, "goals", []) or []) + [g for g in [self._event_goal(now)] if g is not None]
-        refills = [d for g in goals if g.enabled and g.source != "solar" and (d := next_deadline(g, now, int(MAX_HORIZON_H))) is not None]
+        refills = [d for g in self._grid_goals(now) if (d := next_deadline(g, now, int(MAX_HORIZON_H))) is not None]
         charging = any(e.enabled and e.desired.mode is Mode.CHARGE and e.source != "solar" for e in getattr(self, "schedules", []) or [])
-        return plan_horizon_h(now, refills, charging)
+        return refills, charging
 
     def _grid_event_on(self) -> bool:
         """Is a demand-flexibility event running (a saving session)? Any of the chosen entities on: a binary sensor, a calendar
@@ -721,13 +765,15 @@ class PricesMixin:
         if ev:
             await self._notify("tariffdrift", msg or "Your cheap-rate hours match the price history again.", ev == "raised")
 
-    @staticmethod
-    def _cheapest_price(rates: RateTable | None, now: datetime) -> float | None:
-        """The cheapest import price in the next 24 hours (rates unit)."""
+    def _cheapest_price(self, rates: RateTable | None, now: datetime) -> float | None:
+        """The cheapest import price in the next 24 hours (rates unit). Asked for three times a cycle: worked out once (#907)."""
         if rates is None:
             return None
-        ahead = [x.price for x in rates.slots_between(now, now + timedelta(hours=24))]
-        return min(ahead) if ahead else rates.offpeak
+        last = self.__dict__.get("_cheapest_was")
+        if last is None or last[0] is not rates or last[1] != now:
+            ahead = [x.price for x in rates.slots_between(now, now + timedelta(hours=24))]
+            last = self.__dict__["_cheapest_was"] = (rates, now, min(ahead) if ahead else rates.offpeak)
+        return cast("float | None", last[2])
 
     def _cheap_spans(self, now: datetime, hours: int) -> list[dict[str, str]]:
         """The cheap window's half-hours over the next `hours`, from the windows alone: with a "price now" sensor (a Glow's
@@ -746,7 +792,7 @@ class PricesMixin:
         if rates is None:
             return []
         lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
-        found = rates.slots_between(lo, lo + timedelta(hours=hours))
+        found = rates.slots_between(lo, later(lo, timedelta(hours=hours)))
         mean = sum(x.price for x in found) / len(found) if found else 0.0   # per-slot tariffs: 'cheap' = well below average
         # the peak hours (#421): the ones typed in; else, with prices of three levels or more (Flux, Agile), the dearest of them,
         # those nearer the top price than the middle one (a two-rate tariff has none: its day rate is the standard one), and

@@ -407,6 +407,35 @@ def test_export_price_comes_from_the_export_sensor_then_the_fixed_price_and_coun
     assert c._wear(imp) == 0.0
 
 
+def test_buying_less_before_sun_saves_only_where_selling_pays_less_than_the_cheap_rate(monkeypatch):
+    """#928: 7p nights and 15p export: filling up at night and selling the sun earned more, on four days of each season tried."""
+    from datetime import datetime, time, timedelta
+    from zoneinfo import ZoneInfo
+    from hp.core.rates import RateTable, Slot
+    uk = ZoneInfo("Europe/London")
+    monkeypatch.setattr(sys.modules["homeassistant.util.dt"], "DEFAULT_TIME_ZONE", uk)
+    day, c = datetime(2026, 12, 11, tzinfo=uk), bare()
+    c._exp_table = None
+    c.settings = types.SimpleNamespace(rates_unit="main", export_price=None, export_price_dear=0.30, export_price_cheap=0.02,
+                                       engine=types.SimpleNamespace(export_limit_w=None))
+    go = RateTable(peak=0.28, offpeak=0.07, offpeak_start=time(23, 30), offpeak_end=time(5, 30))
+    agile = RateTable([Slot(day + timedelta(minutes=30 * i), day + timedelta(minutes=30 * i + 30), 0.10 + i / 1000) for i in range(96)])
+
+    def saves(price, rates=go, hour=9):
+        c.settings.export_price = price
+        return c._forecast_saves(rates, day.replace(hour=hour))
+
+    assert [saves(p) for p in (None, 0, 0.05, 0.072, 0.15)] == [True, True, True, None, False]
+    assert saves(0.15, hour=3) is False and saves(0.05, hour=18) is True        # by what the sun is sold for at noon, whatever the hour is now
+    assert saves(0.15, RateTable(peak=0.28)) is True and saves(0.15, None) is None and saves(0.15, RateTable()) is None
+    c.settings.engine.export_limit_w = 800
+    assert saves(0.15) is None and saves(0.05) is True                         # what a full battery leaves over may not all go out
+    c.settings.engine.export_limit_w = None
+    assert saves(0.15, agile) is None and saves(0.05, agile) is True             # half-hourly prices: some days, or always
+    c._exp_table = agile
+    assert saves(None, agile) is True and saves(None, go) is False
+
+
 def test_export_pays_its_own_price_in_the_peak_and_the_cheap_hours_when_they_are_set(monkeypatch):
     # Flux pays more for export at the evening peak and less at night (#421); a price left empty falls back to the export price
     from datetime import datetime, time
@@ -451,6 +480,17 @@ def test_the_price_chart_marks_the_peak_hours():
     assert not any(x["dear"] for x in c._price_slots(now, 8))
 
 
+def test_the_cheapest_price_is_worked_out_again_for_other_prices_and_another_time():
+    from hp.coord_prices import PricesMixin
+    from hp.core.rates import RateTable, Slot
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    def table(*p):
+        return RateTable([Slot(t0 + timedelta(hours=12 * i), t0 + timedelta(hours=12 * i + 12), x) for i, x in enumerate(p)])
+    c, a, b = types.SimpleNamespace(), table(5, 9, 9, 7), table(3, 9, 9, 9)
+    get = lambda r, h: PricesMixin._cheapest_price(c, r, t0 + timedelta(hours=h))      # noqa: E731
+    assert [get(a, 0), get(a, 0), get(b, 0), get(a, 0), get(a, 13), get(None, 0)] == [5, 5, 3, 5, 7, None]      # (kept for a cycle, #907)
+
+
 def test_export_keep_level_covers_the_usual_use_until_the_cheapest_price():
     from datetime import datetime, timedelta, timezone
     from hp.core.rates import RateTable, Slot
@@ -459,7 +499,7 @@ def test_export_keep_level_covers_the_usual_use_until_the_cheapest_price():
     c.settings = types.SimpleNamespace(rates_unit="main", export_price=None, export_keep_pct=20)
     c.adapters = [FakeAdapter(eco_cfg(power_control=True), None)]          # 5 kWh, minimum 10 %
     rates = RateTable([Slot(t0 + timedelta(hours=i), t0 + timedelta(hours=i + 1), 0.07 if i == 4 else 0.3) for i in range(6)])
-    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours: 500.0 * hours)   # 0.5 kW until the cheap slot 4 h away
+    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours, **_k: 500.0 * hours)   # 0.5 kW until the cheap slot 4 h away
     c.health = types.SimpleNamespace(overall=lambda did, last=None: None)              # no round trip measured yet
     assert c._export_keep_pct(rates, t0) == 10 + 40                        # 2 kWh of 5 kWh, above the battery's minimum
     c.health = types.SimpleNamespace(overall=lambda did, last=None: 64.0)             # 80 % one way: 2.5 kWh stored gives those 2 (#877)
@@ -467,7 +507,7 @@ def test_export_keep_level_covers_the_usual_use_until_the_cheapest_price():
     c.adapters = []
     assert c._given() == 1.0
     c.adapters = [FakeAdapter(eco_cfg(power_control=True), None)]
-    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours: None)          # not learned yet: the setting holds
+    c.profile = types.SimpleNamespace(expected_wh=lambda start, hours, **_k: None)          # not learned yet: the setting holds
     assert c._export_keep_pct(rates, t0) == 20
     assert c._export_keep_pct(None, t0) == 20
 
@@ -1284,6 +1324,64 @@ def test_the_round_trip_is_the_batteries_own_once_measured():
     assert c._round_trip() == 0.85
 
 
+def test_energy_nothing_buys_back_is_sold_only_for_a_good_price():
+    """#914: no goal, no charge schedule, nothing bought lately: what is sold is not bought back at the cheapest price."""
+    from datetime import datetime, time, timedelta, timezone
+    from hp.core.energy import Ledger
+    from hp.core.engine import DevIn, Settings, World, compute
+    from hp.core.goals import Goal
+    from hp.core.models import DeviceConfig, Mode
+    from hp.core.rates import RateTable, Slot
+    from hp.core.schedule import ScheduleEntry
+    t0 = datetime(2026, 11, 18, 10, 0, tzinfo=timezone.utc)
+    c = bare()
+    caps = Capabilities(10000, 3000, 3000, 10, frozenset(Mode), True)
+    c.adapters = [types.SimpleNamespace(config=types.SimpleNamespace(device_id="a", caps=caps, extra={}))]
+    c.settings = types.SimpleNamespace(export_keep_pct=0, x1_export_limit_plan=False, rates_unit="main", wear_cost=None, event_charge_pct=0, engine=types.SimpleNamespace(
+        export_discharge=True, hold_for_dearer=False, zero_import_device=None, export_limit_w=None))
+    c.profile = types.SimpleNamespace(expected_wh=lambda t, h, **_k: 400.0 * h)
+    c.health = types.SimpleNamespace(overall=lambda did, last=None: None)
+    c.goals, c.schedules, c.ledger, c._exp_table = [], [], Ledger(), None
+    sells = [0.1]
+    c._export_price_now = lambda rates, t: sells[0]
+    table = RateTable([Slot(t0 + timedelta(minutes=30 * i), t0 + timedelta(minutes=30 * i + 30), 0.02 if i == 30 else 0.3) for i in range(40)])
+    act = {"a": Actual(online=True, soc=90.0)}
+    plan = c._day_plan(table, t0, act)
+    assert plan.export_wh == 0 and plan.export_now_w == 0 and plan.room_wh is None and abs(plan.sell_above - 0.5 * (39 * 0.3 + 0.02) / 40) < 1e-9
+    sells[0] = 0.2                                                       # over half the usual price: sold, and why is said
+    plan = c._day_plan(table, t0, act)
+    assert plan.export_now_w > 0 and plan.sell_above > plan.threshold
+
+    def why(p):
+        d = DevIn(DeviceConfig("a", "a", "x", caps, extra={}), Actual(online=True, soc=90), controllable=True)
+        return compute(World(now=t0, devices=[d], rates=table, day_plan=p, export_price_now=0.2, buyback_price=0.02, price_now=0.3, grid_w=300.0,
+                             settings=Settings(export_discharge=True))).reasons["a"]
+    assert "sold above 0.146, as it is not simply bought back" in why(plan), why(plan)
+    sells[0] = 0.1
+    goal = Goal("g", frozenset(), 90, time(7))
+    for goals, schedules, days in (([goal], [], {}), ([], [ScheduleEntry("s", "a", time(1), time(5), Desired(Mode.CHARGE, 3000))], {}),
+                                   ([], [], {"2026-11-15": {"charged": 5.0, "grid": 4.0}})):
+        c.goals, c.schedules, c.ledger = goals, schedules, Ledger(days)
+        plan = c._day_plan(table, t0, act)
+        assert plan.export_now_w > 0 and plan.sell_above == plan.threshold, (goals, schedules, days)
+    assert "buying back costs 0.020" in why(plan)
+    # a goal that charges less for the coming sun does not buy it back either (#919): not without a forecast, nor beside one that does
+    sunny = Goal("s", frozenset(), 90, time(7), use_forecast=True)
+    c.schedules, c.ledger = [], Ledger({"2026-11-15": {"charged": 5.0, "grid": 4.0}})
+    for goals, fc, want in (([sunny], {"2026-11-19": 9.0}, False), ([sunny], {}, True), ([sunny, goal], {"2026-11-19": 9.0}, True)):
+        c.goals, c._forecast_by_day = goals, lambda now, fc=fc: fc
+        assert c._refills(t0) is want, (goals, fc)
+    c.goals, c.schedules = [Goal("g", frozenset(), 90, time(7), source="solar")], []
+    for days, want in (({"2026-11-15": {"charged": 20.0, "grid": 2.0}}, False), ({"2026-11-15": {"charged": 2.0, "grid": 0.9}}, False),
+                       ({"2026-11-15": {"charged": 20.0, "grid": 2.0, "bought": 0.5}}, False),
+                       ({"2026-11-01": {"charged": 5.0, "grid": 5.0}}, False), ({"2026-11-18": {"charged": 5.0, "bought": 0.4}}, True), ({}, False)):
+        c.ledger = Ledger(days)
+        assert c._refills(t0) is want, days
+    lg = Ledger()
+    lg.add("2026-11-18", "a", 4.0, 0.5, 0.0, 0.0, 0.1, 0.0, 4.0)
+    assert lg.days["2026-11-18"]["grid"] == 2.0 and lg.refilled("2026-11-18")
+
+
 def test_the_day_plan_leaves_the_reserve_out_of_what_it_plans_with():
     """#710: energy below a dull day's, frost or backup reserve is never discharged, so it is not there to plan with."""
     from datetime import datetime, timedelta, timezone
@@ -1295,7 +1393,7 @@ def test_the_day_plan_leaves_the_reserve_out_of_what_it_plans_with():
     c.settings = types.SimpleNamespace(export_keep_pct=0, x1_export_limit_plan=False, rates_unit="main", wear_cost=None, engine=types.SimpleNamespace(
         export_discharge=False, hold_for_dearer=True, zero_import_device=None, export_limit_w=None))
     c._plan_horizon = lambda now: 24.0
-    c.profile = types.SimpleNamespace(expected_wh=lambda t, h: 400.0 * h)
+    c.profile = types.SimpleNamespace(expected_wh=lambda t, h, **_k: 400.0 * h)
     table = RateTable([Slot(t0 + timedelta(hours=i), t0 + timedelta(hours=i + 1), 0.1 if i == 9 else 0.3) for i in range(12)])
     act = {"a": Actual(online=True, soc=60.0)}
     c.health = types.SimpleNamespace(overall=lambda did, last=None: 64.0)

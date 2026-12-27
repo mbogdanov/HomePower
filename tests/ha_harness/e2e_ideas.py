@@ -621,7 +621,7 @@ async def appliances(h):
     assert (r12.start, r12.price) == (at(2), 0.25), r12
     n_calls = len(calls)
     for prices, want in (((0.3, 0.3, 0.25, 0.3), (at(2), 0.25)), ((0.3, 0.3, 0.25, 0.3, 0.3, 0.1, 0.3), (at(5), 0.1)),
-                         ((0.3, 0.3, 0.25, 0.3, 0.3, 0.2, 0.3), (at(5), 0.1))):
+                         ((0.3, 0.3, 0.25, 0.3, 0.3, 0.2, 0.3), (at(5), 0.2))):              # (its time costs more now, still the cheapest: #912)
         table(*prices)
         await coord._run_appliances(now)
         assert (r12.start, r12.price) == want and len(calls) == n_calls, (prices, r12)
@@ -632,6 +632,25 @@ async def appliances(h):
     await coord._run_appliances(now)
     assert (r12.start, r12.state) == (at(5), "waiting")
     await coord.cancel_appliance(r12.id)
+    # prices known for two hours more only: the rest by those of a day earlier, said so, and put right once they are out (#912)
+    def known(first, prices):
+        t = RateTable([Slot(lo + dtm.timedelta(minutes=30 * (first + i)), lo + dtm.timedelta(minutes=30 * (first + i + 1)), p) for i, p in enumerate(prices)])
+        coord._rates = lambda: t
+    known(-48, [0.3] * 8 + [0.1] + [0.3] * 41 + [0.25, 0.3])           # the day before, four hours on from now: 0.1
+    r13 = coord.appliances[(await coord.plan_appliance("switch.dishwasher", 30, (lo + dtm.timedelta(hours=6)).strftime("%H:%M")))["id"]]
+    assert (r13.start, r13.price, r13.note) == (at(8), 0.1, "by today's prices, until tomorrow's are out"), r13
+    await coord._run_appliances(now)
+    assert (r13.start, r13.price) == (at(8), 0.1) and r13.note, r13
+    known(0, [0.3, 0.3, 0.25, 0.3] + [0.4] * 8)                         # out: that time is dear after all
+    await coord._run_appliances(now)
+    assert (r13.start, r13.price, r13.note) == (at(2), 0.25, ""), r13
+    await coord.cancel_appliance(r13.id)
+    known(-48, [0.3] * 8 + [0.1] + [0.3] * 43)
+    r14 = coord.appliances[(await coord.plan_appliance("switch.dishwasher", 30, (lo + dtm.timedelta(hours=6)).strftime("%H:%M")))["id"]]
+    known(0, [0.3] * 8 + [0.12] + [0.3] * 3)                            # out, and that time is the cheapest: kept, at its real price
+    await coord._run_appliances(now)
+    assert (r14.start, r14.price, r14.note) == (at(8), 0.12, ""), r14
+    await coord.cancel_appliance(r14.id)
     coord._rates = real_rates
     # left on at the end: the run is over without touching the switch
     v6 = await coord.plan_appliance("switch.dishwasher", 30, (now + dtm.timedelta(hours=3)).strftime("%H:%M"), switch_off=False)
@@ -644,6 +663,51 @@ async def appliances(h):
     coord.apply_settings({**coord.config_entry.options, "price_peak": None, "price_offpeak": None, "offpeak_start": "", "offpeak_end": ""})
     real_rates = coord._rates
     coord._rates = lambda: None
+    import custom_components.homepower.coord_appliance as CA
+    from types import SimpleNamespace
+    was_util, late = CA.dt_util, now.replace(hour=23, minute=55, second=30)          # too soon for the run, also just before midnight (#920)
+    CA.dt_util = SimpleNamespace(**{**vars(was_util), "now": lambda: late})
+    try:
+        v0 = await coord.plan_appliance("switch.dishwasher", 30, "00:05")
+        assert dtm.datetime.fromisoformat(v0["by"]).date() == (late + dtm.timedelta(days=2)).date(), v0
+        await coord.cancel_appliance(v0["id"])
+    finally:
+        CA.dt_util = was_util
+    # the half-hour of a price-now sensor lasts half an hour, also in the hour the clocks repeat (#921)
+    import custom_components.homepower.coord_prices as CP
+    from zoneinfo import ZoneInfo
+    CP.dt_util = SimpleNamespace(**{**vars(was_util), "now": lambda: dtm.datetime(2026, 10, 25, 0, 40, tzinfo=dtm.timezone.utc).astimezone(ZoneInfo("Europe/London"))})
+    try:
+        coord.apply_settings({**coord.config_entry.options, "rates_entity": "sensor.rate_now2", "export_rates_entity": "sensor.rate_now2"})
+        for t in (real_rates(), coord._export_table()):
+            assert [s.end.timestamp() - s.start.timestamp() for s in t.slots] == [1800], t.slots
+            assert t.price_at(CP.dt_util.now()) is not None, t.slots               # (and holds the moment it was made in, #924)
+        # an override given then lasts its minutes: it did not end at once, 01:05 the second time round being "before" 01:40 (#924)
+        import custom_components.homepower.coordinator as CC
+        was_cc, CC.dt_util = CC.dt_util, CP.dt_util
+        try:
+            before = dict(coord.overrides)
+            did = coord.adapters[0].config.device_id
+            coord.set_override([did], CC.Desired(CC.Mode.HOLD), 30)
+            t0 = CP.dt_util.now()
+            ahead = lambda m: (t0.astimezone(dtm.timezone.utc) + dtm.timedelta(minutes=m)).astimezone(t0.tzinfo)
+            assert did in coord._active_overrides(t0) and did in coord._active_overrides(ahead(29)), coord.overrides
+            assert did not in coord._active_overrides(ahead(30))
+            coord.overrides.clear()
+            coord.overrides.update(before)
+        finally:
+            CC.dt_util = was_cc
+        # a run "finished by" a time that is an hour off by the clock's second round is not planned into the past
+        CA.dt_util = CP.dt_util
+        try:
+            va = await coord.plan_appliance("switch.dishwasher", 30, "01:45")
+            assert dtm.datetime.fromisoformat(va["by"]).timestamp() >= t0.timestamp() + 1800, va
+            coord.appliances.pop(va["id"])
+        finally:
+            CA.dt_util = was_util
+    finally:
+        CP.dt_util = was_util
+        coord.apply_settings({**coord.config_entry.options, "rates_entity": "", "export_rates_entity": ""})
     v2 = await coord.plan_appliance("switch.dishwasher", 30, (now + dtm.timedelta(minutes=10)).strftime("%H:%M"))
     coord._rates = real_rates
     assert v2["price"] is None and "starts now" in v2["note"]

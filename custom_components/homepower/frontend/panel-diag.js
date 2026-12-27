@@ -299,7 +299,7 @@ export default (U) => {
     if (r.missing === "sun") return _t("diag.sunrise_and_sunset_could_not_be");
     const b = Object.values(r.batteries || {}).map((x) => _t("diag.up_to_kwh_of_solar", { name: x.name, ceiling: x.ceiling, solar_kwh: x.solar_kwh })).join("; ");
     const pct = (this.live.solar_forecast || {}).use_pct;
-    return `${_t("diag.forecast_for_kwh_sunrise_sunset_charging", { day: fmtDay(r.day), forecast_kwh: r.forecast_kwh, p0: pct != null && pct !== 100 ? ` ${_t("diag.of_the_forecast", { p0: +pct })}` : "", sunrise: r.sunrise, sunset: r.sunset, charge_ends: r.charge_ends, b, p1: (r.other_solar_batteries || []).length ? ` ${_t("diag.also_counted_as_they_soak_up", { p0: r.other_solar_batteries.join(", ") })}` : "" })}`;
+    return `${_t("diag.forecast_for_kwh_sunrise_sunset_charging", { day: fmtDay(r.day), forecast_kwh: r.forecast_kwh, p0: pct != null && pct !== 100 ? ` ${_t("diag.of_the_forecast", { p0: +pct })}` : "", sunrise: r.sunrise, sunset: r.sunset, charge_ends: r.charge_ends, b, p1: (r.other_solar_batteries || []).length ? ` ${_t("diag.also_counted_as_they_soak_up", { p0: r.other_solar_batteries.join(", ") })}` : "" })}${this._roomCosts() ? ` ${_t("plan.room_for_solar_costs")}` : ""}`;
   },
 
   _forecastReserveText() {

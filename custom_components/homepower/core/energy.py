@@ -1,6 +1,6 @@
 """Energy counters (for the HA Energy dashboard) and the savings ledger."""
 from __future__ import annotations
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from .meter import MAX_HOME_W
@@ -118,7 +118,9 @@ class Ledger:
         st[0] = new_kwh
         if charged_kwh <= 0 and discharged_kwh <= 0:
             return 0.0
-        d = self.days.setdefault(day, {"charged": 0.0, "discharged": 0.0, "cost": 0.0, "value": 0.0})
+        d = self.days.setdefault(day, {})
+        for key in ("charged", "discharged", "cost", "value"):
+            d.setdefault(key, 0.0)                         # (also in a saved day that lost one, #922)
         cost = discharged_kwh * avg                                               # what the energy used had cost to store
         value = discharged_kwh * ((1 - exp) * price + exp * export_price)        # the import it replaced, or export earnings
         d["charged"] += charged_kwh
@@ -126,9 +128,19 @@ class Ledger:
         d["cost"] += cost
         d["value"] += value
         d["bought"] = d.get("bought", 0.0) + charged_kwh * share * price          # spent on grid charging (shown, not netted)
+        d["grid"] = d.get("grid", 0.0) + charged_kwh * share                      # kWh charged from the grid
         for old in sorted(self.days)[:-self.KEEP_DAYS]:
             del self.days[old]
         return value - cost
+
+    def refilled(self, today: str) -> bool:
+        """Were the batteries charged from the grid in the last week, by whatever told them to (their own app, say)? A small part is
+        no more than a late meter while the sun charges them (#914). Days kept before the kWh were: by the money spent."""
+        since = (date.fromisoformat(today) - timedelta(days=7)).isoformat()
+        rows = [v for k, v in self.days.items() if since <= k <= today]
+        if any("grid" not in v and v.get("bought", 0.0) > 0.1 for v in rows):
+            return True
+        return sum(v.get("grid", 0.0) for v in rows) >= max(1.0, 0.25 * sum(v.get("charged", 0.0) for v in rows))
 
     def forget(self, keep: set[str]) -> None:
         for did in [d for d in self.stores if d not in keep]:

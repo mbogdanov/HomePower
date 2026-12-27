@@ -10,10 +10,19 @@ export default (U) => {
     if (ids.grid_power) list.push(ids.grid_power);
     for (const d of this.data.devices) { const e = (ids.devices || {})[d.device_id]; if (e && e.soc) list.push(e.soc); }
     const hours = { "6h": 6, "12h": 12, "24h": 24, "3d": 72, "7d": 168, "30d": 720 }[this._range || "24h"];
-    if (!list.length) { this._hist2 = {}; return; }
+    if (!list.length) { this._hist2 = {}; this._hist2Key = null; return; }
     const end = new Date(), start = new Date(end - hours * 3600e3);
-    this._hist2 = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: end.toISOString(),
-      statistic_ids: list, period: hours > 48 ? "hour" : "5minute", types: ["mean"], units: { power: "W" } });   // in W whatever unit the sensor is set to show
+    // Home Assistant adds to its statistics every 5 minutes (a few seconds after): the open tab asks for these again only then, not
+    // every 30 s as for the rest (30 days of them are half a megabyte)
+    const key = `${hours} ${Math.floor((end - 20e3) / 300e3)} ${list}`;
+    if (key === this._hist2Key) return;
+    this._hist2Key = key;
+    let got;
+    try {
+      got = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: end.toISOString(),
+        statistic_ids: list, period: hours > 48 ? "hour" : "5minute", types: ["mean"], units: { power: "W" } });   // in W whatever unit the sensor is set to show
+    } catch (e) { if (this._hist2Key === key) this._hist2Key = null; throw e; }
+    if (this._hist2Key === key) this._hist2 = got;       // (another range picked meanwhile: a slow answer for the one before is not drawn under it)
   },
 
   _lineChart(series, unit, id) {
@@ -112,7 +121,7 @@ export default (U) => {
       const b = A.base_load, yr = (v) => (v == null ? "" : ` · ${_t("insights.a_year", { p0: money(v) })}`);
       const rows = b.sockets.map((x) => `<tr><td>${esc(x.name)}</td><td>${Math.round(x.w)} W${yr(x.year)}</td></tr>`).join("");
       out += card("mdi:power-plug-outline", _t("insights.always_on_load"), `<div class="tblw"><table class="tbl"><tr><th>${_t("insights.the_house_at_night")}</th><th>${b.house_w} W${yr(b.house_year)}</th></tr>${rows}<tr><td>${_t("insights.not_on_a_socket_homepower_knows")}</td><td>${b.unmetered_w} W${yr(b.unmetered_year)}</td></tr></table></div>${b.risen ? `<div class="banner warn">${_t("insights.risen_to_about_w_at_night", { now_w: b.risen.now_w, before_w: b.risen.before_w })}</div>` : ""}`,
-        _t("insights.the_house_s_use_from_01", { nights: b.nights }));
+        b.nights === 1 ? _t("insights.the_house_s_use_from_01_one") : _t("insights.the_house_s_use_from_01", { nights: b.nights }));
     }
     if (A.runs) {
       const t = (iso) => (iso ? new Date(iso).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) : "–");
@@ -351,7 +360,7 @@ export default (U) => {
       const r = w.result, q = w.ran || w.in, d = r.alt.cost - r.base.cost, row = (l, x) => `<tr><td>${l}</td><td>${U.fmtMoney(cur, x.cost)}</td><td>${x.import_kwh} kWh</td><td>${x.export_kwh} kWh</td></tr>`;
       res = `<div class="tblw"><table class="tbl"><tr><th></th><th>${r.days === 1 ? _t("insights.cost_over_days_one") : _t("insights.cost_over_days", { days: r.days })}</th><th>${_t("insights.imported")}</th><th>${_t("insights.exported")}</th></tr>
         ${row(_t("insights.now_reserve_cheap_top_up", { br: q.br, bc: q.bc }), r.base)}${row(_t("insights.what_if_reserve_cheap_top_up", { ar: q.ar, ac: q.ac }) + (q.ak ? `, ${_t("insights.whatif_plus_kwh", { kwh: q.ak })}` : "") + ((q.as ?? 100) !== 100 ? `, ${_t("insights.whatif_solar_pct", { pct: q.as })}` : ""), r.alt)}</table></div>
-        <p style="margin:8px 0"><b>${d < -0.004 ? _t("insights.the_what_if_would_have_saved", { cur, p0: (-d).toFixed(2) }) : d > 0.004 ? _t("insights.the_what_if_would_have_cost", { cur, p0: d.toFixed(2) }) : _t("insights.no_difference")}</b> ${_t("insights.over_those_days_on_for_kwh", { days: r.days, p0: esc(r.tariff), capacity_kwh: r.capacity_kwh, max_kw: r.max_kw })}</p>`;
+        <p style="margin:8px 0"><b>${d < -0.004 ? _t("insights.the_what_if_would_have_saved", { cur, p0: (-d).toFixed(2) }) : d > 0.004 ? _t("insights.the_what_if_would_have_cost", { cur, p0: d.toFixed(2) }) : _t("insights.no_difference")}</b> ${r.days === 1 ? _t("insights.over_those_days_on_for_kwh_one", { p0: esc(r.tariff), capacity_kwh: r.capacity_kwh, max_kw: r.max_kw }) : _t("insights.over_those_days_on_for_kwh", { days: r.days, p0: esc(r.tariff), capacity_kwh: r.capacity_kwh, max_kw: r.max_kw })}</p>`;
     }
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:flask-outline"></ha-icon>${_t("insights.what_if_i_changed_the_battery")}</h2>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color);margin-top:0">${_t("insights.replays_your_recorded_house_load_and")}</p>

@@ -86,3 +86,21 @@ def test_discharge_that_used_nothing_and_keep_load_forget():
     assert again.days["2026-12-03"]["a"]["d"][1] == [0.0, 0.0] and "b" not in again.days["2026-12-03"]
     again.forget("a")
     assert all("a" not in d for d in again.days.values())
+
+
+def test_a_battery_that_keeps_turning_round_reads_its_true_efficiency():
+    """Solar in and out by turns, 92 % each way, the level in whole points of 10 kWh: the step back over the edge it had just
+    crossed took next to no energy and counted as a whole one (78 % and 100 % instead of 92 %, #903)."""
+    import random
+
+    rnd = random.Random(3)
+    e, stored, t = PowerEff(), 5.0, 0.0
+    while t < 20 * 86400:
+        w = rnd.choice((1500.0, -1500.0)) if 2 < stored < 9 else 1500.0 if stored <= 2 else -1500.0
+        for _ in range(rnd.randint(5, 40)):
+            t += 30
+            kwh = w * 30 / 3.6e6
+            stored += kwh * 0.92 if kwh > 0 else kwh / 0.92
+            e.add("2026-12-01", "a", t, round(stored * 10) / 10, w, max(0.0, kwh), max(0.0, -kwh))
+    v = e.view("a")
+    assert abs(v["charge"][1] - 92) <= 2 and abs(v["discharge"][1] - 92) <= 2, v

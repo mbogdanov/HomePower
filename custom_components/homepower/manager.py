@@ -106,6 +106,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._closed = False
         self.devices: dict[str, dict[str, Any]] = {}
         self.schedules: dict[str, dict[str, Any]] = {}
         self.goals: dict[str, dict[str, Any]] = {}
@@ -249,6 +250,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
         self.scenes = {s["name"]: s for s in scenes if isinstance(s, dict) and isinstance(s.get("name"), str)}
 
     async def _save(self) -> None:
+        if self._closed:        # an action that ends after a removal or a reload: an erased file stays erased, a newer one is not undone
+            return
         c = self.coordinator
         await self._store.async_save({
             "devices": list(self.devices.values()), "schedules": list(self.schedules.values()), "meters": list(self.meters.values()),
@@ -428,6 +431,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
         return adapters, schedules, goals
 
     async def async_close(self) -> None:
+        self._closed = True
         self.stop_ihd()
         for hub in self._hubs.values():
             hub.stop()

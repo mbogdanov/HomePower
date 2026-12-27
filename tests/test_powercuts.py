@@ -1,0 +1,199 @@
+"""Power cuts the network operators publish (#886): each operator's list read into the same rows, and what it means for a home."""
+import json
+
+import pytest
+
+from core import powercuts as pc
+from core.settings import SettingsError, build, clean
+from core.setup_copy import export_setup
+
+
+def j(x):
+    return [json.dumps(x).encode()]
+
+
+def test_postcodes():
+    assert pc.postcode(" eh142bn ") == "EH14 2BN" and pc.postcode("w1a 1aa") == "W1A 1AA" and pc.postcode("G3 6SF") == "G3 6SF"
+    for bad in ("", None, "EH14", "EH14 2", "12345", "EH14 2BNX", "EH14 \uff12BN"):
+        with pytest.raises(ValueError, match="whole UK postcode"):
+            pc.postcode(bad)
+    for away, where in (("IM1 1AA", "Isle of Man"), ("BT1 1AA", "Northern Ireland"), ("JE2 3AB", "Jersey"), ("GY1 1AA", "Guernsey")):
+        with pytest.raises(ValueError, match=where):
+            pc.postcode(away)
+    assert pc.postcode("B1 1AA") == "B1 1AA" and pc.postcode("G1 1AA") == "G1 1AA"          # not BT, GY
+    # parts of postcodes are in the lists too, and what is no postcode at all
+    assert pc._places("SY13 2PG, SY13, UK,, G3 1, LU54BG") == (["LU54BG", "SY132PG"], ["G3", "LU5", "SY13"])
+    assert pc._places(None) == ([], [])
+
+
+def test_a_postcode_is_found_however_either_side_writes_it():
+    for home in ("EH14 2BN", "EH142BN", "eh14 2bn", "eh142bn", " Eh 14 2bN ", "eh14\u00a02bn"):
+        for listed in ("EH14 2BN", "EH142BN", "eh14 2bn", "eh142bn", "EH14  2BN"):
+            mine, _ = pc.match([pc._cut("a", False, f"G1 1AA, {listed}")], build(clean({"dno_postcode": home})).dno_postcode)
+            assert [c["ref"] for c in mine] == ["a"], (home, listed)
+        assert build({"dno_postcode": home}).dno_postcode == "EH14 2BN"       # (put in the file by hand)
+
+
+def test_times():
+    assert pc._when("2026-07-01T12:00:00") == "2026-07-01T11:00+00:00"                      # no offset: UK time, in summer an hour on
+    assert pc._when("2026-12-25T22:36:00.000+0000") == "2026-12-25T22:36+00:00" and pc._when("2026-07-01T12:00:00Z") == "2026-07-01T12:00+00:00"
+    assert pc._when("12/11/2026, 2:02 PM") == "2026-12-11T14:02+00:00" and pc._when("12/11/2026, 14:02", True) == "2026-11-12T14:02+00:00"
+    assert pc._when("26/12/2026, 14:02") == "2026-12-26T14:02+00:00"                        # cannot be month first
+    assert pc._when("9999-12-31T23:59:59-01:00") is None and pc._when("9999-12-31T23:59:59") is None        # ("never")
+    assert pc._when("0001-01-01T00:00:00") is None and pc._when("") is None and pc._when("soon") is None
+
+
+def test_words_and_counts():
+    assert pc._text("Sorry.<br/><br/>Call &amp; quote <a href='x'>it</a>") == "Sorry. Call & quote it"
+    assert len(pc._text("x" * 5000)) == pc.MESSAGE_LEN and pc._text("x" * 5000).endswith("…")
+    assert pc._count("0", "15") == 15 and pc._count(None, "x", 0) is None
+
+
+def test_ssen():
+    cuts = pc.parse("SSEN", j({"Faults": [
+        {"reference": "UR1", "type": "LV", "name": "RG5 Area", "affectedAreas": ["RG5 4PG"], "engineerOnSiteTime": "2026-12-25T23:25:00.000+0000",
+         "loggedAt": "2026-12-25T22:36:00.000+0000", "estimatedRestoration": "2026-12-26T16:00:00.000+0000", "affectedCustomerCount": 19, "message": "Sorry<br/>", "resolved": False},
+        {"reference": "P1", "type": "PSI", "affectedAreas": ["DT2 9SD"], "loggedAt": "2026-12-27T08:30:00.000+0000"}, {"reference": "OLD", "resolved": True}, "junk"]}))
+    assert cuts[0] == {"ref": "UR1", "planned": False, "state": "on_site", "where": "RG5 Area", "reported": "2026-12-25T22:36+00:00", "start": None,
+                       "fix": "2026-12-26T16:00+00:00", "customers": 19, "message": "Sorry", "postcodes": ["RG54PG"], "areas": ["RG5"]}
+    assert [(c["ref"], c["planned"], c["state"]) for c in cuts[1:]] == [("P1", True, "planned")]
+    assert (cuts[1]["start"], cuts[1]["reported"]) == ("2026-12-27T08:30+00:00", None)         # planned work: when it begins (#890)
+
+
+def test_scottish_power():
+    one = {"incidentReference": "A", "isPlanned": False, "postcodeList": "SY13 2PG, SY13", "status": "Live Power Cut", "ipTown": "WHITCHURCH",
+           "createdDate": "2026-12-26 12:02:39", "estimatedFix": "12/11/2026, 2:02 PM", "mainMessage": "m", "ivrMessage": "words"}
+    pages = [*j({"returnValue": [one, {**one, "incidentReference": "B", "status": "Restored"}, {**one, "incidentReference": "C", "dispatchedDate": "x"}, {**one, "incidentReference": ""}]}),
+             *j({"returnValue": [one, {**one, "incidentReference": "D", "status": "In Progress", "isPlanned": True, "ivrMessage": None}]}), *j({"returnValue": []})]
+    assert [pc.sp_count(p) for p in pages] == [4, 2, 0]
+    cuts = pc.parse("SP", pages)
+    assert [(c["ref"], c["planned"], c["state"], c["fix"][:10], c["message"]) for c in cuts] == [
+        ("A", False, "fault", "2026-12-11", "words"), ("C", False, "on_way", "2026-12-11", "words"), ("D", True, "on_site", "2026-11-12", "m")]
+    assert cuts[0]["where"] == "Whitchurch"
+
+
+def test_uk_power_networks():
+    row = {"incidentreference": "I1", "powercuttype": "Unplanned", "fullpostcodedata": "W24TA;W24PS", "postcodesaffected": "W2 4;W1 2",
+           "creationdatetime": "2026-12-25T14:39:57", "nocustomeraffected": 0, "noplannedcustomers": 0, "mainmessage": "main",
+           "incidentcategorycustomerfriendlydescription": "A cable fault.", "plannedincidentreason": "Planned work."}
+    cuts = pc.parse("UKPN", j([row, {**row, "powercuttype": "Restored"}, {**row, "powercuttype": "Multiple"}, {**row, "restoreddatetime": "2026-12-26T01:00:00"},
+                               {**row, "incidentreference": "I2", "powercuttype": "Planned", "planneddate": "2026-12-28T09:00:00", "fullpostcodedata": None, "noplannedcustomers": 17}]))
+    assert [(c["ref"], c["start"], c["customers"], c["message"]) for c in cuts] == [("I1", None, None, "A cable fault."), ("I2", "2026-12-28T09:00+00:00", 17, "Planned work.")]
+    assert cuts[0]["areas"] == ["W1", "W2"] and cuts[1]["postcodes"] == []
+
+
+def test_national_grid():
+    head = "Upload Date,Region,Incident ID,Confirmed Off,Predicted Off,Status,Planned,Category,Resource Status,Start Time,ETR,Postcodes\n"
+    row = "2026-12-26T13:05:00,South West,{},{},{},In Progress,{},LV GENERIC,{},2026-12-26T10:42:00,,\"BS14 9UG, BS14 9TZ\"\n"
+    text = head + row.format("A", 0, 15, "false", "COMP") + row.format("B", 0, 0, "false", "COMP") + row.format("C", 9, 0, "true", "ONS") + row.format("D", 1, 0, "false", "UNASSIGNED") + row.format("E", 1, 0, "", "UNASSIGNED")
+    cuts = pc.parse("NG", [("\ufeff" + text).encode()])
+    # the crew done but homes still off: still a cut; done and nobody off: over
+    assert [(c["ref"], c["planned"], c["state"], c["customers"]) for c in cuts] == [("A", False, "fault", 15), ("C", True, "on_site", 9), ("D", False, "fault", 1), ("E", False, "fault", 1)]
+    assert cuts[0]["message"] == "LV generic" and cuts[0]["reported"] == cuts[1]["start"] == "2026-12-26T10:42+00:00" and cuts[1]["reported"] is None
+    assert pc.parse("NG", [head.encode()]) == []                          # the table with no rows: no cuts
+    for empty in (b"", b"  \n", b"<html>busy</html>"):                     # nothing at all is no sign that there are none
+        with pytest.raises(ValueError, match="something other than"):
+            pc.parse("NG", [empty])
+
+
+def test_northern_powergrid():
+    row = {"Reference": "R1", "Postcode": "LS25 5JA", "NatureOfOutage": "Large Area Fault", "CustomerStageSequence": 7, "TotalConfirmedPowercut": 0, "TotalPredictedPowercut": 5,
+           "LoggedTime": "2026-12-25T21:14:00Z", "EstimatedTimeTillResolution": "2026-12-26T15:00:00Z", "Reason": "Why.", "CustomerStageSequenceMessage": "Stage.", "Area": "Yorkshire"}
+    cuts = pc.parse("NPG", j([row, {**row, "Postcode": "S25 1AA"}, {**row, "Reference": "R2", "CustomerStageSequence": 3}, {**row, "Reference": "R3", "CustomerStageSequence": 1},
+                              {**row, "Reference": "R4", "NatureOfOutage": "Planned Work"}, {**row, "Reference": "R5", "Reason": pc._OVER}]))
+    assert [(c["ref"], c["state"]) for c in cuts] == [("R1", "on_site"), ("R2", "on_way"), ("R3", "fault"), ("R4", "planned")]
+    assert (cuts[3]["start"], cuts[3]["reported"], cuts[0]["start"]) == ("2026-12-25T21:14+00:00", None, None)
+    two = pc.parse("NPG", j([{**row, "Reference": "", "ID": 7}, {**row, "Reference": None, "ID": 8, "Postcode": "S25 1AA"}]))
+    assert [(c["ref"], c["postcodes"]) for c in two] == [("7", ["LS255JA"]), ("8", ["S251AA"])]     # no reference: not one cut
+    assert cuts[0]["postcodes"] == ["LS255JA", "S251AA"] and cuts[0]["message"] == "Why. Stage." and cuts[0]["customers"] == 5
+
+
+def test_electricity_north_west():
+    row = {"faultNumber": "INC 1", "faultType": "Current Fault", "faultStatus": "Team on their way", "date": "2026-12-26T08:08:46", "consumersOff": 205,
+           "AffectedPostcodes": " BL3 1LH, BL3 1BE", "estimatedTimeOfRestoration": "2026-12-26T23:30:00", "AdditionalFaultInfo": "Info", "region": "Bolton"}
+    cuts = pc.parse("ENW", j({"Items": [row, {**row, "faultNumber": "INC 2", "faultType": "Planned Work", "date": "2026-12-26T00:00:00"}, {**row, "faultStatus": "We're on site"},
+                                        {**row, "AdditionalFaultInfo": pc._OVER}]}))
+    assert [(c["state"], c["start"], c["reported"]) for c in cuts] == [("on_way", None, "2026-12-26T08:08+00:00"), ("planned", "2026-12-26", None), ("on_site", None, "2026-12-26T08:08+00:00")]
+
+
+def test_an_unplanned_cut_at_midnight_keeps_its_time():
+    row = {"faultNumber": "INC 1", "faultType": "Current Fault", "date": "2026-12-26T00:00:00", "AffectedPostcodes": "BL3 1LH"}
+    work = {**row, "faultType": "Planned Work", "date": "2026-12-26T09:30:00"}
+    cuts = pc.parse("ENW", j({"Items": [row, work]}))
+    assert cuts[0]["reported"] == "2026-12-26T00:00+00:00" and cuts[1]["start"] == "2026-12-26T09:30+00:00"
+
+
+def test_northern_powergrids_stages():
+    said = {n: pc.parse("NPG", j([{"Reference": "R", "Postcode": "LS25 5JA", "CustomerStageSequence": n}]))[0]["state"] for n in (None, 0, 2, 3, 4, 7, 8)}
+    assert said == {None: "fault", 0: "fault", 2: "fault", 3: "on_way", 4: "on_site", 7: "on_site", 8: "fault"}
+
+
+def test_what_is_no_list_is_refused_and_an_odd_letter_is_not():
+    for dno, raw in (("SSEN", b"[]"), ("SSEN", b"{}"), ("SP", b'{"error": 1}'), ("UKPN", b"{}"), ("NPG", b"<html>"), ("ENW", b"[]"), ("ENW", b'{"Items": null}')):
+        with pytest.raises(ValueError, match=r"something other than its list of power cuts"):
+            pc.parse(dno, [raw])
+    assert pc.parse("NPG", [b"[]"]) == [] and set(pc._READ) == set(pc.DNOS)
+    assert pc.parse("SSEN", [b'{"Faults": [{"reference": "U", "message": "We\x92re"}]}'])[0]["message"] == "We\ufffdre"
+
+
+def cut(ref, places, planned=False, reported="2026-12-26T10:00+00:00"):
+    return pc._cut(ref, planned, places, reported=reported)
+
+
+def test_what_it_means_for_a_home():
+    cuts = [cut("plan", "EH14 2BN", True), cut("mine", "EH14 2BN", reported="2026-12-26T08:00+00:00"), cut("newer", "EH14 2BN, G1 1AA"), cut("part", "EH14"), cut("next", "EH14 2BP"), cut("far", "EH1 4AA")]
+    mine, near = pc.match(cuts, "EH14 2BN")
+    assert [c["ref"] for c in mine] == ["newer", "mine", "plan"] and [c["ref"] for c in near] == ["part", "next"]
+    assert pc.status(mine, near) == "cut" and pc.status(mine[2:], near) == "planned" and pc.status([], near) == "near" and pc.status([], []) == "clear"
+
+
+def test_planned_work_is_listed_soonest_first():
+    work = [{**cut(d or "none", "G1 1AA", True, None), "start": d} for d in ("2026-12-29", None, "2026-12-27T09:00+00:00", "2026-12-28")]
+    assert [c["ref"] for c in pc.in_order([*work, cut("fault", "G1 1AA")])] == ["fault", "2026-12-27T09:00+00:00", "2026-12-28", "2026-12-29", "none"]
+
+
+def test_a_failed_look_is_told_in_plain_words():
+    import conftest  # noqa: F401  (makes the package importable as hp)
+    from hp.drivers.local_http import err_words
+
+    def like(*names):          # an aiohttp error, by its name and its parents' (aiohttp is not needed for these tests)
+        kind = Exception
+        for n in reversed(names):
+            kind = type(n, (kind,), {})
+        return err_words(kind("0, message='', url='http://10.0.0.5/x'"))
+    assert like("TooManyRedirects", "ClientResponseError") == "it keeps sending the request somewhere else"
+    assert like("ClientPayloadError") == like("ContentEncodingError", "HttpProcessingError") == "the answer was cut short or damaged"
+    assert like("ClientResponseError").startswith("the answer was not understood")
+    assert err_words(TimeoutError()) == "no answer in time" and err_words(OSError("busy")) == "busy" and "(OSError)" in err_words(OSError())
+    with pytest.raises(ValueError, match="something other than its list"):
+        pc.parse("SSEN", [b"[" * 100_000])
+
+
+def test_how_often():
+    assert (pc.AUTO_S, pc.MANUAL_S) == (3600, 60)              # (what was asked for: hourly, and once a minute by hand)
+    assert pc.wait_s(None, 100, 60) == 0 and pc.wait_s(100, 130, 60) == 30 and pc.wait_s(100, 160, 60) == 0
+    assert pc.wait_s(5000, 100, 60) == 0                       # the clock was put back
+
+
+def test_kept_over_a_restart():
+    good = {"asked": 5, "received": 4, "error": "", "cuts": [cut("a", "EH14 2BN")]}
+    assert pc.stored({"SP": good, "XX": good, "NG": "x", "UKPN": {"asked": "x"}, "ENW": {**good, "cuts": [{"ref": 1}]}}) == {
+        "SP": {**good, "asked": 5.0, "received": 4.0}, "ENW": {"asked": 5.0, "received": None, "error": "", "cuts": []}}
+    assert pc.stored(None) == {}
+
+
+def test_settings():
+    assert build({}).dno == "" and build({}).dno_postcode == ""
+    s = build(clean({"dno": "SP", "dno_postcode": "eh142bn"}))
+    assert (s.dno, s.dno_postcode) == ("SP", "EH14 2BN")
+    assert clean({"dno": "", "dno_postcode": ""}) == {"dno": "", "dno_postcode": ""} and clean({"dno": "", "dno_postcode": "EH14 2BN"})["dno"] == ""
+    for bad, why in (({"dno": "NIE"}, "network operator must be"), ({"dno_postcode": "IM1 1AA"}, "Isle of Man"), ({"dno": "SP", "dno_postcode": ""}, "needs your postcode")):
+        with pytest.raises(SettingsError, match=why):
+            clean(bad)
+    s = build(clean({"dno": "SP", "dno_postcode": "", "dno_all": "on"}))                 # every cut: no postcode needed (#887)
+    assert (s.dno, s.dno_postcode, s.dno_all) == ("SP", "", True) and build({}).dno_all is False
+    with pytest.raises(SettingsError, match="needs your postcode"):
+        clean({"dno": "SP", "dno_postcode": "", "dno_all": False})
+    s = build({"dno": "gone", "dno_postcode": "junk"})
+    assert (s.dno, s.dno_postcode) == ("", "")
+    assert export_setup([], [], [], [], {"dno": "SP", "dno_postcode": "EH14 2BN", "dno_all": True, "currency": "£"})["settings"] == {"currency": "£"}

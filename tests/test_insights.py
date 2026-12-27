@@ -502,6 +502,34 @@ def test_plan_log_averages_per_slot_and_scores_how_closely_the_plan_was_followed
     assert off.view("e", now)["match_pct"] == 0
 
 
+def test_plan_log_judges_only_the_minutes_the_battery_was_told_something():
+    """Told to discharge for 10 minutes of each half-hour and on its own control for 20, charging from solar: it followed (#908)."""
+    from datetime import datetime, timedelta, timezone
+    from hp.core.confidence import charge_ratios
+    from hp.core.insights import PlanLog
+    log, t0 = PlanLog(), datetime(2026, 3, 1, 1, 0, tzinfo=timezone.utc)
+    for m in range(0, 180, 5):
+        told = m % 30 < 10
+        log.add(t0 + timedelta(minutes=m), "e", -900.0 if told else None, -900.0 if told else 1500.0)
+        log.add(t0 + timedelta(minutes=m), "c", 2000.0 if told else None, 1000.0 if told else 0.0)
+    now = t0 + timedelta(hours=4)
+    v = log.view("e", now)
+    assert v["match_pct"] == 100 and all(p == a == 700 for _, p, a in v["rows"] if a is not None), v
+    c = log.view("c", now)                                   # half of what it was told, for a third of each half-hour
+    assert c["match_pct"] == 50 and {(p, a) for _, p, a in c["rows"] if a is not None} == {(667, 333)}, c
+    assert charge_ratios(log.days, {"c"}) == [0.5] * 6
+    raw = {"ps": [9000.0] * 48, "pn": [5] * 48, "as": [9000.0] * 48, "an": [10] * 48}
+    assert charge_ratios({"d": {"c": raw}}, {"c"}) == [] and charge_ratios({"d": {"c": {**raw, "an": [5] * 48}}}, {"c"}) == [1.0] * 48
+    few = PlanLog()
+    for m in (0, 30, 60):
+        few.add(t0 + timedelta(minutes=m), "e", 500.0, 500.0)
+    assert few.view("e", now)["match_pct"] is None                   # three half-hours are too few to judge
+    # saved before this was kept: a half-hour it was told for only part of cannot be judged, one told all along can
+    old = {k: v for k, v in log.dump()["2026-03-01"]["e"].items() if k not in ("at", "nt")}
+    assert PlanLog({"2026-03-01": {"e": old}}).view("e", now)["match_pct"] is None
+    assert PlanLog({"2026-03-01": {"e": {**old, "pn": old["an"], "ps": old["as"]}}}).view("e", now)["match_pct"] == 100
+
+
 def test_plan_log_survives_a_save_and_ignores_damaged_days():
     from datetime import datetime, timezone
     from hp.core.insights import PlanLog
@@ -597,3 +625,57 @@ def test_backup_sockets_count_in_how_long_the_batteries_last_and_in_the_replay()
     assert "port" not in UsageHistory(bad).days["2026-12-01"]
     got = simulate(again.days, parse_tariffs("Flat; peak=0.2")[0], 0.0, 0.0)
     assert abs(got["import_kwh"] - 0.5) < 1e-6, got
+
+
+def test_expected_use_guessed_from_the_other_half_of_the_week():
+    """The first weekend: the weekdays' use rather than nothing known (#902)."""
+    from datetime import datetime, timedelta
+
+    p = LoadProfile()
+    mon = datetime(2026, 12, 7, 18, 0)
+    for day in (0, 1):
+        for m in range(10):
+            p.record(mon + timedelta(days=day, minutes=m), 1500.0)
+    sat = datetime(2026, 12, 12, 18, 0)
+    p.record(sat, 0.0)                                                          # (folds the weekday's visit)
+    assert p.expected_wh(sat, 0.5) is None and p.expected_wh(sat, 0.5, guess=True) == 750.0
+    assert p.expected_wh(sat, 1.0, guess=True) is None                          # 18:30 was never seen at all
+    p.n["we"][36], p.avg["we"][36] = 1, 600.0                                   # one visit of its own: two of the other's still count more
+    assert p.expected_wh(sat, 0.5, guess=True) == 750.0
+    p.n["wd"][36] = 1                                                           # as little known of either: its own
+    assert p.expected_wh(sat, 0.5, guess=True) == 300.0
+    p.n["we"][36] = 2
+    assert p.expected_wh(sat, 0.5) == 300.0
+
+
+def test_what_the_batteries_sell_is_not_solar_left_unused():
+    """A day of paid export read "0% of your solar was used at home" (#905)."""
+    from core.monthly import month_report
+    from core.yearly import MonthArchive
+
+    d = DailyStats()
+    d.add("2026-12-01", pv_kwh=10.0, export_kwh=12.0, pv_used_kwh=10.0, battery_export_kwh=9.0)
+    assert d.self_consumption("2026-12-01") == 70.0 == DailyStats(d.dump()).self_consumption("2026-12-01")
+    r = month_report("2026-12", {}, d.days, 10000.0)
+    assert (r["self_use_pct"], r["export_kwh"], r["solar_out_kwh"]) == (70, 12.0, 3.0)
+    a = MonthArchive()
+    a.update(["2026-12"], {}, d.days, 10000.0)
+    assert MonthArchive(a.dump()).year("2026", "£")["self_use_pct"] == 70
+    kept = a.dump()
+    odd = MonthArchive({k: {**m, "solar_out_kwh": -5.0} for k, m in kept.items()})          # a damaged figure: never above 100 %
+    assert odd.year("2026", "£")["self_use_pct"] == 100
+    a.months["2026-12"].pop("solar_out_kwh")                                    # a month kept before this was counted: as it was
+    assert a.year("2026", "£")["self_use_pct"] == 0
+
+
+def test_round_trip_before_the_first_week_counts_what_the_battery_holds():
+    """out / in alone took what it still held for lost (#906)."""
+    h = Health()
+    h.update("2026-W50", {"a": (0.0, 0.0, 2.0, False)})
+    assert h.so_far("a", 0.0, 0.0, 2.0, 10.0) is None and h.so_far("a", 1.5, 1.2, 2.0, 10.0) is None and h.so_far("b", 9.0, 5.0, 1.0, 10.0) is None
+    assert h.so_far("a", 8.0, 0.0, 9.3, 10.0) is None                       # charged only: nothing came out yet
+    assert h.so_far("a", 10.0, 3.0, 7.5, 10.0) == 85.0                      # 3 out and 5.5 kept, of 10 in (30 % before)
+    assert h.so_far("a", 5.0, 9.0, 2.0, 10.0) is None                       # more than went in: not believable
+    h.update("2026-W50", {"o": (0.0, 0.0, 2.0, True)})                     # the battery's own totals: what it held then is another count
+    assert h.so_far("o", 10.0, 3.0, 7.5, 10.0) is None
+    assert h.so_far("a", 10.0, 3.0, None, 10.0) is None and h.so_far("a", 60.0, 50.4, None, 10.0) == 84.0

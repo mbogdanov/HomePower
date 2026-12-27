@@ -975,8 +975,8 @@ class NextCheap(_Base):
 class Efficiency(_BatteryBase):
     """Round-trip efficiency over the weeks the Health card keeps (about six months): what came out or was kept over what
     went in, weeks marked as bad data left out, so a faulty spell does not drag it for good. Until a week can be judged,
-    energy discharged / energy charged over the battery's recorded life, as HomePower counts it on the battery's AC side;
-    from the battery's own lifetime counters only while HomePower's counting is shown to miss energy (an X1 whose
+    the same for this week so far, or over the battery's recorded life once that is many fillings (Health.so_far), as HomePower
+    counts it on the battery's AC side; from the battery's own lifetime counters only while HomePower's counting is shown to miss energy (an X1 whose
     battery-power register reads 0 W while its charge falls): those count at the cells, so their round trip reads near
     100 % (#341, the same choice as the Health card's)."""
 
@@ -997,10 +997,11 @@ class Efficiency(_BatteryBase):
 
         if own is not None and self.coordinator._own_for_efficiency(self._did, dt_util.now().strftime("%Y-%m-%d")):
             cin, cout = float(own[0][0]), float(own[0][1])
-        else:
-            m = self.coordinator.meter
-            cin, cout = m.get(f"bat:{self._did}_in"), m.get(f"bat:{self._did}_out")
-        return round(100 * cout / cin, 1) if cin >= 1.0 else None   # needs >= 1 kWh of history
+            return round(100 * cout / cin, 1) if cin >= 1.0 else None   # needs >= 1 kWh of history
+        m, act = self.coordinator.meter, self.coordinator.shown_actual(self._did)
+        cap = next((a.config.caps.capacity_wh for a in self.coordinator.adapters if a.config.device_id == self._did), 0) / 1000
+        return self.coordinator.health.so_far(self._did, m.get(f"bat:{self._did}_in"), m.get(f"bat:{self._did}_out"),
+                                              act.soc / 100 * cap if act is not None and act.soc is not None else None, cap)
 
 
 class Cycles(_BatteryBase):

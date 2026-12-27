@@ -2,6 +2,7 @@
 Built from the plan calendar's events (core/plan_calendar.py) and the goals' charging plan. HA-free."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -11,7 +12,10 @@ MAX_ITEMS = 8            # a phone notification is short: the first this many pl
 
 
 def _hm(t: datetime, now: datetime) -> str:
-    """HH:MM, with the weekday when it is not today."""
+    """HH:MM in `now`'s time zone, with the weekday when it is not today. (The cheap half-hours come in UTC: read as they are,
+    the cheap rate was given an hour early all summer, #901.)"""
+    if t.tzinfo is not None and now.tzinfo is not None:
+        t = t.astimezone(now.tzinfo)
     return t.strftime("%H:%M") if t.date() == now.date() else t.strftime("%a %H:%M")
 
 
@@ -38,6 +42,23 @@ def plan_cost(allocs: list[dict[str, Any]]) -> float | None:
     return round(total, 2) if any_priced else None
 
 
+def refill_cost(allocs: list[dict[str, Any]], now: datetime, use_wh: Callable[[float], float | None], batteries: list[tuple[float, float, float]],
+                share: float, kept: float) -> float | None:
+    """What it adds to the planned charging that the house runs from the batteries until it begins (#931): the plan at 18:00 buys
+    only what is missing at 18:00, the night charge was up to seven times that. `use_wh`: the house's usual use over the coming
+    hours. `batteries`: (stored above the lowest charge, above the target, both Wh; capacity) of those a goal fills, `share` their part of
+    all the batteries, `kept` what is kept going in, and again coming out. None: the use is not known yet. 0 where charging is under way."""
+    planned = [(datetime.fromisoformat(str(a["start"])), float(a["price"])) for a in allocs if a.get("price") is not None]
+    if not planned or min(planned)[0] <= now:
+        return 0.0
+    used = use_wh((min(planned)[0] - now).total_seconds() / 3600)
+    if used is None:
+        return None
+    total = sum(cap for _, _, cap in batteries)
+    wh = sum(max(0.0, min(used / kept * share * cap / total, stored) - over) for stored, over, cap in batteries) if total > 0 else 0.0
+    return wh / 1000 / kept * min(p for _, p in planned)
+
+
 def _joined(events: list[PlanEvent]) -> list[tuple[str, datetime, datetime]]:
     """(what, start, end) of each planned period; one straight after another that says the same (a charge whose last half-hour
     is at a lower power, which the message does not give) is one (#837)."""
@@ -54,9 +75,13 @@ def _joined(events: list[PlanEvent]) -> list[tuple[str, datetime, datetime]]:
 
 
 def preview_text(events: list[PlanEvent], now: datetime, until: datetime, *, soc: float | None, solar_kwh: float | None,
-                 cost: float | None, currency: str, not_reading: int = 0) -> str:
+                 cost: float | None, currency: str, not_reading: int = 0, before: float | None = 0.0) -> str:
     """The message. Events from now to `until`; the cheap periods and grid events first, then each battery's. `not_reading`:
-    how many batteries gave no reading (the level is of the others, #552)."""
+    how many batteries gave no reading (the level is of the others, #552). `before`: refill_cost."""
+    if cost is not None and before:
+        cost += before
+    more = (" for what is missing now; what the house uses before then comes on top" if before is None
+            else ", with what the house usually uses before it" if before else "")
     ahead = [e for e in events if e.end > now and e.start < until]
     cheap = [e for e in ahead if e.summary == CHEAP]
     grid = [e for e in ahead if e.summary == EVENT]
@@ -76,9 +101,9 @@ def preview_text(events: list[PlanEvent], now: datetime, until: datetime, *, soc
     if not own:
         parts.append("Nothing planned for the batteries: they run on their own settings.")
     if cost is not None and cost >= 0.005:
-        parts.append(f"Planned grid charging: about {currency}{cost:.2f}.")
+        parts.append(f"Planned grid charging: about {currency}{cost:.2f}{more}.")
     elif cost is not None and cost <= -0.005:      # prices below zero: the charging is paid for, said so (never "£-0.50")
-        parts.append(f"Planned grid charging: about {currency}{-cost:.2f} paid to you, the prices being below zero.")
+        parts.append(f"Planned grid charging: about {currency}{-cost:.2f} paid to you{more}, the prices being below zero.")
     if solar_kwh is not None:
         parts.append(f"Solar forecast for tomorrow: about {solar_kwh:.1f} kWh.")
     return " ".join(parts)

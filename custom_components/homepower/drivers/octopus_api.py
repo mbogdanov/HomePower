@@ -12,6 +12,7 @@ from typing import Any
 import aiohttp
 
 from ..core import octopus as octo
+from .local_http import err_words
 
 URL = "https://api.octopus.energy/v1/graphql/"
 TIMEOUT_S = 20
@@ -42,7 +43,7 @@ class OctopusClient:
         except asyncio.TimeoutError as err:
             raise octo.OctoError("no answer from Octopus") from err
         except aiohttp.ClientError as err:
-            raise octo.OctoError(f"could not reach Octopus: {err}") from err
+            raise octo.OctoError(f"could not reach Octopus: {err_words(err)}") from err
 
     async def _login(self) -> None:
         self._token = octo.token({"data": await self._post(octo.TOKEN_MUTATION, {"key": self.api_key}, False)})

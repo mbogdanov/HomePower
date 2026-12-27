@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .insights import told_slot
+
 MIN_SAMPLES = 4
 SHORT_PTS = 2         # a middle this near the target is the target: the plan is worked out again all the time
 
@@ -29,10 +31,9 @@ def charge_ratios(plan_days: dict[str, dict[str, dict[str, list[float]]]], devic
             if did not in device_ids:
                 continue
             for i in range(48):
-                if r["pn"][i] and r["an"][i]:
-                    planned, actual = r["ps"][i] / r["pn"][i], r["as"][i] / r["an"][i]
-                    if planned >= 100:
-                        out.append(max(0.0, min(1.5, actual / planned)))
+                told = told_slot(r, i)
+                if told is not None and told[0] >= 100:
+                    out.append(max(0.0, min(1.5, told[1] / told[0])))
     return out
 
 

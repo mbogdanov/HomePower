@@ -73,3 +73,33 @@ def test_batteries_are_held_during_a_dispatch_and_the_zero_import_battery_too():
     # a battery charging itself during the dispatch (its own cheap-rate setting) is left to it
     res = compute(World(now=T, devices=[_dev("a", power=2000.0)], grid_w=6000.0, dispatching=True, settings=Settings(import_limit_w=None)))
     assert "a" not in res.wants
+
+
+def test_a_little_sun_does_not_let_a_battery_empty_itself_into_the_car():
+    """#927: with anything over 50 W on its panels the battery was left alone in a dispatch, and gave the car 3 kW."""
+    from dataclasses import replace
+
+    def reason(power, pv, grid, held=False, **kw):
+        d = _dev("a", power=power)
+        d = replace(d, actual=replace(d.actual, pv_w=pv, mode=Mode.HOLD if held else Mode.AUTO), has_solar=True,
+                    commanded=Mode.HOLD if held else None, release_pending=held)
+        r = compute(World(now=T, devices=[d], grid_w=grid, dispatching=True, settings=Settings(import_limit_w=None), **kw))
+        return r.wants["a"].mode if "a" in r.wants else None, r.reasons.get("a", "")
+
+    assert reason(-3000.0, 300.0, 4000.0) == (Mode.HOLD, f"held: {DISPATCH_REASON}")
+    assert reason(200.0, 300.0, 7000.0, held=True) == (Mode.HOLD, f"held: {DISPATCH_REASON}")          # and stays so
+    assert reason(1500.0, 0.0, 7000.0, held=True)[0] is not Mode.HOLD      # charging itself from the grid all the same: left to it
+    assert reason(1500.0, 2000.0, 7000.0)[0] is None                       # its panels are charging it: left to it
+    assert reason(0.0, 300.0, -900.0, held=True)[0] is not Mode.HOLD       # spare solar going out: it may take that in
+    assert reason(-3000.0, 300.0, 4000.0, grid_event=True)[0] is not Mode.HOLD      # a saving session wants the stored energy
+    # keeping the house under its import limit still comes first
+    d = replace(_dev("a", power=-3000.0), has_solar=True)
+    d = replace(d, actual=replace(d.actual, pv_w=300.0))
+    r = compute(World(now=T, devices=[d], grid_w=6000.0, dispatching=True, settings=Settings(import_limit_w=5000, peak_shaving=True)))
+    assert r.reasons["a"] == "peak shaving"
+    # ...and one that cannot be told to discharge is handed to its own control for it, not held for the car
+    d = _dev("a", power=0.0)
+    caps = replace(d.config.caps, supported_modes=frozenset({Mode.AUTO, Mode.HOLD}))
+    d = replace(d, config=replace(d.config, caps=caps), commanded=Mode.HOLD, release_pending=True)
+    r = compute(World(now=T, devices=[d], grid_w=7000.0, dispatching=True, grid_event=True, settings=Settings(import_limit_w=None)))
+    assert r.wants["a"].mode is Mode.AUTO, r.reasons

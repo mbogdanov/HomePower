@@ -46,6 +46,8 @@ def test_telemetry_read_into_one_reading():
     r = octo.telemetry(ROWS)
     assert r.power_w == 300 and r.today_kwh == 0.501 and r.import_kwh == 1000.5 and r.export_kwh == 0.0     # (a register of 0 is a reading, #236)
     assert r.read_at == datetime(2026, 12, 4, 0, 30, tzinfo=timezone.utc)
+    rows = ROWS["data"]["smartMeterTelemetry"]
+    assert octo.telemetry({"data": {"smartMeterTelemetry": [*rows, *rows]}}) == r          # each half hour once (#910)
     assert octo.telemetry({"data": {"smartMeterTelemetry": []}}) is None
     assert octo.telemetry({"data": {"smartMeterTelemetry": None}}) is None
     one = octo.telemetry({"data": {"smartMeterTelemetry": [{"readAt": "2026-12-04T00:00:00Z", "demand": True, "export": "12000",

@@ -18,8 +18,9 @@ def attach(hass, entry, mgr):
     loaded. These scripts swap hass.config_entries for small stand-ins as they go, so the lookup also finds this entry
     for this hass; the entry's state and runtime_data are still checked as in the real lookup."""
     from homeassistant.config_entries import ConfigEntryState
-    from custom_components.homepower import runtime
+    from custom_components.homepower import coord_extras, runtime
 
+    coord_extras.MORNING_H = 0      # (messages judged over whole days are held at night, #899: the checks run at any hour)
     entry.runtime_data = runtime.HomePowerData(mgr, mgr.coordinator)
     entry._async_set_state(hass, ConfigEntryState.LOADED, None)
     real = getattr(runtime, "_real_running", runtime.running)

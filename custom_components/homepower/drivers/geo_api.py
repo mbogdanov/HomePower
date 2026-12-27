@@ -8,6 +8,7 @@ from typing import Any
 import aiohttp
 
 from ..core import geo
+from .local_http import err_words
 
 URL = "https://api.geotogether.com/"
 TIMEOUT_S = 30
@@ -31,7 +32,7 @@ class GeoClient:
         except asyncio.TimeoutError as err:
             raise geo.GeoError("no answer from geo") from err
         except aiohttp.ClientError as err:
-            raise geo.GeoError(f"could not reach geo: {err}") from err
+            raise geo.GeoError(f"could not reach geo: {err_words(err)}") from err
 
     async def login(self) -> None:
         status, data = await self._req("POST", "usersservice/v2/login", {"identity": self.username, "password": self.password})

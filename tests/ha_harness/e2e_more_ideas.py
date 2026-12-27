@@ -126,7 +126,7 @@ async def main():
 
     # ---- the usual use follows the temperature (#288): off, the learned use as it is; on, moved by the day's difference
     start = dt_util.now()
-    coord.profile.expected_wh = lambda t, h: 8000.0
+    coord.profile.expected_wh = lambda t, h, **_k: 8000.0
     coord.weather = {"day_delta_wh": 2400.0}
     assert coord._usage_wh(start, 12) == 8000.0
     save(temp_load=True)

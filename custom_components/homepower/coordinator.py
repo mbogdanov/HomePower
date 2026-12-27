@@ -34,7 +34,7 @@ from .core.traces import CommandTrace
 from .core.weather import ColdModel, TempLog
 from .core.sanity import ChargeWatch, CommandBudget, RateLearner, next_unconfirmed
 from .core.grid_lag import GridLag
-from .core.reconcile import Decision, decide, materially_different
+from .core.reconcile import Decision, decide, in_words, materially_different
 from .core.schedule import ScheduleEntry
 from .core.settings import AppSettings, build as build_settings, damaged as damaged_settings
 from .core.solar_forecast import SolarForecastLog
@@ -58,6 +58,7 @@ from .coord_accounting import AccountingMixin
 from .coord_advice import AdviceMixin
 from .coord_extras import ExtrasMixin
 from .coord_more import MoreMixin
+from .coord_powercuts import PowerCutsMixin
 from .coord_updates import UpdatesMixin
 
 FIRST_WAIT_S = 10.0       # the longest the first decisions wait for the prices, the forecast and the like (#815)
@@ -72,7 +73,7 @@ if TYPE_CHECKING:
     from .manager import HomePowerManager
 
 
-class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSocketsMixin, InputsMixin, AccountingMixin, PricesMixin, AlertsMixin, ForecastMixin, ReportsMixin, AdviceMixin, ExtrasMixin, MoreMixin, UpdatesMixin, DataUpdateCoordinator[Snapshot]):
+class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSocketsMixin, InputsMixin, AccountingMixin, PricesMixin, AlertsMixin, ForecastMixin, ReportsMixin, AdviceMixin, ExtrasMixin, MoreMixin, UpdatesMixin, PowerCutsMixin, DataUpdateCoordinator[Snapshot]):
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry[Any], manager: HomePowerManager, adapters: list[DeviceAdapter],
                  schedules: list[ScheduleEntry], goals: list[Goal]) -> None:
         super().__init__(hass, _LOGGER, config_entry=config_entry, name=DOMAIN,
@@ -164,6 +165,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         from .core.appliance import load as load_runs
         self.appliances = load_runs(getattr(manager, "appliances_data", None))   # appliances to run at the cheapest time
         self._init_advice(getattr(manager, "advice_data", None))    # optional advice and extras (coord_advice, #256-#263)
+        self._init_powercuts()                                       # power cuts the network operator lists (coord_powercuts, #886)
         self._init_updates()                                         # HomePower's own updates in the panel (coord_updates, #281)
         from .core.trial import load as load_trials
         self.trials = load_trials(getattr(manager, "trials_data", None))   # guided first control, with a trial period
@@ -422,7 +424,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
 
     def _active_overrides(self, now: datetime) -> dict[str, Desired]:
         for did, (_, until) in list(self.overrides.items()):
-            if now >= until:
+            if now.timestamp() >= until.timestamp():     # (two times of one zone compare by the clock: in the hour it repeats, too soon)
                 self.overrides.pop(did)
                 self._log(did, "manual override expired")
         return {k: v[0] for k, v in self.overrides.items()}
@@ -625,12 +627,12 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         for name, job in (("tariff", self._refresh_tariff), ("weather", self._refresh_weather), ("solar forecast", self._refresh_solar_hours),
                           ("carbon", self._refresh_carbon), ("advice", self._refresh_advice), ("tariff bands", self._refresh_bands),
                           ("updates", self._refresh_updates), ("octopus prices", self._refresh_octopus),
-                          ("price lists", self._refresh_price_lists)):
+                          ("price lists", self._refresh_price_lists), ("power cuts", self._refresh_powercuts)):
             asked[name] = cast("ConfigEntry[Any]", self.config_entry).async_create_background_task(self.hass, job(), f"homepower {name} refresh")
         if not self._started:
             # the first decisions wait a little for what they are planned with: decided without the prices or the forecast, a
             # goal would charge at any price until the next cycle (#815). What takes longer goes on in the background
-            await asyncio.wait([t for name, t in asked.items() if name not in ("updates", "octopus prices")], timeout=FIRST_WAIT_S)
+            await asyncio.wait([t for name, t in asked.items() if name not in ("updates", "octopus prices", "power cuts")], timeout=FIRST_WAIT_S)
         # A battery removed while we were reading is dropped; one added meanwhile waits for the next cycle.
         adapters = [a for a in adapters if a.config.device_id in self._snap.devices]
         actuals = {k: v for k, v in actuals.items() if k in self._snap.devices}
@@ -982,7 +984,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                              "until tomorrow (it can still hand the battery back).")
             self._log_unsent(did, st, "budget", want, st.last_error)
             return
-        self._log(did, f"{st.reason or 'plan'}: mismatch {[(d.field, d.desired, d.actual) for d in diffs]}; applying")
+        self._log(did, f"{st.reason or 'plan'}: sending {in_words(diffs)}")
         st.awaiting_confirm = False
         st.last_applied = want
         if want.mode is not Mode.AUTO:
@@ -1006,7 +1008,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                     self.traces.cancel(did)
             # Vendor state can lag; a remaining mismatch is retried after the cooldown.
             # No reading after the command is not a confirmation (an offline battery shows no differences at all).
-            remaining = decide(want, st.actual, now=st.last_apply, last_apply=None)[1] if st.actual.online else ["no reading after the command"]
+            left = decide(want, st.actual, now=st.last_apply, last_apply=None)[1]
+            remaining = in_words(left, sending=False) if st.actual.online else "no reading after the command"
             st.unconfirmed, st.waited = next_unconfirmed(st.unconfirmed, st.waited, bool(remaining), not a.config.caps.power_control,
                                                          self.traces.grace(did, self.settings.cooldown_s))
             st.last_command["result"] = "confirmed" if not remaining else ("waiting for the cloud to show it" if st.waited and not st.unconfirmed else "not yet confirmed")
@@ -1014,7 +1017,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 self.traces.cancel(did)            # handed back: whatever it was doing before is no longer being judged
             if want.mode is Mode.AUTO and not remaining:
                 self._set_release(did, st, False)  # handed back and confirmed
-            self._log(did, "verified" if not remaining else f"not yet confirmed: {remaining}")
+            self._log(did, "confirmed" if not remaining else f"not yet confirmed: {remaining}")
         except Exception as err:  # noqa: BLE001 - one device must not stop the others
             from .drivers.modbus import describe_failure
             # plain words for the alert, the phone and the panel (a Modbus failure, not "<ip>:502 unreachable: TimeoutError()",
@@ -1120,7 +1123,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 after = await within(a.read())
             ok_mode, ok_pw = follows(after)
             step(f"sent {want.mode.value}" + (f" {want.power_w} W" if want.power_w and caps.power_control else ""), ok_mode and ok_pw,
-                 f"battery reports mode={after.mode.value if after.mode else '?'}, setpoint={after.set_power_w}")
+                 f"battery reports mode={after.mode.value if after.mode else '?'}, setpoint={None if after.set_power_w is None else round(after.set_power_w)}")
             if slow and want.mode is Mode.CHARGE:
                 if drv is not None and hasattr(drv, "_cache"):
                     drv._cache = None
@@ -1129,7 +1132,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 if moved:
                     self.traces.reset(device_id)       # proven by hand: Charge is offered again
                 steps.append({"name": "battery actually charged", "ok": moved, "info": True, "detail": (
-                    f"after {waited} s: power {later.power_w if later.power_w is not None else '?'} W, charge {later.soc if later.soc is not None else '?'} %. "
+                    f"after {waited} s: power {'?' if later.power_w is None else round(later.power_w)} W, charge {'?' if later.soc is None else round(later.soc)} %. "
                     + ("Raising the reserve does start charging on this battery." if moved else
                        "The reserve was raised but it did not start charging yet: it may ignore the reserve in its current operating mode, "
                        "or it was already full. Check its app, and try again with the charge level lower."))})

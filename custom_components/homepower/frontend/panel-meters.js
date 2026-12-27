@@ -71,7 +71,7 @@ export default (U) => {
       const r = await this._hass.callWS({ type: "homepower/meter/found", scan });
       this._meterFound = (r && r.found) || [];
       if (scan) this._meterScanned = true;
-    } catch (e) { if (scan) this._meterFound = []; }
+    } catch (e) { if (scan) alert(e.message || String(e)); }      // (asked for by hand: said, and what was found before stays)
   },
 
   // An Anker meter's own figures (the Gen 2's, or the X1's copy of its meter): each phase, voltage, power factor and its kWh

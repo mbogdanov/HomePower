@@ -14,6 +14,7 @@ from typing import Any
 import aiohttp
 
 from ..core.homewizard import PAIR_NAME, HwError
+from .local_http import err_words
 
 TIMEOUT_S = 8
 
@@ -101,7 +102,7 @@ class HomeWizardClient:
         except asyncio.TimeoutError as err:
             raise HwError(f"no answer from {self.host}") from err
         except aiohttp.ClientError as err:
-            raise HwError(f"could not reach {self.host}: {err}") from err
+            raise HwError(f"could not reach {self.host}: {err_words(err)}") from err
 
     async def info(self) -> Any:
         return await self._call("GET", "/api")

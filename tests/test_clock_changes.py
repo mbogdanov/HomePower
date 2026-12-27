@@ -1,5 +1,5 @@
 """Wall-clock times on the nights the clocks change (Europe/London)."""
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from core.clock import local_at
@@ -118,3 +118,41 @@ def test_a_dated_message_missed_on_its_day_is_sent_late_and_once():
     assert not message_due(state, "m", "2027-02", 8, True, 7) and state == {"m": "2027-02"}       # too long ago: not sent
     assert message_due({}, "m", "2026-12", 0, True, 7)                                            # turned on that morning
     assert not message_due({"y": 2027}, "y", "2027", 0, True, 14)                                 # (kept as a number before)
+
+
+def test_the_day_before_the_clocks_change_is_found_and_put_in_words():
+    from core.clock import change_text, change_tomorrow
+
+    found = [d for i in range(365) if change_tomorrow(datetime.combine(d := date(2026, 1, 1) + timedelta(days=i), time(8), tzinfo=LON))]
+    assert found == [date(2026, 3, 28), date(2026, 10, 24)]
+    spring = change_tomorrow(datetime(2026, 3, 28, 8, tzinfo=LON))
+    assert spring == (datetime(2026, 3, 29, 1), datetime(2026, 3, 29, 2))
+    assert change_text(*spring, [(time(23, 30), time(5, 30))]) == (
+        "The clocks go forward 1 hour tomorrow, Sunday 29-03-2026: 01:00 becomes 02:00. Your cheap rate times may vary: some meters and "
+        "tariffs do not move with the clocks. HomePower goes by 23:30-05:30: check with your supplier or on your meter, and correct it in "
+        "Settings if yours moves.")
+    autumn = change_text(*change_tomorrow(datetime(2026, 10, 24, 23, 59, tzinfo=LON)), [])
+    assert "go back 1 hour tomorrow, Sunday 25-10-2026: 02:00 becomes 01:00." in autumn and "HomePower goes by" not in autumn
+    # half an hour (Lord Howe), at midnight (Cuba), and no time zone at all
+    howe = change_tomorrow(datetime(2026, 4, 4, 8, tzinfo=ZoneInfo("Australia/Lord_Howe")))
+    assert "go back 30 minutes tomorrow, Sunday 05-04-2026: 02:00 becomes 01:30." in change_text(*howe, [])
+    assert change_tomorrow(datetime(2026, 3, 7, 8, tzinfo=ZoneInfo("America/Havana"))) == (datetime(2026, 3, 8, 0), datetime(2026, 3, 8, 1))
+    assert "2 hours" in change_text(datetime(2026, 1, 1, 1), datetime(2026, 1, 1, 3), [])
+    assert change_tomorrow(datetime(2026, 3, 28, 8)) is None
+
+
+def test_a_half_hour_in_the_hour_the_clocks_repeat_lasts_half_an_hour():
+    """#921: 01:30 + 30 minutes on the wall clock is 02:00, an hour and a half later that night."""
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    from core.carbon import parse_carbon
+    from core.insights import PlanLog
+    from core.rates import parse_rates
+    tz = ZoneInfo("Europe/London")
+    row = {"start": "2026-10-25T01:30:00", "end": "2026-10-25T01:30:00", "value": 0.2}                 # (its end is no end)
+    assert [s.end - s.start for s in parse_rates({"raw_today": [row]}, tz)] == [timedelta(minutes=30)]
+    assert [s.end - s.start for s in parse_carbon({"forecast": [{**row, "value": 100}]}, tz)] == [timedelta(minutes=30)]
+    now = datetime(2026, 10, 25, 0, 40, tzinfo=timezone.utc).astimezone(tz)                             # 01:40, the first time round
+    rows = PlanLog({}).view("a", now)["rows"]
+    assert rows[-1][0] == "2026-10-25T01:30:00+01:00" and len(rows) == 48

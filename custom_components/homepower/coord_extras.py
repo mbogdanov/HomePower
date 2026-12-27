@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from homeassistant.util import dt as dt_util
 
@@ -21,7 +21,7 @@ from .core.extras import CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, d
 from .core.engine import own_charge_limit
 from .core.models import Actual
 from .core.rates import RateTable
-from .core.routes import URGENT_KINDS
+from .core.routes import MORNING_H, URGENT_KINDS, for_the_morning
 from .coord_base import _LOGGER, MONEY_SAVED, _real
 
 if TYPE_CHECKING:
@@ -215,6 +215,13 @@ class ExtrasMixin:
         s = self.settings
         return in_quiet((now or dt_util.now()).time(), s.quiet_start, s.quiet_end)
 
+    def _held_now(self, key: str, now: datetime | None = None) -> bool:
+        """Is this message to wait: quiet hours, or one judged over whole days found in the night (#899)? Quiet hours that
+        cover midnight say when the night ends; without them it ends at MORNING_H."""
+        now = now or dt_util.now()
+        s = self.settings
+        return self._quiet_now(now) or (for_the_morning(key) and now.hour < MORNING_H and not in_quiet(time(0), s.quiet_start, s.quiet_end))
+
     async def _phone(self, key: str, message: str, raised: bool) -> None:
         """A message for the phone: sent now, or held while it is quiet (not an urgent one). A problem raised and resolved
         within the quiet hours is never sent; one resolved after it was sent gets its "Resolved"."""
@@ -232,7 +239,7 @@ class ExtrasMixin:
 
     async def _phone_now(self, key: str, message: str, raised: bool) -> None:
         """... or once the quiet hours are over."""
-        if key.split(":", 1)[0] in URGENT_KINDS or not self._quiet_now():
+        if key.split(":", 1)[0] in URGENT_KINDS or not self._held_now(key):
             self._quiet_held.pop(key, None)
             await self._phone_send(key, message, raised)
             self._note_sent(key, raised)
@@ -260,10 +267,8 @@ class ExtrasMixin:
     async def _flush_quiet(self, now: datetime) -> None:
         for key, message in self._often.lasting(now.timestamp()):
             await self._phone_now(key, message, True)
-        if not self._quiet_held or self._quiet_now(now):
-            return
-        held, self._quiet_held = self._quiet_held, {}
-        for key, (message, raised) in held.items():
+        for key in [k for k in self._quiet_held if not self._held_now(k, now)]:
+            message, raised = self._quiet_held.pop(key)
             await self._phone_send(key, message, raised)
             self._note_sent(key, raised)
 

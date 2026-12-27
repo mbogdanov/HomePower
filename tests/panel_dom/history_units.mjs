@@ -24,4 +24,25 @@ await new Promise((r) => setTimeout(r, 50));
 const power = asked.filter((m) => !m.statistic_ids.every((i) => i.endsWith("_soc")));   // charge level (%) has no unit to convert
 const ok = power.length >= 2 && power.every((m) => m.units && m.units.power === "W") && asked.filter((m) => !power.includes(m)).every((m) => !m.units);
 console.log(ok ? "ok  " : "FAIL", "both history requests ask for watts", ok ? "" : JSON.stringify(asked.map((m) => [m.statistic_ids, m.units])));
-process.exit(ok ? 0 : 1);
+let bad = ok ? 0 : 1;
+const must = (n, good, x = "") => { console.log(good ? "ok  " : "FAIL", n, good ? "" : x); if (!good) bad++; };
+// Insights asks for its history again only when Home Assistant can have added to it (every 5 minutes), or for another range
+const real = Date.now, slot = Math.ceil(real() / 300e3) * 300e3;
+let clock = slot + 60e3;
+class At extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } }
+const D = globalThis.Date; globalThis.Date = At;
+const waiting = [];
+el._hass.callWS = (m) => new Promise((yes, no) => waiting.push({ m, yes, no }));
+const load = () => el._loadHistory();
+let job = load(); waiting[0].yes({ n: 1 }); await job;
+clock += 30e3; await load(); clock += 180e3; await load();
+must("not again within the same five minutes", waiting.length === 1 && el._hist2.n === 1, waiting.length);
+clock = slot + 330e3; job = load(); waiting[1].yes({ n: 2 }); await job;
+must("again once there is more", waiting.length === 2 && el._hist2.n === 2);
+el._range = "30d"; const slow = load(); el._range = "6h"; const quick = load();
+waiting[3].yes({ n: "6h" }); await quick; waiting[2].yes({ n: "30d" }); await slow;
+must("a slow answer for the range picked before is not drawn under the new one", el._hist2.n === "6h", JSON.stringify(el._hist2));
+el._range = "7d"; job = load(); waiting[4].no(new Error("busy")); const told = await job.then(() => "", (e) => e.message);
+job = load(); must("one that failed is told, and asked for again at the next look", told === "busy" && waiting.length === 6); waiting[5].yes({}); await job;
+globalThis.Date = D;
+process.exit(bad ? 1 : 0);

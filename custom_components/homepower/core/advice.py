@@ -171,10 +171,12 @@ class PowerEff:
 
     The charge level moves in steps (whole points, some batteries minutes late), so a step says nothing of the power at that
     moment: it is set against all the energy since the step before (#751). A stretch between two steps counts when it all went
-    one way, nearly all of it at one power level, without standing idle for long in between; the others are left out."""
+    one way, nearly all of it at one power level, without standing idle for long in between; the others are left out. So is one
+    whose first step went the other way: turned round just after it, the level steps back over the same edge after next to no
+    energy (#903)."""
 
     KEEP_DAYS = 30
-    WAY = 2                  # how the days kept were measured: those saved before #751 counted steps wrongly, and are dropped (#777)
+    WAY = 3                  # how the days kept were measured: those saved before #751 and #903 counted steps wrongly, and are dropped (#777)
     MOSTLY = 0.8             # this much of a stretch's energy at one power level: the stretch is that level's
     IDLE_MAX_S = 600.0       # idle this long within a stretch: its own drain is in the step too
 
@@ -192,6 +194,7 @@ class PowerEff:
         self._last: dict[str, tuple[float, float]] = {}     # battery -> (stored kWh, wall time) at its last reading
         # battery -> the energy since its level last changed: (side, band) -> kWh, and the seconds idle ("" , 0). None until a first change
         self._open: dict[str, dict[tuple[str, int], float] | None] = {}
+        self._up: dict[str, bool] = {}                     # battery -> did its level's last change go up?
         from .baddata import NONE
         self.bad = NONE
 
@@ -203,6 +206,7 @@ class PowerEff:
             devs.pop(did, None)
         self._last.pop(did, None)
         self._open.pop(did, None)
+        self._up.pop(did, None)
 
     def add(self, day: str, did: str, wall: float, stored_kwh: float | None, power_w: float | None, in_kwh: float, out_kwh: float) -> None:
         last = self._last.pop(did, None)
@@ -223,7 +227,9 @@ class PowerEff:
         if moved == 0:
             return
         self._open[did] = {}
-        if not part or part.pop(("", 0), 0.0) > self.IDLE_MAX_S or len({side for side, _b in part}) != 1:
+        turned = self._up.get(did) is not (up := moved > 0)
+        self._up[did] = up
+        if not part or turned or part.pop(("", 0), 0.0) > self.IDLE_MAX_S or len({side for side, _b in part}) != 1:
             return
         energy, (side, b) = sum(part.values()), max(part, key=lambda k: part[k])
         if energy <= 0 or part[side, b] < self.MOSTLY * energy:

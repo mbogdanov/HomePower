@@ -13,19 +13,20 @@ from typing import TYPE_CHECKING, Any, cast
 import asyncio
 from dataclasses import asdict
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from homeassistant.util import dt as dt_util
 
 from .core import heatstore, octopus_live
 from .core.tariff_guess import KNOWN
-from .core.clock import message_due
+from .core.clock import change_text, change_tomorrow, message_due
 from .core.billcheck import BillLog, drift, drift_text, kwh_from, money_from
-from .core.evening import plan_cost, preview_text
+from .core.evening import plan_cost, preview_text, refill_cost
 from .core.gauge import GaugeWatch, message as gauge_message
 from .core.goodtime import green_now, next_cheap, surplus
 from .core.models import Actual
 from .core.rates import RateTable, to_main_units
+from .core.routes import MORNING_H
 from .core.soiling import check as soiling_check, message as soiling_message
 from .core.yearly import MonthArchive
 from .coord_base import _LOGGER, _real
@@ -43,7 +44,6 @@ HEAT_EVERY_S = 60.0            # heating targets looked at at most once a minute
 HEAT_TIMEOUT_S = 10.0
 HEAT_SETTLE_S = 900.0          # how long a heater (a cloud thermostat is asked every few minutes) may still show its old target
 BILL_FROM_START_MIN = 15       # HomePower's day counts as whole when its first step came within this many minutes of midnight
-MORNING_H = 8                  # the once-a-day judgements (bill, panels) and the year's report are sent from this hour
 GOOD_CACHE_S = 5.0             # the good-time figures, shared by the entities that update together
 PREVIEW_WINDOW_S = 1800        # the evening preview goes out within half an hour of its time (not later in the night)
 
@@ -78,6 +78,11 @@ class MoreMixin:
         _notify: Any
         plan_calendar: Any
         preview_view: Any
+        profile: Any
+        goals: Any
+        solar_view: Any
+        _floor_pct: Any
+        _given: Any
         carbon_month_kg: Any
         _init_curtail: Any
         curtail_dump: Any
@@ -207,6 +212,7 @@ class MoreMixin:
                 text = self.preview_message(now)
                 self._log("events", text)
                 await self._notify("event_preview", text, True)
+        await self._clock_change_message(now)
         if not s.year_report:
             self._event_state.pop("year_sent", None)
         elif message_due(self._event_state, "year_sent", str(now.year), now.timetuple().tm_yday - 1, now.hour >= MORNING_H, 14):
@@ -215,6 +221,23 @@ class MoreMixin:
             text = r["text"] if r else f"Nothing was recorded in {now.year - 1}."
             self._log("events", text)
             await self._notify("event_year", text, True)
+
+    async def _clock_change_message(self, now: datetime) -> None:
+        """The day before the clocks change, from the daily summary's time on: the cheap rate may move (#904). Taken down the
+        day after they have changed."""
+        s, today = self.settings, now.strftime("%Y-%m-%d")
+        told = self._event_state.get("clocks_sent")
+        if told and (not s.clock_change_notify or str(told) < (now.date() - timedelta(days=1)).isoformat()):
+            del self._event_state["clocks_sent"]
+            await self._notify("event_clocks", "", False)
+            told = None
+        if not s.clock_change_notify or told or now.time() < (s.daily_summary_time or time(MORNING_H)) or (ch := change_tomorrow(now)) is None:
+            return
+        self._event_state["clocks_sent"] = today
+        rates = self._rates()
+        text = change_text(*ch, list(rates.windows) if rates is not None else [])
+        self._log("events", text)
+        await self._notify("event_clocks", text, True)
 
     def preview_message(self, now: datetime) -> str:
         """The evening preview's text (#412): the next 24 hours of the plan."""
@@ -225,7 +248,29 @@ class MoreMixin:
         comb = self._combined(self.shown_actuals())
         return preview_text(self.plan_calendar(), now, now + timedelta(hours=24), soc=comb.get("soc"), solar_kwh=fc, cost=cost,
                             currency=self.settings.currency,
-                            not_reading=max(0, int(comb.get("total") or 0) - int(comb.get("online") or 0)))
+                            not_reading=max(0, int(comb.get("total") or 0) - int(comb.get("online") or 0)),
+                            before=self._refill_cost(now, pv.get("plan") or []))
+
+    def _refill_cost(self, now: datetime, plan: list[dict[str, Any]]) -> float | None:
+        """What the house takes from the batteries before the planned charging begins, bought back with it (core/evening.py)."""
+        acts, goals = self.shown_actuals(), [g for g in self.goals if g.enabled and g.source != "solar"]
+        rows: list[tuple[float, float, float]] = []
+        cap = 0.0
+        for a in self.adapters:
+            did, c, act = a.config.device_id, a.config.caps, acts.get(a.config.device_id)
+            low = self._floor_pct(a)
+            if act is None or not act.online or act.soc is None:
+                continue
+            cap += c.capacity_wh
+            to = [g.target_soc for g in goals if g.covers(did)]
+            if to:
+                rows.append((max(0, act.soc - low) / 100 * c.capacity_wh, max(0, act.soc - max(to)) / 100 * c.capacity_wh, float(c.capacity_wh)))
+        sun = 1000 * float((self.solar_view(now) or {}).get("remaining_kwh") or 0.0)          # (still to come today: used first)
+
+        def use(hours: float) -> float | None:
+            wh = self.profile.expected_wh(now, hours, guess=True)
+            return None if wh is None else max(0.0, wh - sun)
+        return refill_cost(plan, now, use, rows, sum(r[2] for r in rows) / cap if cap else 0.0, self._given())
 
     # ------------------------------------------------------------------ heating and hot water as storage (#413)
 
@@ -444,6 +489,7 @@ class MoreMixin:
         if s.gauge_watch:
             out["gauge"] = [{**e, "name": names.get(e["did"], e["did"])} for e in self.gauge.events[-10:] if e["did"] in names]
         if s.year_report:
+            self._update_archive(now)          # today counted too, as in the monthly reports beside it
             out["year"] = {y: r for y in (str(now.year), str(now.year - 1)) if (r := self.month_archive.year(y, s.currency))}
         if s.heat_entities:
             out["heat"] = {"entities": list(s.heat_entities), "held": {k: {"base": h.base, "set_to": h.set_to, "phase": h.phase} for k, h in self.heat_held.items()},

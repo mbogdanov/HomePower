@@ -41,11 +41,14 @@ DEFAULTS: dict[str, Any] = {
     "bill_kwh_entity": "", "bill_cost_entity": "", "bill_standing": None, "bill_drift_pct": 10, "octopus_region": "",
     "preview_time": "", "heat_entities": "", "heat_boost_c": 5.0, "heat_cut_c": 2.0, "good_time_sensors": False,
     "soiling_watch": False, "gauge_watch": False, "alarm_help": False, "notify_routes": "", "year_report": False,
+    "clock_change_notify": False,    # a message the day before the clocks change (#904)
     # a third, peak rate and its hours (#421: Flux, Cosy, 100Green...), and export prices that follow the same hours
     "price_dear": None, "dear_windows": "", "export_price_dear": None, "export_price_cheap": None,
     "solar_curtail": False,          # limit plug-in solar output while exporting costs money or goes over the export limit (#498)
     # from the Anker and EcoFlow apps' analysis: each off until switched on
     "anker_rate_prices": False, "anker_battery_check": False, "eco_overlap_warn": False,
+    "dno": "", "dno_postcode": "",   # power cuts the network operator lists for the postcode (#886): off without both ...
+    "dno_all": False,                # ... or, with this, every cut it lists: no postcode needed (#887)
     "power_step_w": 0,               # a power sensor is written again once it has moved by this much, or after a minute (#768; 0: any change)
 }
 INT_KEYS = ("import_limit_w", "cooldown_s", "total_charge_limit_w", "total_discharge_limit_w", "export_limit_w", "backup_reserve_pct",
@@ -59,8 +62,8 @@ BOOL_KEYS = ("weekly_digest", "x1_grid_limits", "x1_export_limit_plan", "divert_
              "appliance_extras", "update_button", "update_betas", "spread_charge",
              "power_eff_report", "power_eff_first", "temp_load", "phone_actions", "pushover_on", "plan_calendar", "remember_tab", "voice",
              "cross_charge_watch", "full_charge_lift", "idle_drain_notify", "carbon_report",
-             "good_time_sensors", "soiling_watch", "gauge_watch", "alarm_help", "year_report", "solar_curtail",
-             "anker_rate_prices", "anker_battery_check", "eco_overlap_warn")
+             "good_time_sensors", "soiling_watch", "gauge_watch", "alarm_help", "year_report", "solar_curtail", "clock_change_notify",
+             "anker_rate_prices", "anker_battery_check", "eco_overlap_warn", "dno_all")
 # settings that name Home Assistant entities (#331): each must look like one (event_entity: a comma-separated list of them)
 ENTITY_KEYS = ("grid_import_entity", "grid_export_entity", "rates_entity", "forecast_entity", "storm_entity", "away_entity",
                "weather_entity", "temp_sensor_entity", "forecast_temp_entity", "divert_entity", "export_rates_entity", "event_entity",
@@ -74,7 +77,7 @@ STR_KEYS = ("rates_unit", "grid_import_entity", "grid_export_entity", "zero_impo
             "storm_number_entity", "appliance_energy_entities", "frost_entity", "bad_data",
             "pushover_user", "pushover_token", "pushover_device", "pushover_sound", "pushover_priority", "warranty", "outage_calendar",
             "quiet_start", "quiet_end", "voltage_entity", "divert_power_entity",
-            "bill_kwh_entity", "bill_cost_entity", "octopus_region", "preview_time", "heat_entities", "notify_routes", "dear_windows")
+            "bill_kwh_entity", "bill_cost_entity", "octopus_region", "preview_time", "heat_entities", "notify_routes", "dear_windows", "dno", "dno_postcode")
 
 
 class SettingsError(ValueError):
@@ -221,6 +224,16 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
                         parse_routes(out[k])
                     except ValueError as err:
                         raise SettingsError(f"who gets which messages: {err}") from err
+                if k == "dno":
+                    from .powercuts import DNOS
+                    if out[k] and out[k] not in DNOS:
+                        raise SettingsError(f"the network operator must be one of {', '.join(DNOS)} (or empty)")
+                if k == "dno_postcode" and out[k]:
+                    from .powercuts import postcode
+                    try:
+                        out[k] = postcode(out[k])
+                    except ValueError as err:
+                        raise SettingsError(str(err)) from err
                 if k == "octopus_region":
                     from .octopus_live import REGIONS
                     out[k] = out[k].upper()
@@ -247,6 +260,8 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
         raise SettingsError("quiet hours need both a start and an end")
     if out.get("quiet_start") and out.get("quiet_end") and _t(out["quiet_start"]) == _t(out["quiet_end"]):
         raise SettingsError("quiet hours must start and end at different times")
+    if out.get("dno") and out.get("dno_postcode") == "" and not out.get("dno_all"):
+        raise SettingsError("looking up power cuts needs your postcode as well as your network operator, or the option to show every cut it lists")
     if "full_charge_days" in out and out["full_charge_days"] > 365:
         raise SettingsError("full_charge_days must be 0-365 days")
     if "voltage_high" in out and not 200 <= out["voltage_high"] <= 300:
@@ -517,6 +532,7 @@ class AppSettings:
     alarm_help: bool = False          # battery alarms in plain words (#417)
     notify_routes: dict[str, list[str]] = field(default_factory=dict)    # who gets which messages (#418)
     year_report: bool = False         # the year in review (#419)
+    clock_change_notify: bool = False  # a message the day before the clocks change (#904)
     solar_curtail: bool = False       # limit plug-in solar output when exporting does harm (#498, core/curtail.py)
     anker_rate_prices: bool = False   # blank prices filled from the X1's rate plan in the Anker app (#636)
     anker_battery_check: bool = False  # an E5000 Pro schedule saved: its own answer heard over Anker's MQTT (#637)
@@ -525,6 +541,9 @@ class AppSettings:
     dear_windows: list[Any] = field(default_factory=list)   # the peak hours [(start, end)]
     export_price_dear: float | None = None    # what export pays in the peak hours (Flux), else export_price
     export_price_cheap: float | None = None   # ... and in the cheap hours
+    dno: str = ""                     # the network operator whose power cuts are looked up (core/powercuts.DNOS, #886) ...
+    dno_postcode: str = ""            # ... for this postcode
+    dno_all: bool = False             # ... or all of them, with a postcode or without (#887)
 
 
 def _int_or(v: Any, default: int) -> int:
@@ -615,16 +634,30 @@ def _build(cfg: dict[str, Any]) -> AppSettings:
         heat_entities=tuple(p.strip() for p in str(c["heat_entities"] or "").split(",") if p.strip()),
         heat_boost_c=_float_or(c["heat_boost_c"], 5.0) or 0.0, heat_cut_c=_float_or(c["heat_cut_c"], 2.0) or 0.0,
         good_time_sensors=bool(c["good_time_sensors"]), soiling_watch=bool(c["soiling_watch"]), gauge_watch=bool(c["gauge_watch"]),
-        alarm_help=bool(c["alarm_help"]), notify_routes=_routes(c["notify_routes"]), year_report=bool(c["year_report"]),
+        alarm_help=bool(c["alarm_help"]), notify_routes=_routes(c["notify_routes"]), year_report=bool(c["year_report"]), clock_change_notify=bool(c["clock_change_notify"]),
         solar_curtail=bool(c["solar_curtail"]), anker_rate_prices=bool(c["anker_rate_prices"]),
         anker_battery_check=bool(c["anker_battery_check"]), eco_overlap_warn=bool(c["eco_overlap_warn"]),
         price_dear=c["price_dear"], dear_windows=parse_windows(c["dear_windows"]), export_price_dear=c["export_price_dear"],
-        export_price_cheap=c["export_price_cheap"],
+        export_price_cheap=c["export_price_cheap"], dno=_dno(c["dno"]), dno_postcode=_postcode(c["dno_postcode"]), dno_all=bool(c["dno_all"]),
     )
 
 
 def _float_or(v: float | None, default: float | None) -> float | None:
     return default if v is None else v          # (a number or None by now: _build made it so)
+
+
+def _dno(v: str) -> str:
+    """The network operator (#886); one that is not in the list (edited by hand) is off."""
+    from .powercuts import DNOS
+    return v if v in DNOS else ""
+
+
+def _postcode(v: str) -> str:
+    from .powercuts import postcode
+    try:
+        return postcode(v)
+    except ValueError:
+        return ""
 
 
 def _time_or(v: Any) -> time | None:

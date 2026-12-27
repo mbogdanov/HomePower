@@ -109,6 +109,18 @@ const IHD = { glow_integration: null, glow: { kind: "glow", status: "ok", error:
                  { kind: "MPRN", verified: true, valid_until: "2028-03-14T00:00:00+00:00", meter: "Smart gas meter", devices: 1 }],
   displays: [{ name: "Glow Display", online: true, last_seen: at(0.2) }] } };
 
+// the Power cuts tab: a made-up operator's list, with every cut shown (#886, #887)
+const cut = (ref, where, areas, x) => ({ ref, planned: false, state: "fault", where, areas, customers: null, message: "", reported: null, start: null, fix: null, ...x });
+const CUTS = [
+  cut("INCD-100201", "Edinburgh", ["EH14"], { state: "on_site", customers: 46, reported: at(95), fix: at(-120), message: "An underground cable has faulted. Our engineers are on site and working to get your power back on." }),
+  cut("INCD-100198", "Glasgow", ["G12", "G13"], { state: "on_way", customers: 112, reported: at(150), fix: at(-60), message: "We are aware of a power cut in this area. Our engineers are on their way." }),
+  cut("INCD-100187", "Kilmarnock", ["KA1"], { customers: 8, reported: at(210), message: "We are looking into a power cut in this area." }),
+  cut("PLAN-20455", "Dumfries", ["DG1"], { planned: true, state: "planned", customers: 23, start: at(-18 * 60), fix: at(-23 * 60), message: "Planned work on overhead lines. The power will be off while our engineers carry it out safely." })];
+Object.assign(g.settings, { dno: "SP", dno_postcode: "EH14 2BN", dno_all: true });
+const { areas: _areas, ...mine } = CUTS[0];
+lv.powercuts = { dno: "SP", name: "SP Energy Networks", site: "https://powercuts.spenergynetworks.co.uk/", postcode: "EH14 2BN", received: at(12), asked: at(12), next: at(-48), manual_from: at(11),
+  error: "", busy: false, status: "cut", old: false, total: CUTS.length, cuts: [mine], near: [], near_count: 0, all: CUTS };
+
 // each battery's own backup reserve, on its card (#788)
 const rsv = (level, x = {}) => ({ level, lo: 5, hi: 99, step: 1, on: true, can_switch: true, raised: null, locked: "", note: "", login: "", ...x });
 const RESERVES = { reserves: { garage: rsv(20), utility: rsv(30, { lo: 3, hi: 95, on: null, can_switch: false }) } };
@@ -153,7 +165,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1300, height: 900 }, locale: "en-GB", timezoneId: "Europe/London" });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-GB", timezoneId: "Europe/London" });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -169,7 +181,7 @@ const shot = async (tab, file, height) => {
   await page.evaluate(async (t) => { const p = window.__panel; p.tab = t; await p._tabLoad(); p._render(); }, tab);
   await page.waitForTimeout(250);
   const full = await page.evaluate(() => Math.ceil(window.__panel.shadowRoot.getElementById("app").getBoundingClientRect().height));
-  await page.setViewportSize({ width: 1300, height: Math.min(height, full) });
+  await page.setViewportSize({ width: 1440, height: Math.min(height, full) });
   await page.screenshot({ path: path.join(OUT, file) });
 };
 await shot("overview", "overview.png", 945);
@@ -181,18 +193,28 @@ await shot("flow", "flow.png", 1100);
 await shot("meters", "meters.png", 800);
 await shot("sockets", "sockets.png", 900);
 await shot("ihd", "ihd.png", 1000);
+await shot("powercuts", "powercuts.png", 1600);
 await shot("settings", "settings.png", 1100);
 await shot("diagnostics", "diagnostics.png", 1180);
 
 // the schedules read from the makers' apps: the part of the Schedules tab below HomePower's own
 await page.evaluate(async () => { const p = window.__panel; p.tab = "schedules"; await p._tabLoad(); p._render(); });
-await page.setViewportSize({ width: 1300, height: 2400 }); await page.waitForTimeout(250);
+await page.setViewportSize({ width: 1440, height: 2400 }); await page.waitForTimeout(250);
 const clip = await page.evaluate(() => {
   const R = window.__panel.shadowRoot, hs = [...R.querySelectorAll(".bar-actions h3")].filter((h) => /set in the (Anker|EcoFlow) app/.test(h.textContent));
   const top = hs[0].parentElement.getBoundingClientRect().top, main = R.querySelector("main").getBoundingClientRect();
-  return { x: 0, y: Math.floor(top - 8), width: 1300, height: Math.ceil(main.bottom - top + 8) };
+  return { x: 0, y: Math.floor(top - 8), width: 1440, height: Math.ceil(main.bottom - top + 8) };
 });
 await page.screenshot({ path: path.join(OUT, "app-schedules.png"), clip });
+// Settings: the Power cuts section
+await page.evaluate(async () => { const p = window.__panel; await p._openSetting("dno_postcode"); });
+await page.setViewportSize({ width: 1440, height: 2400 }); await page.waitForTimeout(400);
+await page.evaluate(() => { document.activeElement?.blur(); window.__panel.shadowRoot.activeElement?.blur(); window.scrollTo(0, 0); });
+await page.waitForTimeout(2500);      // (the box it opened at is marked for a moment)
+await page.screenshot({ path: path.join(OUT, "powercuts-settings.png"), clip: await page.evaluate(() => {
+  const r = window.__panel.shadowRoot.getElementById("dno-box").closest(".card").getBoundingClientRect();
+  return { x: Math.floor(r.left - 8), y: Math.floor(r.top - 8), width: Math.ceil(r.width + 16), height: Math.ceil(r.height + 16) };
+}) });
 // Help: one question open
 await page.evaluate(() => { const p = window.__panel; p._helpShow("offline"); window.scrollTo(0, 0); });
 await shot("help", "help.png", 1000);

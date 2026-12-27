@@ -42,6 +42,37 @@ def local_at(d: date, t: time, tz: tzinfo | None) -> datetime:
             lo = mid
     return datetime.fromtimestamp(hi, timezone.utc).astimezone(tz)
 
+
+def change_tomorrow(now: datetime) -> tuple[datetime, datetime] | None:
+    """The clocks change tomorrow: what they read just before it and just after it (local, naive); None on any other day.
+    Looked for between noon today and noon tomorrow, so one at midnight is found too."""
+    tz = now.tzinfo
+    if tz is None:
+        return None
+    a, b = (datetime.combine(now.date() + timedelta(days=i), time(12), tzinfo=tz) for i in (0, 1))
+    old, new = a.utcoffset() or timedelta(), b.utcoffset() or timedelta()
+    if old == new:
+        return None
+    lo, hi = int(a.timestamp()), int(b.timestamp())               # still the old offset at lo, the new one at hi
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        lo, hi = (mid, hi) if datetime.fromtimestamp(mid, tz).utcoffset() == old else (lo, mid)
+    at = datetime.fromtimestamp(hi, timezone.utc).replace(tzinfo=None)
+    return at + old, at + new
+
+
+def change_text(before: datetime, after: datetime, windows: list[tuple[time, time]]) -> str:
+    """The message the day before the clocks change (#904). `windows`: the cheap hours HomePower goes by, if it has any."""
+    mins = round(abs((after - before).total_seconds()) / 60)
+    by = f"{mins} minutes" if mins % 60 else "1 hour" if mins == 60 else f"{mins // 60} hours"
+    out = (f"The clocks go {'forward' if after > before else 'back'} {by} tomorrow, {before:%A %d-%m-%Y}: {before:%H:%M} becomes {after:%H:%M}. "
+           "Your cheap rate times may vary: some meters and tariffs do not move with the clocks.")
+    if windows:
+        out += (" HomePower goes by " + ", ".join(f"{a:%H:%M}-{b:%H:%M}" for a, b in windows)
+                + ": check with your supplier or on your meter, and correct it in Settings if yours moves.")
+    return out
+
+
 def message_due(state: dict[str, Any], key: str, period: str, days_in: int, at_time: bool, late_days: int) -> bool:
     """Is the message of this week, month or year (`period`) to be sent now? Once each, on its first day (days_in 0) from its
     time on, or up to `late_days` later when Home Assistant was off that day (#841). `state[key]` keeps the last period done.
