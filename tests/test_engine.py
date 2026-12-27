@@ -520,6 +520,13 @@ def test_naive_rate_timestamps_do_not_break_comparisons():
     RateTable(parse_rates(naive)).slots_between(NOW, NOW + timedelta(hours=1))      # must not raise
 
 
+def test_what_is_sent_is_said_in_words():
+    from core.reconcile import Diff, in_words
+    d = [Diff("mode", Mode.HOLD, Mode.DISCHARGE), Diff("power_w", 904, 703), Diff("target_soc", 90, 80), Diff("mode", Mode.AUTO, "hold / charge")]
+    assert in_words(d) == "hold (now discharge), 904 W (now 703 W), target 90% (now 80%), auto (now hold / charge)"      # (#909)
+    assert in_words(d[:2], sending=False) == "discharge, not hold, 703 W, not 904 W" and in_words([]) == ""
+
+
 def test_setpoint_rounding_is_not_a_mismatch():
     from core.reconcile import diff
     d = Desired(Mode.CHARGE, 1999)

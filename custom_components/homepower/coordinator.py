@@ -34,7 +34,7 @@ from .core.traces import CommandTrace
 from .core.weather import ColdModel, TempLog
 from .core.sanity import ChargeWatch, CommandBudget, RateLearner, next_unconfirmed
 from .core.grid_lag import GridLag
-from .core.reconcile import Decision, decide, materially_different
+from .core.reconcile import Decision, decide, in_words, materially_different
 from .core.schedule import ScheduleEntry
 from .core.settings import AppSettings, build as build_settings, damaged as damaged_settings
 from .core.solar_forecast import SolarForecastLog
@@ -984,7 +984,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                              "until tomorrow (it can still hand the battery back).")
             self._log_unsent(did, st, "budget", want, st.last_error)
             return
-        self._log(did, f"{st.reason or 'plan'}: mismatch {[(d.field, d.desired, d.actual) for d in diffs]}; applying")
+        self._log(did, f"{st.reason or 'plan'}: sending {in_words(diffs)}")
         st.awaiting_confirm = False
         st.last_applied = want
         if want.mode is not Mode.AUTO:
@@ -1008,7 +1008,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                     self.traces.cancel(did)
             # Vendor state can lag; a remaining mismatch is retried after the cooldown.
             # No reading after the command is not a confirmation (an offline battery shows no differences at all).
-            remaining = decide(want, st.actual, now=st.last_apply, last_apply=None)[1] if st.actual.online else ["no reading after the command"]
+            left = decide(want, st.actual, now=st.last_apply, last_apply=None)[1]
+            remaining = in_words(left, sending=False) if st.actual.online else "no reading after the command"
             st.unconfirmed, st.waited = next_unconfirmed(st.unconfirmed, st.waited, bool(remaining), not a.config.caps.power_control,
                                                          self.traces.grace(did, self.settings.cooldown_s))
             st.last_command["result"] = "confirmed" if not remaining else ("waiting for the cloud to show it" if st.waited and not st.unconfirmed else "not yet confirmed")
@@ -1016,7 +1017,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 self.traces.cancel(did)            # handed back: whatever it was doing before is no longer being judged
             if want.mode is Mode.AUTO and not remaining:
                 self._set_release(did, st, False)  # handed back and confirmed
-            self._log(did, "verified" if not remaining else f"not yet confirmed: {remaining}")
+            self._log(did, "confirmed" if not remaining else f"not yet confirmed: {remaining}")
         except Exception as err:  # noqa: BLE001 - one device must not stop the others
             from .drivers.modbus import describe_failure
             # plain words for the alert, the phone and the panel (a Modbus failure, not "<ip>:502 unreachable: TimeoutError()",

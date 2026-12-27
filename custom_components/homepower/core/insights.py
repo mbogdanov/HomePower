@@ -723,13 +723,26 @@ class Diverter:
 # ---------------------------------------------------------------- plan versus actual
 
 
+def told_slot(r: dict[str, list[float]], i: int) -> tuple[float, float] | None:
+    """(planned, actual) W of a half-hour of a PlanLog day, both over the minutes the battery was told something. Told for part of it only
+    (a goal reached, paid export starting), what it did on its own the rest of the time says nothing about following (#908).
+    None when it was told nothing, or (recorded before this was kept) for part of it only."""
+    if not r["pn"][i] or not r["an"][i]:
+        return None
+    if "nt" in r:
+        return (r["ps"][i] / r["pn"][i], r["at"][i] / r["nt"][i]) if r["nt"][i] else None
+    return (r["ps"][i] / r["pn"][i], r["as"][i] / r["an"][i]) if r["pn"][i] >= r["an"][i] else None
+
+
 class PlanLog:
     """What each battery was told to do against what it really did, averaged per half hour, for the last few days.
 
     Power is signed like the readings: charging positive, discharging negative. A battery left to its own control has no
-    planned figure for that slot (None), only an actual one."""
+    planned figure for that slot (None), only an actual one. ps, pn / as, an: sum and count of the planned / actual readings;
+    at, nt: of the actual ones taken while it was told something."""
 
     KEEP_DAYS = 8
+    KEYS = ("ps", "pn", "as", "an", "at", "nt")
 
     def __init__(self, data: dict[str, Any] | None = None) -> None:
         self.days: dict[str, dict[str, dict[str, list[float]]]] = {}
@@ -737,8 +750,11 @@ class PlanLog:
         for day, devs in (data.items() if isinstance(data, dict) else ()):
             for did, r in (devs.items() if isinstance(devs, dict) and is_day(day) else ()):
                 try:
-                    if all(len(r[k]) == 48 for k in ("ps", "pn", "as", "an")):
-                        rows = {k: [float(x) for x in r[k]] for k in ("ps", "pn", "as", "an")}
+                    if "nt" not in r:                       # (saved before these were kept: known where it was told all along)
+                        whole = [p >= n for p, n in zip(r["pn"], r["an"])]
+                        r = {**r, "at": [x if w else 0 for x, w in zip(r["as"], whole)], "nt": [x if w else 0 for x, w in zip(r["an"], whole)]}
+                    if all(len(r[k]) == 48 for k in self.KEYS):
+                        rows = {k: [float(x) for x in r[k]] for k in self.KEYS}
                         if all(x == x and abs(x) != float("inf") for v in rows.values() for x in v):
                             self.days.setdefault(day, {})[did] = rows     # (a NaN would fail the chart's rounding for good)
                 except (KeyError, TypeError, ValueError):
@@ -747,7 +763,7 @@ class PlanLog:
     def add(self, t: datetime, did: str, planned_w: float | None, actual_w: float | None) -> None:
         if planned_w is None and actual_w is None:
             return
-        r = self.days.setdefault(t.strftime("%Y-%m-%d"), {}).setdefault(did, {k: [0.0] * 48 for k in ("ps", "pn", "as", "an")})
+        r = self.days.setdefault(t.strftime("%Y-%m-%d"), {}).setdefault(did, {k: [0.0] * 48 for k in self.KEYS})
         i = t.hour * 2 + t.minute // 30
         if planned_w is not None:
             r["ps"][i] += planned_w
@@ -755,15 +771,19 @@ class PlanLog:
         if actual_w is not None:
             r["as"][i] += actual_w
             r["an"][i] += 1
+            if planned_w is not None:
+                r["at"][i] += actual_w
+                r["nt"][i] += 1
         for old in sorted(self.days)[:-self.KEEP_DAYS]:
             del self.days[old]
 
     def view(self, did: str, now: datetime, hours: int = 24) -> dict[str, Any]:
         """The last `hours` hours as half-hour rows [start iso, planned W, actual W] (None = no reading), plus how closely
-        the battery followed the plan over the slots that had both."""
+        the battery followed the plan over the slots that had both. In a half-hour it was told something for part of, the planned
+        figure takes the rest as what it did, so the two differ only by what it did not follow (#908)."""
         end = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0) + timedelta(minutes=30)
         end_utc, local = end.astimezone(timezone.utc), now.tzinfo
-        rows, num, den = [], 0.0, 0.0
+        rows, num, den, both = [], 0.0, 0.0, 0
         for k in range(hours * 2):
             # step in real time and only then look at the local clock, so rows stay evenly spaced when the clocks change
             start = (end_utc - timedelta(minutes=30 * (hours * 2 - k))).astimezone(local)
@@ -771,11 +791,13 @@ class PlanLog:
             i = start.hour * 2 + start.minute // 30
             p = r["ps"][i] / r["pn"][i] if r and r["pn"][i] else None
             a = r["as"][i] / r["an"][i] if r and r["an"][i] else None
+            told = told_slot(r, i) if r else None
+            if r and a is not None and told is not None:
+                num += abs(told[0] - told[1])
+                den += max(abs(told[0]), abs(told[1]), 1.0)
+                both += 1
+                p = a + (told[0] - told[1]) * min(1.0, r["nt"][i] / r["an"][i])
             rows.append([start.isoformat(), None if p is None else round(p), None if a is None else round(a)])
-            if p is not None and a is not None:
-                num += abs(p - a)
-                den += max(abs(p), abs(a), 1.0)
-        both = sum(1 for _, p, a in rows if p is not None and a is not None)
         return {"rows": rows, "match_pct": round(100 * (1 - num / den)) if both >= 4 and den > 0 else None}
 
     def dump(self) -> dict[str, Any]:

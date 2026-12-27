@@ -48,6 +48,16 @@ def diff(desired: Desired, actual: Actual) -> list[Diff]:
     return out
 
 
+def in_words(diffs: list[Diff], sending: bool = True) -> str:
+    """The differences for people (the Activity list): "hold (now discharge), 904 W (now 703 W)" (#909)."""
+    out = []
+    for d in diffs:
+        unit, name = (" W", "") if d.field == "power_w" else ("", "") if d.field == "mode" else ("%", d.field.removesuffix("_soc") + " ")
+        want, have = (f"{x.value if isinstance(x, Mode) else x}{unit}" for x in (d.desired, d.actual))
+        out.append(f"{name}{want} (now {have})" if sending else f"{name}{have}, not {want}")
+    return ", ".join(out)
+
+
 def decide(
     desired: Desired,
     actual: Actual,

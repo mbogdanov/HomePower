@@ -502,6 +502,28 @@ def test_plan_log_averages_per_slot_and_scores_how_closely_the_plan_was_followed
     assert off.view("e", now)["match_pct"] == 0
 
 
+def test_plan_log_judges_only_the_minutes_the_battery_was_told_something():
+    """Told to discharge for 10 minutes of each half-hour and on its own control for 20, charging from solar: it followed (#908)."""
+    from datetime import datetime, timedelta, timezone
+    from hp.core.confidence import charge_ratios
+    from hp.core.insights import PlanLog
+    log, t0 = PlanLog(), datetime(2026, 3, 1, 1, 0, tzinfo=timezone.utc)
+    for m in range(0, 180, 5):
+        told = m % 30 < 10
+        log.add(t0 + timedelta(minutes=m), "e", -900.0 if told else None, -900.0 if told else 1500.0)
+        log.add(t0 + timedelta(minutes=m), "c", 2000.0 if told else None, 1000.0 if told else 0.0)
+    now = t0 + timedelta(hours=4)
+    v = log.view("e", now)
+    assert v["match_pct"] == 100 and all(p == a == 700 for _, p, a in v["rows"] if a is not None), v
+    c = log.view("c", now)                                   # half of what it was told, for a third of each half-hour
+    assert c["match_pct"] == 50 and {(p, a) for _, p, a in c["rows"] if a is not None} == {(667, 333)}, c
+    assert charge_ratios(log.days, {"c"}) == [0.5] * 6
+    # saved before this was kept: a half-hour it was told for only part of cannot be judged, one told all along can
+    old = {k: v for k, v in log.dump()["2026-03-01"]["e"].items() if k not in ("at", "nt")}
+    assert PlanLog({"2026-03-01": {"e": old}}).view("e", now)["match_pct"] is None
+    assert PlanLog({"2026-03-01": {"e": {**old, "pn": old["an"], "ps": old["as"]}}}).view("e", now)["match_pct"] == 100
+
+
 def test_plan_log_survives_a_save_and_ignores_damaged_days():
     from datetime import datetime, timezone
     from hp.core.insights import PlanLog
