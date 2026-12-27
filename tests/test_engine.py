@@ -1030,3 +1030,29 @@ def test_a_goal_keeps_the_charging_power_while_it_is_enough_and_not_much_more():
     assert power(need + 100, others=need + 100, limit=2 * need + 200) == need + 100
     assert power(need + 100, others=need + 100, limit=2 * need + 150) == need      # together over the goal's own limit
     assert power(4000, soc=48.0) == 3000                                    # never above what the battery can take
+
+
+def test_paid_export_keeps_its_power_while_it_is_near_the_planned_one():
+    """#925: as #923 for selling: the planned power moved every other minute, and each move was a command."""
+    from core.dayplan import DayPlan
+    now = datetime(2026, 12, 1, 17, 0, tzinfo=timezone.utc)
+
+    class Plan(DayPlan):
+        to_sell_wh = 3000.0
+
+    def sold(planned, *set_w, commanded=Mode.DISCHARGE, mode=Mode.DISCHARGE):
+        plan = Plan(until=now, budget_wh=5000.0)
+        plan.export_now_w = planned
+        devs = []
+        for i, w in enumerate(set_w):
+            d = dev("ab"[i], soc=80.0, cap=10000, md=3000, mode=mode)
+            devs.append(replace(d, commanded=commanded, actual=replace(d.actual, set_power_w=w)))
+        wants = compute(world(devs, now=now, settings=Settings(export_discharge=True), export_price_now=0.3, buyback_price=0.1, day_plan=plan)).wants
+        return [wants[k].power_w for k in sorted(wants)]
+
+    assert sold(1000, None) == [1000]
+    assert sold(1000, 1400) == [1400] and sold(1000, 810) == [810]         # near enough: left as it is
+    assert sold(1000, 1600) == [1000] and sold(1000, 700) == [1000]
+    assert sold(1000, 1400, commanded=Mode.AUTO) == [1000] and sold(1000, 1400, mode=Mode.AUTO) == [1000]
+    assert sold(1000, 700, 500) == [700, 500]                              # judged together
+    assert sold(1000, 1100, None) == [500, 500]                            # one that does not sell yet gets its share
