@@ -11,7 +11,10 @@ MAX_ITEMS = 8            # a phone notification is short: the first this many pl
 
 
 def _hm(t: datetime, now: datetime) -> str:
-    """HH:MM, with the weekday when it is not today."""
+    """HH:MM in `now`'s time zone, with the weekday when it is not today. (The cheap half-hours come in UTC: read as they are,
+    the cheap rate was given an hour early all summer, #901.)"""
+    if t.tzinfo is not None and now.tzinfo is not None:
+        t = t.astimezone(now.tzinfo)
     return t.strftime("%H:%M") if t.date() == now.date() else t.strftime("%a %H:%M")
 
 

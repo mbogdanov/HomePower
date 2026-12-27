@@ -598,3 +598,12 @@ def test_a_battery_hovering_at_one_level_is_not_a_stuck_gauge():
     out = [g.observe("a", "2026-05-01", "12:00", 43_200 + i * 10.0, 50, -1000.0, 10_000) for i in range(900)]
     found = [e for e in out if e]
     assert len(found) == 1 and found[0]["kind"] == "stuck" and 1.9 < found[0]["kwh"] < 2.1
+
+
+def test_evening_preview_gives_local_times_in_summer():
+    """The cheap half-hours come in UTC: read as they are, the cheap rate was an hour early all summer (#901)."""
+    now = datetime(2027, 7, 1, 20, 0, tzinfo=ZoneInfo("Europe/London"))
+    start = datetime(2027, 7, 1, 23, 30, tzinfo=timezone.utc)            # 00:30 in the UK, the next day
+    text = evening.preview_text([PlanEvent(start, start + timedelta(hours=4), CHEAP)], now, now + timedelta(hours=24), soc=None, solar_kwh=None,
+                        cost=None, currency="£")
+    assert "Cheap rate Fri 00:30-Fri 04:30." in text, text

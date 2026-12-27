@@ -746,7 +746,7 @@ class PricesMixin:
         if rates is None:
             return []
         lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
-        found = rates.slots_between(lo, lo + timedelta(hours=hours))
+        found = rates.slots_between(lo, later(lo, timedelta(hours=hours)))
         mean = sum(x.price for x in found) / len(found) if found else 0.0   # per-slot tariffs: 'cheap' = well below average
         # the peak hours (#421): the ones typed in; else, with prices of three levels or more (Flux, Agile), the dearest of them,
         # those nearer the top price than the middle one (a two-rate tariff has none: its day rate is the standard one), and
