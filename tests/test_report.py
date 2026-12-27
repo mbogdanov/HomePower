@@ -43,7 +43,7 @@ def test_schedule_warnings_name_what_will_not_work():
     # its own backup reserve above the target (#790)
     kept = [{**DEVS[0], "kept_pct": 20}]
     for tgt, said in ((None, 1), (15, 1), (20, 0), (50, 0)):
-        w = schedule_warnings({"device_ids": ["a"], "mode": "discharge", "power_w": 500, "target_soc": tgt}, kept)
+        w = schedule_warnings({"device_ids": ["a"], "mode": "discharge", "power_w": 500, "reserve_soc": tgt}, kept)
         assert len(w) == said and all("keeps 20% back itself" in x for x in w), (tgt, w)
 
 
@@ -130,8 +130,9 @@ def test_grace_for_a_slow_battery_follows_how_long_it_has_really_taken():
 
 def test_a_discharge_down_to_the_minimum_is_not_warned_about():
     a = [{"device_id": "a", "name": "A", "supported_modes": ["auto", "charge", "discharge"], "min_soc": 10}]
-    assert schedule_warnings({"device_ids": ["a"], "mode": "discharge", "target_soc": 10}, a) == []
-    w = schedule_warnings({"device_ids": ["a"], "mode": "discharge", "target_soc": 5}, a)
+    assert schedule_warnings({"device_ids": ["a"], "mode": "discharge", "reserve_soc": 10}, a) == []
+    assert schedule_warnings({"device_ids": ["a"], "mode": "discharge", "target_soc": 5}, a) == []       # (a target stops only a charge, #939)
+    w = schedule_warnings({"device_ids": ["a"], "mode": "discharge", "reserve_soc": 5}, a)
     assert len(w) == 1 and "stops at 10%" in w[0] and "charge past" not in w[0]
 
 

@@ -95,12 +95,13 @@ def schedule_warnings(s: dict[str, Any], devices: list[dict[str, Any]]) -> list[
             out.append(f"{_name(d)} cannot {mode} on command, so this schedule will not do anything to it.")
         elif mode == "charge" and d.get("power_control") is False and s.get("power_w"):
             out.append(f"{_name(d)} picks its own charge rate, so the power you set is ignored: it charges at its own speed and stops at the target.")
-        tgt, floor = s.get("target_soc"), d.get("min_soc")
+        # (what a discharge stops at is its reserve_soc, "don't discharge below"; a target only ever stops a charge, #939)
+        tgt, keep, floor = s.get("target_soc"), s.get("reserve_soc"), d.get("min_soc")
         if mode == "charge" and tgt is not None and floor is not None and tgt <= floor:
             out.append(f"The target ({tgt}%) is not above {_name(d)}'s minimum charge ({floor}%), so it would not charge past it.")
-        elif mode == "discharge" and tgt is not None and floor is not None and tgt < floor:     # discharging down to the minimum is normal
-            out.append(f"The target ({tgt}%) is below {_name(d)}'s minimum charge ({floor}%), so it stops at {floor}% instead.")
-        elif mode == "discharge" and (kept := d.get("kept_pct") or 0) > max(tgt or 0, floor or 0):
+        elif mode == "discharge" and keep is not None and floor is not None and keep < floor:     # discharging down to the minimum is normal
+            out.append(f"The level not to discharge below ({keep}%) is under {_name(d)}'s minimum charge ({floor}%), so it stops at {floor}% instead.")
+        elif mode == "discharge" and (kept := d.get("kept_pct") or 0) > max(keep or 0, floor or 0):
             out.append(f"{_name(d)} keeps {kept}% back itself (its own backup reserve), so it may stop discharging at {kept}%.")
     return out
 
