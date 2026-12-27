@@ -69,7 +69,7 @@ main{padding:16px 24px;margin:0 auto}
 .strip>ha-icon{color:var(--hp-auto);--mdc-icon-size:28px;flex:none}
 .bat{display:flex;gap:14px;align-items:center}
 .bat .info{flex:1;min-width:0}
-.bat .nm{font-weight:600;font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bat .nm{font-weight:600;font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bat .who{display:flex;gap:8px;align-items:center;min-width:0;overflow-wrap:anywhere}.bat .who .dot{flex:none}.bat .nm .btn{flex:none}
 .pw{font-size:22px;font-weight:600;margin:2px 0}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .chip{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--secondary-background-color);color:var(--primary-text-color);display:inline-flex;gap:4px;align-items:center;border:1px solid var(--divider-color)}

@@ -201,4 +201,12 @@ must("a second click shows it again", lines() === 2 && top() === full);
   must("the form says most batteries need no other integration, not all", /most batteries directly/.test(lead), lead);
   must("the empty Inverters tab says HomePower needs no other integration", /directly/.test(t) && /needs no other integration/.test(t), t);
 }
+// a long name stays beside its dot, with the settings button on the same row; the buttons wrap rather than squeeze (#964)
+{
+  el.tab = "overview"; el._lastHtml = null; el._render();
+  const nm = root.querySelector(".bat .nm");
+  must("the Overview card's heading is one row: dot and name together, then the button", nm.style.flexWrap === "nowrap" && nm.querySelector(".who > .dot + span").textContent === el.data.devices[0].name && !!nm.querySelector(".who ~ button"), nm.outerHTML.slice(0, 300));
+  el.tab = "inverters"; el._lastHtml = null; el._render();
+  must("the Inverters card's buttons wrap", root.querySelector('[data-act="edit-battery"]').parentElement.style.flexWrap === "wrap");
+}
 process.exit(failures ? 1 : 0);
