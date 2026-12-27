@@ -357,9 +357,10 @@ already doing it, and reads back to confirm. For each battery the first of these
 2. **Backup reserve** (backup mode)
 3. **Grid event** (a saving session: see [Grid events](#grid-events-saving-sessions))
 4. **Schedule**
-5. **Goal plan**
-6. **Zero-import battery** (the one battery chosen to hold grid import at 0 W)
-7. **Paid export** (off by default: see [Paid export](#paid-export))
+5. **Paid to import** (a price below zero; off by default: Settings > below-zero prices)
+6. **Goal plan**
+7. **Zero-import battery** (the one battery chosen to hold grid import at 0 W)
+8. **Paid export** (off by default: see [Paid export](#paid-export))
 
 Then, for batteries nobody has instructed: **peak shaving** and **export limiting**, **hold-back** (reserve role, save for
 peak hours, at its goal, beside a battery that charges from the grid or sells), and finally **hand-back** to the battery's own control. Device limits, charge-level limits and the overall

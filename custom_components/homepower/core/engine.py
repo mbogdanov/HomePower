@@ -3,7 +3,8 @@
 Pure and HA-free so every policy can be tested. The coordinator only gathers inputs and applies results.
 
 Priority, highest first:
-  manual override > backup reserve > grid event > schedule > goal plan > zero-import battery > paid export
+  manual override > backup reserve > grid event > schedule > paid to import > goal plan > zero-import battery >
+  paid export
 then, for batteries still without an instruction: peak shaving / export limiting, and finally
 "hand back to the battery's own control" for ones we previously forced.
 Safety clamps always apply: device limits, SOC limits (with hysteresis), load rules, overall caps.
