@@ -222,6 +222,23 @@ for (const tab of tabs) {
   await page.setViewportSize({ width: 390, height: 844 });
 }
 
+// long sensor names, with nowhere to break, on the narrowest phone: the Sockets tab and the meter form still fit (#977)
+await page.setViewportSize({ width: 320, height: 640 });
+const narrow = await page.evaluate(async () => {
+  const p = window.__panel, root = document.documentElement, long = "sensor.washing_machine_energy_consumption_current_month_total", keep = p.data, out = [];
+  p.data = { ...keep, sockets: [{ socket_id: "s", name: "Washer", entity: long }] }; p.tab = "sockets"; p._lastHtml = null; p._render();
+  if (root.scrollWidth > root.clientWidth + 2) out.push(`sockets ${root.scrollWidth}`);
+  await p._meterModal({ meter_id: "m", name: "M", kind: "shelly", ha_device: "gone", channels: [{ key: long, entity: long, label: long, role: "grid" }] }, false, false);
+  await new Promise((r) => setTimeout(r, 200));
+  const m = p.shadowRoot.querySelector(".modal"), edge = m.getBoundingClientRect().right;
+  if (!m.textContent.includes(long)) out.push("the channel is not shown");
+  out.push(...[...m.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > edge + 1).map((e) => e.tagName + " " + (e.id || e.className)).slice(0, 4));
+  p._closeModal(); p.data = keep; p._lastHtml = null; p._render();
+  return out;
+});
+must("narrow phone: long sensor names wrap (#977)", !narrow.length, narrow.join(", "));
+await page.setViewportSize({ width: 390, height: 844 });
+
 // the Anker app's schedule editor (#618) on a phone: every slot's fields fit the width, for an E5000 Pro and an X1
 for (const x1 of [false, true]) {
   const fit = await page.evaluate((x1) => {

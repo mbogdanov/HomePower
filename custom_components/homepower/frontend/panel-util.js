@@ -104,7 +104,7 @@ main{padding:16px 24px;margin:0 auto}
 [data-act=hist]{cursor:pointer;border-radius:12px;transition:background .15s}
 [data-act=hist]:hover{background:var(--secondary-background-color)}
 [data-act=hist]:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-.modal.hist{max-width:860px}.modal:focus{outline:none}
+.modal.hist{max-width:860px}.modal.hist .legend>span{flex-wrap:wrap}.modal:focus{outline:none}.card,.modal{overflow-wrap:break-word}
 .setcols{columns:520px 3;column-gap:16px}.setcols>.card{break-inside:avoid;display:inline-block;width:100%;box-sizing:border-box}
 .flow{position:relative;width:100%;max-width:1400px;margin:0 auto;container-type:inline-size}
 .flow>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -210,8 +210,8 @@ button.helpq.light:hover{color:inherit;opacity:.8}
 .modal h2{margin:0 0 4px;font-size:20px}
 .modal .lead{color:var(--secondary-text-color);margin:0 0 16px;font-size:14px}
 .modal h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--secondary-text-color);margin:20px 0 8px}
-.f{display:flex;flex-direction:column;gap:4px;margin:10px 0}
-.f label{font-size:13px;color:var(--secondary-text-color)}
+.f{display:flex;flex-direction:column;gap:4px;margin:10px 0;min-width:0}
+.f label{font-size:13px;color:var(--secondary-text-color);overflow-wrap:anywhere}
 .hint,p.sub,div.sub{font-size:12px;color:var(--secondary-text-color)}span.sub{color:var(--secondary-text-color)}
 input[type=text],input[type=email],input[type=password],input[type=search],input[type=number],input[type=time],input[type=date],input[type=month],select,textarea{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);width:100%}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--primary-color);outline-offset:-1px}

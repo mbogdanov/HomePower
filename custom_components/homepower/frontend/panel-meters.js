@@ -63,7 +63,7 @@ export default (U) => {
     const found = (this._meterFound || []).map((f, i) => ({ f, i })).filter((x) => this._solarOnly(x.f) === solar);
     if (!found.length) return this._meterScanned ? `<p class="hint" style="font-size:13px;color:var(--secondary-text-color)">${solar ? _t("meters.no_plug_in_solar_found") : _t("meters.no_other_meters_found_check_modbus")}</p>` : "";
     return `<div class="card" style="margin-bottom:12px"><b>${_t("meters.found")}</b> <span class="hint" style="font-size:13px;color:var(--secondary-text-color)">${_t("meters.not_read_by_homepower_yet_check")}</span>
-      <div class="chips" style="margin-top:8px">${found.map(({ f, i }) => `<button class="btn sm" data-act="pick-meter" data-i="${i}"><ha-icon icon="mdi:plus" style="--mdc-icon-size:16px"></ha-icon>${esc(f.name)} <span style="opacity:.7">· ${esc(f.source)}</span></button>`).join("")}</div></div>`;
+      <div class="chips" style="margin-top:8px">${found.map(({ f, i }) => `<button class="btn sm" data-act="pick-meter" data-i="${i}"><ha-icon icon="mdi:plus" style="--mdc-icon-size:16px"></ha-icon>${esc(f.name)} <span>· ${esc(f.source)}</span></button>`).join("")}</div></div>`;
   },
 
   async _loadFoundMeters(scan) {
@@ -237,7 +237,7 @@ export default (U) => {
     if (!dev) return;
     const saved = Object.fromEntries((d.ha_device === devId ? d.channels || [] : []).map((c) => [c.entity, c]));
     this._meterChannels = dev.channels.map((c) => ({ ...c, ...(saved[c.entity] ? { role: saved[c.entity].role, invert: !!saved[c.entity].invert, label: saved[c.entity].label || c.label } : {}) }));
-    r.getElementById("mt-chans").innerHTML = this._meterChannels.map((c, i) => this._channelRow(i, c, `${esc(c.label)} <span style="opacity:.7">${esc(c.entity)}</span>`)).join("")
+    r.getElementById("mt-chans").innerHTML = this._meterChannels.map((c, i) => this._channelRow(i, c, `${esc(c.label)} <span>${esc(c.entity)}</span>`)).join("")
       + hint(_t("meters.a_three_phase_total_is_the"));
     if (!r.getElementById("mt-name").value) r.getElementById("mt-name").value = dev.name;
   },
