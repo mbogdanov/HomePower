@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
+from .core.meter import in_kwh
 from .core.models import Actual
 from .core.rates import RateTable
 from .core.solar_forecast import compare_days, compare_hours, hours_by_day, remaining_kwh
@@ -211,7 +212,7 @@ class ForecastMixin:
             v = _real(st.state)
         except (AttributeError, TypeError, ValueError):
             return None
-        return v / 1000 if str(st.attributes.get("unit_of_measurement", "")).lower() == "wh" else v
+        return in_kwh(v, st.attributes.get("unit_of_measurement"))
 
     @overload
     def _used_kwh(self, kwh: float) -> float: ...
@@ -388,7 +389,7 @@ class ForecastMixin:
             v = _real(st.state)
         except (AttributeError, TypeError, ValueError):
             return None
-        return v / 1000 if str(st.attributes.get("unit_of_measurement", "")).lower() == "wh" else v
+        return in_kwh(v, st.attributes.get("unit_of_measurement"))
 
     def _state_temp(self, entity: str) -> float | None:
         """A temperature (°C) from a sensor, or from a weather entity's current temperature."""

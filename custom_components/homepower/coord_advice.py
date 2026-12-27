@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from .core import recent
 from .core.advice import (FrostLog, HouseNights, LossLog, PeakImport, PowerEff, RunLog, calendar_spans, frost_floor_pct, import_cause,
                           max_gust, night_low, night_of, outage_window, peak_text, sized_target, storm_from_number, yearly_cost)
-from .core.meter import unit_key
+from .core.meter import in_kwh, unit_key
 from .core.models import Actual
 from .core.rates import RateTable, to_main_units
 from .core.weather import to_celsius
@@ -45,7 +45,6 @@ FROST_GUESS_H = 6            # with no cold night recorded yet, a heater's power
 SOLAR_FORECASTS = ("forecast_solar", "solcast_solar", "open_meteo_solar_forecast")
 NOT_PHONES = ("notify", "persistent_notification", "send_message")
 POWER_UNITS = {"w": 1.0, "kw": 1000.0, "milliw": 0.001}             # (keys as core/meter.unit_key gives them)
-ENERGY_UNITS = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0, "milliwh": 1e-6}
 
 
 class AdviceMixin:
@@ -190,7 +189,7 @@ class AdviceMixin:
             if unit in POWER_UNITS:
                 self.appliance_runs.power(ent, now, wall, None if v is None else v * POWER_UNITS[unit], step_s, price)
             else:
-                self.appliance_runs.energy(ent, now, wall, None if v is None else v * ENERGY_UNITS.get(unit, 1.0), price)
+                self.appliance_runs.energy(ent, now, wall, None if v is None else in_kwh(v, unit), price)
 
     def _heater_w(self) -> float | None:
         """What the frost heater draws now: its power sensor, or the power typed for it while its switch is on."""

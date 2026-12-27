@@ -230,3 +230,11 @@ def test_a_step_that_can_never_be_judged_ends():
     for h in range(1, 9):
         assert tr.observe(t, T0 + timedelta(hours=2 * h), Actual(online=True, soc=50, power_w=0.0), CAPS) is None
     assert t.stage == "hold" and t.tries == 0
+    # a pause starts the step's count afresh, and damaged counts drop a saved trial
+    t = tr.start("a", 7, T0, CAPS, 50)
+    for m in range(1, 60):
+        tr.observe(t, T0 + timedelta(minutes=m), Actual(online=True, soc=50, power_w=None), CAPS)
+    assert t.skipped >= 50 and tr.hold_step(t, T0 + timedelta(minutes=59)) and t.skipped == 0
+    good = t.dump()
+    assert tr.load({"a": good})["a"] == t
+    assert tr.load({"a": {**good, "tries": "x"}}) == {} and tr.load({"a": {**good, "skipped": -1}}) == {}

@@ -3,7 +3,8 @@ from __future__ import annotations
 from typing import Any, cast
 
 _POWER = {"w": 1.0, "kw": 1000.0, "mw": 1e6, "milliw": 0.001}
-_ENERGY_KWH = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0, "milliwh": 1e-6}
+# (every unit Home Assistant lets an energy sensor be shown in, but calories: a counter in MJ was read as watts, #940)
+_ENERGY_KWH = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0, "gwh": 1e6, "milliwh": 1e-6, "j": 1 / 3.6e6, "kj": 1 / 3600, "mj": 1 / 3.6, "gj": 1000 / 3.6}
 
 
 def unit_key(unit: Any) -> str:
@@ -13,6 +14,13 @@ def unit_key(unit: Any) -> str:
     if u in ("mW", "mWh"):
         return "milli" + u[1:].lower()
     return u.lower()
+
+
+def in_kwh(value: float, unit: Any) -> float:
+    """An energy reading in kWh; with no unit, or one that is not an energy, it is taken as kWh already."""
+    return value * _ENERGY_KWH.get(unit_key(unit), 1.0)
+
+
 MAX_HOME_W = 200_000.0      # more than any home's supply can carry: a glitch, not a reading (#744)
 MAX_WINDOW_S = 900  # a counter that has not moved for this long means "no power", not "stale"
 DIP_S = 600         # a counter read lower than before and not moving: a reset once it has stayed there this long

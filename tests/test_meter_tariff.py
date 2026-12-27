@@ -84,3 +84,15 @@ def test_infer_rejects_flat_short_and_dynamic():
     rng = random.Random(1)
     dyn = [(start + timedelta(minutes=30 * i), rng.uniform(5, 40)) for i in range(48 * 5)]
     assert infer_offpeak(dyn, start + timedelta(days=5)) is None                                                    # scattered
+
+
+def test_an_energy_in_any_unit_home_assistant_offers():
+    """#940: a counter shown in MJ was read as watts, a forecast in MWh as kWh."""
+    from core.billcheck import kwh_from
+    from core.meter import in_kwh
+    for unit, v in (("Wh", 20000), ("kWh", 20), ("MWh", 0.02), ("GWh", 2e-5), ("J", 72e6), ("kJ", 72000), ("MJ", 72), ("GJ", 0.072), (None, 20), ("", 20)):
+        assert abs(in_kwh(v, unit) - 20) < 1e-9 and abs(kwh_from(v, unit) - 20) < 1e-9, unit
+    assert kwh_from(5, "m³") is None and in_kwh(5, "m³") == 5
+    m = MeterReader()
+    m.read("g", "3600", "MJ", 0)
+    assert abs(m.read("g", "3603.6", "MJ", 3600) - 1000) < 1e-6          # 1 kWh in an hour

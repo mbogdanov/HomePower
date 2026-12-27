@@ -1018,6 +1018,16 @@ def test_a_forecast_with_a_plane_missing_is_not_taken_as_the_days_total():
     assert ask() == {day: 10.0, nxt: 12.0}
 
 
+def test_a_forecast_sensor_in_any_energy_unit():
+    st = lambda v, u: types.SimpleNamespace(state=v, attributes={"unit_of_measurement": u})
+    states = {"wh": st("20000", "Wh"), "mwh": st("0.02", "MWh"), "none": st("20", None)}
+    me = types.SimpleNamespace(hass=types.SimpleNamespace(states=states), settings=types.SimpleNamespace(forecast_entity=""))
+    C = coordinator.HomePowerCoordinator
+    for k in states:
+        me.settings.forecast_entity = k
+        assert C._kwh(me, k) == pytest.approx(20) and C._forecast_kwh(me) == pytest.approx(20), k
+
+
 def test_a_battery_at_its_own_charge_ceiling_is_not_said_to_ignore_a_charge():
     """Told to charge to 100 %, a battery that stops at its own limit (Solarbank: 95 %), or says it can take no charge now
     (an Anker's available charging power 0), is not "told to charge but is not charging"."""
