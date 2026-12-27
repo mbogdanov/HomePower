@@ -61,7 +61,7 @@ def plan_events(preview: dict[str, Any], names: dict[str, str]) -> list[PlanEven
                      else f" (its share of {shared} W)" if isinstance(shared, int) and shared > 0 else "")
             how = {"solar": " from spare solar only", "both": " from solar and the grid"}.get(via, "")     # (a charge's energy)
             why = (f" (schedule {src[9:]})" if src.startswith("schedule ") else " (for a goal)" if src == "goal plan"
-                   else " (manual override)" if src == "manual override" else "")
+                   else f" ({src})" if src in ("manual override", "paid to import") else "")
             out.append(PlanEvent(a, b, f"{name}: {mode}", f"{name} is planned to {mode}{power}{how}{why}", f"{did}-{mode}-{a.isoformat()}"))
     evs = [(a, b, True) for x in preview.get("events") or [] if (a := _dt(x.get("start"))) is not None and (b := _dt(x.get("end"))) is not None]
     for a, b, _k in _merge(evs):

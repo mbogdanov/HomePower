@@ -406,9 +406,14 @@ class ReportsMixin:
         cfgs = {a.config.device_id: self._effective_config(a.config) for a in self.adapters}
         kw = dict(condition_ok=self._condition_ok, away=self.away,
                   does=lambda did, e: carries_out(cfgs[did].caps, self._has_solar(cfgs[did]), e))
+        prices = self._price_slots(now, hours)
+        paid = [(datetime.fromisoformat(x["start"]), datetime.fromisoformat(x["end"])) for x in prices
+                if x["price"] < 0] if self.settings.engine.paid_import else []
         segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, overrides=self.overrides, events=self._event_windows(),
                              event_w={did: c.caps.max_discharge_w for did, c in cfgs.items() if Mode.DISCHARGE in c.caps.supported_modes
-                                      and c.caps.power_control and c.caps.max_discharge_w > 0}, **kw)
+                                      and c.caps.power_control and c.caps.max_discharge_w > 0},
+                             paid=paid, paid_w={did: c.caps.max_charge_w for did, c in cfgs.items()
+                                                if Mode.CHARGE in c.caps.supported_modes and c.caps.max_charge_w > 0}, **kw)
         unit = self._unit(self._rates())
         return {
             "segments": {d: [{"start": s.start.isoformat(), "end": s.end.isoformat(), "mode": s.mode,
@@ -418,7 +423,7 @@ class ReportsMixin:
             "plan": [{"device_id": p.device_id, "start": p.start.isoformat(), "end": p.end.isoformat(),
                       "power_w": p.power_w, "price": round(to_main_units(p.price, unit), 5)} for p in self.last_result.allocs],
             "notes": self.last_result.notes,
-            "prices": self._price_slots(now, hours),
+            "prices": prices,
             "cheap": self._cheap_spans(now, hours),       # the cheap window's half-hours, priced or not (the plan calendar's)
             # 'holds': whether 'keep stored energy for dearer hours' is on, i.e. whether the half-hours left out are really kept
             "day_plan": ({**self.day_plan.as_dict(), "holds": bool(self.settings.engine.hold_for_dearer)}

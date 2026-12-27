@@ -119,3 +119,40 @@ def test_a_grid_event_takes_the_place_of_the_schedules():
     assert spans("x") == [before, ("17:10", "18:05", "discharge", 2500, "grid event"), after]
     assert spans("y") == [before, after]
     assert spans("z") == [("16:00", "18:00", "charge", 700, "manual override"), ("18:00", "18:05", "discharge", 900, "grid event"), after]
+
+
+def test_the_look_ahead_is_what_the_engine_then_does():
+    """#949-#951: random homes with overrides, grid events, paid import, schedules and batteries that cannot do everything:
+    what the look-ahead says of a moment is what the engine tells each battery when it comes."""
+    from core.engine import DevIn, Settings, World, compute
+    from core.models import Actual, Capabilities, DeviceConfig
+    from core.preview import carries_out
+    rnd, seen = random.Random(951), set()
+    now = datetime(2026, 12, 23, 14, tzinfo=timezone.utc)
+    for _ in range(400):
+        caps = {d: Capabilities(5000, 2000, rnd.choice([0, 2000]), 10, frozenset({Mode.AUTO, *rnd.sample([Mode.CHARGE, Mode.HOLD, Mode.DISCHARGE], rnd.randrange(1, 4))}),
+                                power_control=rnd.random() < 0.8) for d in "ab"}
+
+        def span():
+            a = now + timedelta(minutes=5 * rnd.randrange(80))
+            return a, a + timedelta(minutes=5 * rnd.randrange(1, 40))
+        rows = [ScheduleEntry(f"s{i}", frozenset(rnd.sample("ab", rnd.randrange(3))), time(rnd.randrange(14, 24), rnd.randrange(60)), time(rnd.randrange(24), rnd.randrange(60)),
+                              Desired(rnd.choice([Mode.CHARGE, Mode.HOLD, Mode.DISCHARGE]), 900), priority=i) for i in range(rnd.randrange(3))]
+        events, paid = [span() for _ in range(rnd.randrange(2))], [span() for _ in range(rnd.randrange(2))]
+        forced = {d: (Desired(rnd.choice([m for m in caps[d].supported_modes]), 800), span()[1]) for d in "ab" if rnd.random() < 0.3}
+        segs = preview(rows, ["a", "b"], now, hours=10, does=lambda d, e: carries_out(caps[d], None, e), overrides=forced, events=events,
+                       event_w={d: c.max_discharge_w for d, c in caps.items() if Mode.DISCHARGE in c.supported_modes and c.power_control and c.max_discharge_w},
+                       paid=paid, paid_w={d: c.max_charge_w for d, c in caps.items() if Mode.CHARGE in c.supported_modes})
+        for _ in range(12):
+            t = now + timedelta(seconds=rnd.randrange(10 * 3600))
+            got = compute(World(now=t, devices=[DevIn(DeviceConfig(d, d, "x", c), Actual(online=True, soc=60, power_w=0.0, mode=Mode.AUTO)) for d, c in caps.items()],
+                                schedules=rows, settings=Settings(paid_import=True), overrides={d: w for d, (w, until) in forced.items() if t < until},
+                                grid_event=any(a <= t < b for a, b in events), price_now=-0.05 if any(a <= t < b for a, b in paid) else 0.2))
+            for d in "ab":
+                said = next(((s.mode, s.source) for s in segs[d] if s.start <= t < s.end), None)
+                want, why = got.wants.get(d), got.reasons.get(d, "").replace("schedule '", "schedule ").split("'")[0].split(":")[0].split(" (")[0]
+                told = None if want is None or want.mode is Mode.AUTO or why == "held" else (want.mode.value, why)
+                # ('held': a protection while another battery charges, not part of the plan)
+                seen.add(said and said[1].split(" s")[0])
+                assert said == told, (d, t, said, told, got.reasons.get(d), sorted(caps[d].supported_modes))
+    assert seen >= {None, "manual override", "grid event", "schedule", "paid to import"}

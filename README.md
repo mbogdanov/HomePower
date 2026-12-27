@@ -510,7 +510,8 @@ before the deadline, re-planning every cycle as prices and the charge level chan
   batteries short for the evening.
 
 The Plan tab shows the goals, a **price chart for the next 24 hours** with the half-hours HomePower will charge in, and a
-timeline of what each battery will do.
+timeline of what each battery will do: a manual override that is running, a grid event, your schedules, charging while
+you are paid to import, and the goals' charging, in the order HomePower goes by.
 
 **Run an appliance at the cheapest time** (Plan tab): pick the switch that starts it (a dishwasher, washing machine or
 dryer on a smart plug, say), how long it runs and when it must be finished. HomePower finds the cheapest run of that length

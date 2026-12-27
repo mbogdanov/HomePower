@@ -84,6 +84,12 @@ async def paid(h):
     st = coord._snap.devices["a"]
     assert st.desired.mode is Mode.CHARGE and st.desired.target_soc == 100 and st.reason.startswith(PAID_REASON), (st.desired, st.reason)
     assert coord._paid_now is True
+    # known ahead, it is in the look-ahead (#951): the half-hour after next
+    at = dt_util.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    hass.states.async_set("sensor.price", "0.2", {"rates": [{"start": (at + timedelta(minutes=30 * i)).isoformat(), "end": (at + timedelta(minutes=30 * i + 30)).isoformat(),
+                                                             "value_inc_vat": -0.05 if i == 2 else 0.2} for i in range(-3, 8)]})
+    said = [x for x in coord.preview_view(24)["segments"]["a"] if x["source"] == PAID_REASON]
+    assert [(x["start"], x["end"], x["mode"]) for x in said] == [((at + timedelta(hours=1)).isoformat(), (at + timedelta(hours=1.5)).isoformat(), "charge")], said
     coord.apply_settings({"rates_entity": "sensor.price", "offpeak_auto": False, "paid_import": False, "rates_unit": "main"})
     await coord.async_refresh()
     assert not coord._snap.devices["a"].reason.startswith(PAID_REASON) and coord._paid_now is False
