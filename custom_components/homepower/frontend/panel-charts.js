@@ -326,6 +326,19 @@ export default (U) => {
       .reverse().sort((x, y) => x.priority - y.priority || !!x.on_date - !!y.on_date);
   },
 
+  // Their parts of today, in that order ({a, b} in hours, s: the schedule). One the battery cannot do on command leaves it
+  // alone, as the engine does: it is not shown, and neither is what it is in the way of (#953).
+  _spansFor(d, list) {
+    const skips = ((this.live.devices || {})[d.device_id] || {}).skips || [];
+    let out = [];
+    for (const s of this._schedulesFor(d, list)) {
+      const mine = this._segmentsToday(s).map(([a, b]) => ({ a, b, s }));
+      if (!skips.includes(s.id)) { out.push(...mine); continue; }
+      for (const m of mine) out = out.flatMap((x) => [{ ...x, b: Math.min(x.b, m.a) }, { ...x, a: Math.max(x.a, m.b) }].filter((y) => y.b > y.a));
+    }
+    return out;
+  },
+
   _timeline() {
     const ds = this.data.devices;
     if (!ds.length) return "";
@@ -334,8 +347,7 @@ export default (U) => {
       const zi = this.data.settings.zero_import_device === d.device_id;
       // the schedule set in the maker's app: in place of HomePower's while it only watches, else under it (as on the Plan tab)
       const app = this._appPlan(d), own = app && this._ankerRuns(d) ? [] : this.data.schedules;
-      const mine = this._schedulesFor(d, own);
-      const segs = mine.flatMap((s) => this._segmentsToday(s).map(([a, b]) => `<div class="seg" title="${esc(s.id)}: ${s.start}–${s.end}" style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%;background:${MODES[s.mode].color};color:${U.onFill(MODES[s.mode].color)}">${b - a > 2 ? esc(s.id) : ""}</div>`));
+      const segs = this._spansFor(d, own).map(({ a, b, s }) => `<div class="seg" title="${esc(s.id)}: ${s.start}–${s.end}" style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%;background:${MODES[s.mode].color};color:${U.onFill(MODES[s.mode].color)}">${b - a > 2 ? esc(s.id) : ""}</div>`);
       return `<div class="row"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="bar ${zi ? "zi" : ""}">${app ? this._appToday(app) : ""}${segs.join("")}<div class="now" style="left:${(nowH / 24) * 100}%"></div></div></div>`;
     }).join("");
     const total = ds.length > 1 ? this._chargeTotalRow(ds, nowH) : "";
@@ -352,8 +364,7 @@ export default (U) => {
     const h = (t) => { const [x, y] = t.split(":").map(Number); return x + y / 60; }, day = (this._haNow().getDay() + 6) % 7;
     const per = ds.map((d) => {
       const app = this._appPlan(d), own = app && this._ankerRuns(d) ? [] : this.data.schedules;
-      const mine = this._schedulesFor(d, own);
-      const ownSpans = mine.flatMap((s) => this._segmentsToday(s).map(([a, b]) => ({ a, b, s })));
+      const ownSpans = this._spansFor(d, own);
       const appSpans = !app ? [] : this._appDaySlots(app, day).map((sl) => ({ a: h(sl.start), b: h(sl.end), sl }));
       return { d, ownSpans, appSpans };
     });

@@ -112,6 +112,16 @@ check(tot().at(-1) === "20:00–21:00: 500 W of charging in all" && [...$$(".tl 
 el.data.schedules = [{ ...two, id: "Out", power_w: 500, presence: "away" }, { ...two, id: "In", power_w: 900, presence: "home" }]; el.live = { ...el.live, away: false }; el._render();
 const atHome = tot().at(-1); el.live = { ...el.live, away: true }; el._render();
 check(atHome === "20:00–21:00: 900 W of charging in all" && tot().at(-1) === "20:00–21:00: 500 W of charging in all" && own(1) === 1, "a schedule for home or away only: shown and counted only while that is so (#703)");
+// a card says when it applies and that its power is shared; one the battery cannot do is not drawn, nor what it is in the way of (#953)
+const c953 = $$(".card.sch").slice(0, 2).map((c) => c.textContent).join("|");
+check(/Away mode only/.test(c953) && /Home only/.test(c953), "a schedule for home or away only says so on its card", c953);
+const live953 = el.live;
+el.data.schedules = [{ ...two, id: "Low", start: "19:00", end: "22:00", power_w: 600 }, { ...two, id: "Cannot", priority: 5, power_w: 900, total_power_w: 1200 }];
+el.live = { ...live953, devices: { ...live953.devices, ctl: { ...(live953.devices || {}).ctl, skips: ["Cannot"] } } }; el._render();
+const rows953 = [...$$(".tl .row")[1].querySelectorAll(".seg")].map((s) => s.title.split(":")[0]).join();
+check(rows953 === "Low,Low" && tot().slice(-2).join("|") === "19:00–20:00: 600 W of charging in all|21:00–22:00: 600 W of charging in all", "what a battery cannot do leaves a gap, in its row and in the total", rows953 + tot().join("|"));
+check(/1\.20 kW shared between its batteries/.test($$(".card.sch").map((c) => c.textContent).join("|")), "a shared power is said as one on the card");
+el.live = live953;
 el.live = { ...el.live, away: ap0 }; el.data.schedules = [{ ...kept[0], mode: "discharge" }]; el._render();
 check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–05:00: 2.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all", "discharging adds nothing");
 el.data.devices = [el.data.devices[0]]; el._render();

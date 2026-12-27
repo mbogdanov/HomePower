@@ -38,12 +38,14 @@ export default (U) => {
     const cards = ss.slice().sort((a, b) => a.start.localeCompare(b.start)).map((s) => {
       const m = MODES[s.mode];
       const bits = [];
-      if (s.power_w) bits.push(fmtW(s.power_w));
+      if (s.total_power_w && (s.mode === "charge" || s.mode === "discharge")) bits.push(fmtW(s.total_power_w) + _t("plan.shared_between_its_batteries"));
+      else if (s.power_w) bits.push(fmtW(s.power_w));
       if (s.mode === "charge" && s.source === "solar") bits.push(_t("schedules.solar_only"));
       if (s.mode === "charge" && s.source === "both") bits.push(_t("schedules.grid_solar"));
       if (s.mode === "charge" && s.target_soc != null) bits.push(_t("schedules.up_to", { target_soc: s.target_soc }));
       if (s.mode === "discharge" && s.reserve_soc != null) bits.push(_t("schedules.keep", { reserve_soc: s.reserve_soc }));
       if (s.condition_entity) bits.push(_t("schedules.while_is_on", { condition_entity: s.condition_entity }));
+      if (s.presence === "home" || s.presence === "away") bits.push(s.presence === "home" ? _t("schedules.home_only") : _t("schedules.away_mode_only"));
       if (s.on_date) bits.push(_t("schedules.only", { on_date: dmy(s.on_date) }));
       if (s.season_start) bits.push(`${dm(s.season_start)} → ${dm(s.season_end)}`);
       if (s.priority) bits.push(_t("schedules.priority", { priority: s.priority }));

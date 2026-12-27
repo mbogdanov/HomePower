@@ -138,6 +138,7 @@ async def main():
         await mgr.save_schedule({"id": "gone", "start": "00:00", "end": "23:59", "mode": "charge", "device_ids": [], "presence": "away"})
         now_on = {k: v["active_schedules"] for k, v in coord.view()["devices"].items()}      # (at home: the away one is not on)
         assert now_on["delta"] == [] and now_on["solis"] == ["all"], now_on
+        assert coord.view()["devices"]["delta"]["skips"] == ["all", "gone"] and "all" not in coord.view()["devices"]["solis"]["skips"]      # (#953)
         await mgr.set_away(True)
         assert coord.view()["devices"]["solis"]["active_schedules"] == ["all", "gone"]
         await mgr.set_away(False)

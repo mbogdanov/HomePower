@@ -631,8 +631,9 @@ class ReportsMixin:
                 act, want, link = self.shown_actual(did) or st.actual, st.desired, self.link(did)
                 stale = link == "stale" and act is not None and act.online
                 cfg = self._effective_config(a.config)
+                skips = [s.id for s in self.schedules if not carries_out(cfg.caps, self._has_solar(cfg), s)]      # (it is told nothing by these, #953)
                 active = [s.id for s in self.schedules if s.applies(did, now) and s.present(self.away)
-                          and (not s.condition_entity or self._condition_ok(s.condition_entity)) and carries_out(cfg.caps, self._has_solar(cfg), s)]
+                          and (not s.condition_entity or self._condition_ok(s.condition_entity)) and s.id not in skips]
                 ov = self.overrides.get(did)
                 out[did] = {
                     "online": bool(act and act.online),
@@ -661,7 +662,7 @@ class ReportsMixin:
                     "decision": st.decision.value if st.decision else None,
                     "managed": want is not None,
                     "control_enabled": bool(a.config.extra.get("control_enabled", True)),
-                    "active_schedules": active,
+                    "active_schedules": active, "skips": skips,
                     "override": ({"mode": ov[0].mode.value, "power_w": ov[0].power_w, "until": ov[1].isoformat()} if ov else None),
                     "guard_held": st.guard_held,
                     "last_error": st.last_error,
