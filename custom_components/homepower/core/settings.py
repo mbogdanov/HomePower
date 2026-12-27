@@ -41,6 +41,7 @@ DEFAULTS: dict[str, Any] = {
     "bill_kwh_entity": "", "bill_cost_entity": "", "bill_standing": None, "bill_drift_pct": 10, "octopus_region": "",
     "preview_time": "", "heat_entities": "", "heat_boost_c": 5.0, "heat_cut_c": 2.0, "good_time_sensors": False,
     "soiling_watch": False, "gauge_watch": False, "alarm_help": False, "notify_routes": "", "year_report": False,
+    "clock_change_notify": False,    # a message the day before the clocks change (#904)
     # a third, peak rate and its hours (#421: Flux, Cosy, 100Green...), and export prices that follow the same hours
     "price_dear": None, "dear_windows": "", "export_price_dear": None, "export_price_cheap": None,
     "solar_curtail": False,          # limit plug-in solar output while exporting costs money or goes over the export limit (#498)
@@ -61,7 +62,7 @@ BOOL_KEYS = ("weekly_digest", "x1_grid_limits", "x1_export_limit_plan", "divert_
              "appliance_extras", "update_button", "update_betas", "spread_charge",
              "power_eff_report", "power_eff_first", "temp_load", "phone_actions", "pushover_on", "plan_calendar", "remember_tab", "voice",
              "cross_charge_watch", "full_charge_lift", "idle_drain_notify", "carbon_report",
-             "good_time_sensors", "soiling_watch", "gauge_watch", "alarm_help", "year_report", "solar_curtail",
+             "good_time_sensors", "soiling_watch", "gauge_watch", "alarm_help", "year_report", "solar_curtail", "clock_change_notify",
              "anker_rate_prices", "anker_battery_check", "eco_overlap_warn", "dno_all")
 # settings that name Home Assistant entities (#331): each must look like one (event_entity: a comma-separated list of them)
 ENTITY_KEYS = ("grid_import_entity", "grid_export_entity", "rates_entity", "forecast_entity", "storm_entity", "away_entity",
@@ -531,6 +532,7 @@ class AppSettings:
     alarm_help: bool = False          # battery alarms in plain words (#417)
     notify_routes: dict[str, list[str]] = field(default_factory=dict)    # who gets which messages (#418)
     year_report: bool = False         # the year in review (#419)
+    clock_change_notify: bool = False  # a message the day before the clocks change (#904)
     solar_curtail: bool = False       # limit plug-in solar output when exporting does harm (#498, core/curtail.py)
     anker_rate_prices: bool = False   # blank prices filled from the X1's rate plan in the Anker app (#636)
     anker_battery_check: bool = False  # an E5000 Pro schedule saved: its own answer heard over Anker's MQTT (#637)
@@ -632,7 +634,7 @@ def _build(cfg: dict[str, Any]) -> AppSettings:
         heat_entities=tuple(p.strip() for p in str(c["heat_entities"] or "").split(",") if p.strip()),
         heat_boost_c=_float_or(c["heat_boost_c"], 5.0) or 0.0, heat_cut_c=_float_or(c["heat_cut_c"], 2.0) or 0.0,
         good_time_sensors=bool(c["good_time_sensors"]), soiling_watch=bool(c["soiling_watch"]), gauge_watch=bool(c["gauge_watch"]),
-        alarm_help=bool(c["alarm_help"]), notify_routes=_routes(c["notify_routes"]), year_report=bool(c["year_report"]),
+        alarm_help=bool(c["alarm_help"]), notify_routes=_routes(c["notify_routes"]), year_report=bool(c["year_report"]), clock_change_notify=bool(c["clock_change_notify"]),
         solar_curtail=bool(c["solar_curtail"]), anker_rate_prices=bool(c["anker_rate_prices"]),
         anker_battery_check=bool(c["anker_battery_check"]), eco_overlap_warn=bool(c["eco_overlap_warn"]),
         price_dear=c["price_dear"], dear_windows=parse_windows(c["dear_windows"]), export_price_dear=c["export_price_dear"],

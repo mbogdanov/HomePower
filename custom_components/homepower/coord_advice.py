@@ -441,7 +441,7 @@ class AdviceMixin:
                  f"{installed[0].replace('_', ' ').title()} is set up in Home Assistant, but HomePower finds no forecast from it. "
                  + (f"Use {cands[0]} as the forecast?" if cands else "Pick its 'tomorrow' sensor in Settings > Solar forecast."),
                  "forecast_entity", cands[0] if cands else "")     # (no sensor to offer: Fix opens the setting)
-        alerts = (s.weekly_digest or s.monthly_report or s.notify_full or bool(s.notify_low_pct) or s.notify_cheap_soon
+        alerts = (s.weekly_digest or s.monthly_report or s.clock_change_notify or s.notify_full or bool(s.notify_low_pct) or s.notify_cheap_soon
                   or s.daily_summary_time is not None or s.peak_import_notify or s.base_load_watch or s.cross_charge_watch
                   or bool(s.full_charge_days) or s.idle_drain_notify)
         if alerts and not s.notify_service and not s.pushover_on and not getattr(s, "notify_routes", None):

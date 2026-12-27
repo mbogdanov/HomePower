@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING, Any, cast
 import asyncio
 from dataclasses import asdict
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from homeassistant.util import dt as dt_util
 
 from .core import heatstore, octopus_live
 from .core.tariff_guess import KNOWN
-from .core.clock import message_due
+from .core.clock import change_text, change_tomorrow, message_due
 from .core.billcheck import BillLog, drift, drift_text, kwh_from, money_from
 from .core.evening import plan_cost, preview_text
 from .core.gauge import GaugeWatch, message as gauge_message
@@ -207,6 +207,7 @@ class MoreMixin:
                 text = self.preview_message(now)
                 self._log("events", text)
                 await self._notify("event_preview", text, True)
+        await self._clock_change_message(now)
         if not s.year_report:
             self._event_state.pop("year_sent", None)
         elif message_due(self._event_state, "year_sent", str(now.year), now.timetuple().tm_yday - 1, now.hour >= MORNING_H, 14):
@@ -215,6 +216,23 @@ class MoreMixin:
             text = r["text"] if r else f"Nothing was recorded in {now.year - 1}."
             self._log("events", text)
             await self._notify("event_year", text, True)
+
+    async def _clock_change_message(self, now: datetime) -> None:
+        """The day before the clocks change, from the daily summary's time on: the cheap rate may move (#904). Taken down the
+        day after they have changed."""
+        s, today = self.settings, now.strftime("%Y-%m-%d")
+        told = self._event_state.get("clocks_sent")
+        if told and (not s.clock_change_notify or str(told) < (now.date() - timedelta(days=1)).isoformat()):
+            del self._event_state["clocks_sent"]
+            await self._notify("event_clocks", "", False)
+            told = None
+        if not s.clock_change_notify or told or now.time() < (s.daily_summary_time or time(MORNING_H)) or (ch := change_tomorrow(now)) is None:
+            return
+        self._event_state["clocks_sent"] = today
+        rates = self._rates()
+        text = change_text(*ch, list(rates.windows) if rates is not None else [])
+        self._log("events", text)
+        await self._notify("event_clocks", text, True)
 
     def preview_message(self, now: datetime) -> str:
         """The evening preview's text (#412): the next 24 hours of the plan."""

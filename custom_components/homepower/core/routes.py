@@ -6,7 +6,7 @@ on). Groups:
   urgent    a battery that stopped answering, failed, got stuck or raised an alarm; the grid down; a trial handing back
   headsups  battery full or low, the cheap rate soon
   reports   the daily summary, weekly digest, monthly and yearly reports, the evening preview
-  tariff    another tariff would be cheaper, the cheap hours changed, the bill check
+  tariff    another tariff would be cheaper, the cheap hours changed, the clocks about to change, the bill check
   other     everything else (advice: losses, always-on load, full-charge reminder, panels, firmware...)"""
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def group_of(key: str) -> str:
         return "headsups"
     if key in ("event_summary", "event_digest", "event_monthly", "event_preview", "event_year"):
         return "reports"
-    if key.startswith("tariff") or key == "billcheck":
+    if key.startswith("tariff") or key in ("billcheck", "event_clocks"):
         return "tariff"
     return "other"
 

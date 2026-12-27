@@ -256,6 +256,7 @@ export default (U) => {
         { k: "daily_summary_time", t: "time", label: _t("settings.send_a_daily_summary_at"), hint: _t("settings.battery_level_yesterday_s_charging_savings") },
         { k: "weekly_digest", t: "bool", label: _t("settings.also_send_a_weekly_digest_every") },
         { k: "monthly_report", t: "bool", label: _t("settings.monthly_report_label") },
+        { k: "clock_change_notify", t: "bool", label: _t("settings.clock_change_notify") },
         { k: "quiet_start", t: "time", label: _t("settings.quiet_start"), hint: _t("settings.quiet_hint") },
         { k: "quiet_end", t: "time", label: _t("settings.quiet_end") },
         { k: "preview_time", t: "time", label: _t("settings.preview_time"), hint: _t("settings.preview_hint") },

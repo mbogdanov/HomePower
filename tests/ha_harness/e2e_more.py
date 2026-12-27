@@ -541,6 +541,29 @@ async def main():
     await coord._more_messages(datetime(2031, 1, 1, 9, tzinfo=now.tzinfo))     # (nothing kept for the year)
     assert sent[-1][1]["message"] == "Nothing was recorded in 2030.", sent[-1]
     save(year_report=False)
+
+    # ---- the clocks change tomorrow (#904): said once from 08:00, not on other days, taken down the day after they have changed
+    def told():
+        return [m["message"] for _w, m in sent[n:] if m["message"].startswith("The clocks go")]
+    n = len(sent)
+    save(clock_change_notify=False)
+    await coord._more_messages(datetime(2027, 3, 27, 9, tzinfo=now.tzinfo))
+    assert not told()                                                             # off unless switched on
+    save(clock_change_notify=True)
+    for when in (datetime(2027, 3, 26, 9), datetime(2027, 3, 27, 7, 59), datetime(2027, 3, 28, 9)):
+        await coord._more_messages(when.replace(tzinfo=now.tzinfo))
+    assert not told()
+    for when in (datetime(2027, 3, 27, 8), datetime(2027, 3, 27, 20), datetime(2027, 3, 28, 9)):
+        await coord._more_messages(when.replace(tzinfo=now.tzinfo))
+    assert len(told()) == 1 and "forward 1 hour tomorrow, Sunday 28-03-2027" in told()[0] and coord._event_state["clocks_sent"] == "2027-03-27", told()
+    await coord._more_messages(datetime(2027, 3, 29, 0, 1, tzinfo=now.tzinfo))
+    assert "clocks_sent" not in coord._event_state
+    await coord._more_messages(datetime(2027, 10, 30, 9, tzinfo=now.tzinfo))
+    assert len(told()) == 2 and "back 1 hour" in told()[1]
+    save(clock_change_notify=False)
+    await coord._more_messages(datetime(2027, 10, 30, 10, tzinfo=now.tzinfo))     # switched off: taken down
+    assert "clocks_sent" not in coord._event_state
+    print("clocks   : told the day before they change")
     print("year     :", years[0]["message"][:60])
 
     # ---- the live view carries the region names and the panel's settings data; all of it JSON
