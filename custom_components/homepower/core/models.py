@@ -116,7 +116,7 @@ class DeviceConfig:
     name: str
     kind: str                       # anker_x1 | anker_e5000 | ecoflow_ultra_x | ecoflow_es5000
     caps: Capabilities
-    priority: int = 0               # lower = preferred discharge first
+    priority: int = 0               # lower = gets its power first when a total limit is shared out
     extra: dict[str, Any] = field(default_factory=dict)
 
 

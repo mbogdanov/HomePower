@@ -130,7 +130,7 @@ export default (U) => {
           <div class="f"><label>${_t("batteries.max_charge_w")}</label><input type="number" id="b-mc" value="${d.max_charge_w ?? ""}" placeholder="${_t("batteries.from_the_battery")}"></div>
           <div class="f"><label>${_t("batteries.max_discharge_w")}</label><input type="number" id="b-md" value="${d.max_discharge_w ?? ""}" placeholder="${_t("batteries.from_the_battery")}"></div></div>
         <div class="two"><div class="f"><label>${_t("batteries.minimum_soc")}</label><input type="number" id="b-min" min="0" max="100" value="${d.min_soc ?? ""}" placeholder="${_t("batteries.from_the_battery")}"></div>
-          <div class="f"><label>${_t("batteries.priority_lower_discharges_first")}</label><input type="number" id="b-prio" value="${d.priority ?? 0}"></div></div>
+          <div class="f"><label>${_t("batteries.priority_lower_gets_its_power_first")}</label><input type="number" id="b-prio" value="${d.priority ?? 0}"><span class="hint">${_t("batteries.priority_help")}</span></div></div>
         <div class="f"><label>${_t("batteries.does_this_battery_s_meter_measure")}</label><select id="b-gridmeter">${[["auto", _t("batteries.usual_for_this_model")], ["yes", _t("batteries.yes_it_sits_at_the_house")], ["no", _t("batteries.no_it_measures_only_itself_or")]].map(([v, l]) => `<option value="${v}" ${(d.grid_meter || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
           <span class="hint">${_t("batteries.only_a_battery_that_measures_the")}</span></div>
         <label style="display:flex;gap:6px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="b-backuphouse" ${d.backup_powers_house ? "checked" : ""}>${_t("batteries.its_backup_eps_sockets_power_the")}</label>

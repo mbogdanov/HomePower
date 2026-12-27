@@ -1296,7 +1296,8 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
   out, once their round trip has been measured). Usable is what is above each battery's minimum, or
   above its own backup reserve where that is higher (read from Anker, EcoFlow STREAM and Tesla batteries).
   Paid export, holding for dearer hours, goals that follow your usual use and the overnight charge size leave that reserve out too.
-- **Priority:** lower-priority-number batteries discharge first.
+- **Priority:** when a total power limit does not leave enough for every battery, the one with the lower priority number gets
+  its power first. To keep a battery until the others have run down, use the Reserve role:
 - **Reserve battery:** give a battery the *Reserve* role and it is held back until the everyday batteries have run down.
   Needs control allowed and a battery that supports Hold; solar still charges it.
 - **Zero-import battery:** one battery can be chosen to keep grid import at 0 W whenever nothing else applies to it. Once it
