@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta, timezone, tzinfo
 from statistics import median
 from typing import Any, cast
 
-from .clock import later, local_at
+from .clock import local_at
 
 SLOT = timedelta(minutes=30)
 _START = ("start", "valid_from", "from", "start_time", "hour", "time", "timestamp")
@@ -92,7 +92,7 @@ def parse_rates(attrs: dict[str, Any] | None, tz: tzinfo | None = None) -> list[
                 continue
             if price != price or abs(price) == float("inf"):
                 continue                                  # "nan" / "inf": no price (it would wreck the cheapest-slot ordering)
-            e = e if e is not None and e > s else ends.get(s, later(s, SLOT))
+            e = e if e is not None and e > s else ends.get(s, s + SLOT)
             out.append(Slot(s.astimezone(timezone.utc), e.astimezone(timezone.utc), price))
     # a sensor giving the same half-hours twice (`rates` and `today`/`tomorrow` both): each moment is priced once, the first
     # list's slot kept. Counted twice, the planner booked a half-hour's charging twice over and the battery finished short (#332)

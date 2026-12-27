@@ -661,6 +661,9 @@ def test_what_the_batteries_sell_is_not_solar_left_unused():
     a = MonthArchive()
     a.update(["2026-12"], {}, d.days, 10000.0)
     assert MonthArchive(a.dump()).year("2026", "£")["self_use_pct"] == 70
+    kept = a.dump()
+    odd = MonthArchive({k: {**m, "solar_out_kwh": -5.0} for k, m in kept.items()})          # a damaged figure: never above 100 %
+    assert odd.year("2026", "£")["self_use_pct"] == 100
     a.months["2026-12"].pop("solar_out_kwh")                                    # a month kept before this was counted: as it was
     assert a.year("2026", "£")["self_use_pct"] == 0
 

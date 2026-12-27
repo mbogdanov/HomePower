@@ -823,11 +823,11 @@ def _compute(w: World, show_watched: bool = False) -> Result:
                 and (asked[did].power_w is None or cast(int, asked[did].power_w) >= SOLAR_START_W) and Mode.HOLD in by_id[did].config.caps.supported_modes):
             res.wants[did] = Desired(Mode.HOLD, None, x.target_soc, x.reserve_soc)
     for did, x in res.wants.items():              # said, or it looks as if HomePower does not do what it was told
-        want, why, limits = asked[did], res.reasons[did], by_id[did].config.caps
+        want, limits = asked[did], by_id[did].config.caps
         most = limits.max_charge_w if want.mode is Mode.CHARGE else limits.max_discharge_w
-        if x.mode is not want.mode and why != "export limit":
+        if x.mode is not want.mode:
             res.reasons[did] += " (held: the power limits in Settings leave no room for it)"
-        elif (why == "manual override" or did in entries) and x.power_w is not None and x.power_w < min(most, most if want.power_w is None else want.power_w):
+        elif (res.reasons[did] == "manual override" or did in entries) and x.power_w is not None and x.power_w < min(most, most if want.power_w is None else want.power_w):
             res.reasons[did] += " (less than asked: the power limits in Settings)"
 
     # ---- 6b. a cold battery is charged gently, or held (core/cold.py); never above the charging it offers now. Not charging
