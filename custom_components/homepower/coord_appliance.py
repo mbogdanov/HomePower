@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from .core import appliance as ap
 from .core.advice import delay_value as ap_delay
-from .core.clock import later, local_at
+from .core.clock import local_at
 from .core.rates import to_main_units
 from .coord_base import _LOGGER
 
@@ -66,7 +66,7 @@ class ApplianceMixin:
         now = dt_util.now()
         # the first of those times the run can be finished by (real minutes, as cheapest_start counts them): asked for just before
         # midnight that may be the day after tomorrow's (#920)
-        deadline = next(t for i in range(3) if (t := local_at(now.date() + timedelta(days=i), at, now.tzinfo)) > later(now, timedelta(minutes=minutes)))
+        deadline = next(t for i in range(3) if (t := local_at(now.date() + timedelta(days=i), at, now.tzinfo)).timestamp() > now.timestamp() + minutes * 60)
         rates = self._rates()
         slots, guessed = rates.slots_to(now, deadline) if rates is not None else ([], None)
         start, price = ap.cheapest_start(slots, now, deadline, minutes)

@@ -681,6 +681,30 @@ async def appliances(h):
         coord.apply_settings({**coord.config_entry.options, "rates_entity": "sensor.rate_now2", "export_rates_entity": "sensor.rate_now2"})
         for t in (real_rates(), coord._export_table()):
             assert [s.end.timestamp() - s.start.timestamp() for s in t.slots] == [1800], t.slots
+            assert t.price_at(CP.dt_util.now()) is not None, t.slots               # (and holds the moment it was made in, #924)
+        # an override given then lasts its minutes: it did not end at once, 01:05 the second time round being "before" 01:40 (#924)
+        import custom_components.homepower.coordinator as CC
+        was_cc, CC.dt_util = CC.dt_util, CP.dt_util
+        try:
+            before = dict(coord.overrides)
+            did = coord.adapters[0].config.device_id
+            coord.set_override([did], CC.Desired(CC.Mode.HOLD), 30)
+            t0 = CP.dt_util.now()
+            ahead = lambda m: (t0.astimezone(dtm.timezone.utc) + dtm.timedelta(minutes=m)).astimezone(t0.tzinfo)
+            assert did in coord._active_overrides(t0) and did in coord._active_overrides(ahead(29)), coord.overrides
+            assert did not in coord._active_overrides(ahead(30))
+            coord.overrides.clear()
+            coord.overrides.update(before)
+        finally:
+            CC.dt_util = was_cc
+        # a run "finished by" a time that is an hour off by the clock's second round is not planned into the past
+        CA.dt_util = CP.dt_util
+        try:
+            va = await coord.plan_appliance("switch.dishwasher", 30, "01:45")
+            assert dtm.datetime.fromisoformat(va["by"]).timestamp() >= t0.timestamp() + 1800, va
+            coord.appliances.pop(va["id"])
+        finally:
+            CA.dt_util = was_util
     finally:
         CP.dt_util = was_util
         coord.apply_settings({**coord.config_entry.options, "rates_entity": "", "export_rates_entity": ""})

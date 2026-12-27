@@ -424,7 +424,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
 
     def _active_overrides(self, now: datetime) -> dict[str, Desired]:
         for did, (_, until) in list(self.overrides.items()):
-            if now >= until:
+            if now.timestamp() >= until.timestamp():     # (two times of one zone compare by the clock: in the hour it repeats, too soon)
                 self.overrides.pop(did)
                 self._log(did, "manual override expired")
         return {k: v[0] for k, v in self.overrides.items()}

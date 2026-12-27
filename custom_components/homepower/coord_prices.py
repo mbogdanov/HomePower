@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from homeassistant.util import dt as dt_util
 
@@ -321,8 +321,8 @@ class PricesMixin:
             if not slots:  # a plain price sensor: its state is the price right now
                 try:
                     now = dt_util.now()
-                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
-                    slots = [Slot(lo, later(lo, SLOT), _real(st.state))]
+                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0).astimezone(timezone.utc)   # (as every slot: times of one zone compare by the clock, #924)
+                    slots = [Slot(lo, lo + SLOT, _real(st.state))]
                 except (TypeError, ValueError):
                     pass
             slots = scaled(slots, per_kwh_scale(st.attributes.get("unit_of_measurement")))     # (a price per MWh: per kWh)
@@ -507,8 +507,8 @@ class PricesMixin:
             if not slots:
                 try:
                     now = dt_util.now()
-                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
-                    slots = [Slot(lo, later(lo, SLOT), _real(st.state))]
+                    lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0).astimezone(timezone.utc)   # (as every slot: times of one zone compare by the clock, #924)
+                    slots = [Slot(lo, lo + SLOT, _real(st.state))]
                 except (TypeError, ValueError):
                     pass
             slots = scaled(slots, per_kwh_scale(st.attributes.get("unit_of_measurement")))
