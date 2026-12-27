@@ -567,7 +567,7 @@ Rates in pence/cents or pounds/euros are detected automatically, or you can say 
 
 **Save the battery for peak hours** (optional) holds the batteries during cheap-rate periods so their charge is kept for
 the expensive hours, the zero-import battery's too. It never holds while solar is producing. It is meant for a tariff with one cheap
-rate, where it can save a lot (a battery that panels fill). With half-hourly prices "cheap" is much of the day, and on 130 days of
+rate, where it can save a lot with a battery that panels fill. With half-hourly prices "cheap" is much of the day, and on 130 days of
 real Agile prices it cost a little in most homes tried and more with a large battery and panels: leave it off there.
 
 **Intelligent Octopus extra cheap slots** (optional): pick the Octopus Energy integration's *intelligent dispatching* sensor
