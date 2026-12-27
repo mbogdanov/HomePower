@@ -483,7 +483,7 @@ before the deadline, re-planning every cycle as prices and the charge level chan
   cheapest grid half-hours* for what is still missing. Between solar and grid slots the battery is left to its own control,
   so it can still power the house. At its goal, with nothing clearly cheaper coming before the goal is due, it is held:
   what it gave the house would only be bought back.
-- **Use the solar forecast:** charge less from the grid when tomorrow's forecast (Solcast, Forecast.Solar or Open-Meteo) is good.
+- **Charge less when the coming solar forecast is good** (Solcast, Forecast.Solar, Open-Meteo or your own sensor): less is bought from the grid.
   Worth ticking with solar panels where export pays less than your cheap rate, or nothing, and with half-hourly prices both ways
   (on 100 days of real Agile prices it saved £1 to £22 in every home tried). Where export pays clearly more than the cheap rate
   (7p nights and 15p export, say) leave it off: filling up at night and selling the sun earns more. HomePower compares the prices in
@@ -1386,8 +1386,8 @@ small), so a card has something to show the day it is switched on.
 - **Overnight charge for the next day** (Insights): the charge level that covers the usual use from the end of the cheap
   rate to its next start, less the solar forecast that reaches the batteries, plus a margin (15 % by default) and what the
   batteries lose giving it back (once their round trip has been measured), on top of their lowest level, against the levels the batteries have really reached lately. With monitor-only batteries it is
-  advice for their own app; for batteries HomePower controls, a goal with *Follow usual use* (and *Use the solar
-  forecast*) charges this way, with the same margin. Charging less does not change the energy cycled each day; it keeps
+  advice for their own app; for batteries HomePower controls, a goal with *Work the target out from my usual use* (and
+  *Charge less when the coming solar forecast is good*) charges this way, with the same margin. Charging less does not change the energy cycled each day; it keeps
   less energy sitting in the batteries unused, and fuller cells age faster.
 - **Always-on load** (Insights): the house's use from 01:00 to 05:00 over the last 7 nights (median), split into the
   sockets HomePower knows and what no socket measures, each with a cost per year at the day's average price; the sensor

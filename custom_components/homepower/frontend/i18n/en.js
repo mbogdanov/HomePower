@@ -938,7 +938,7 @@ export default {
  "insights.followed_the_plan": "Followed the plan",
  "insights.followed_the_plan_over_the_slots": "Followed the plan {match_pct}% over the slots it was given one.",
  "insights.following_the_house": "following the house, a few seconds behind",
- "insights.for_batteries_homepower_controls_tick_follow": "For batteries HomePower controls: tick Follow usual use (and Use the solar forecast) on the overnight goal to charge this way.",
+ "insights.for_batteries_homepower_controls_tick_follow": "For batteries HomePower controls: on the overnight goal, tick 'Work the target out from my usual use' (and 'Charge less when the coming solar forecast is good') to charge this way.",
  "insights.for_monitor_only_batteries_homepower_works": "For each monitor-only battery HomePower works out every cycle what it would tell it to do if it could control every battery, and sets that against what the battery really did, at the price of the moment. An estimate to help decide whether to allow control: losses in the battery are left out, and the would-be battery is kept between its lowest charge and full. Negative days saved money.",
  "insights.forecast": "Forecast",
  "insights.forecast_from_by_day_the_total": "Forecast from {p0}: by day, the total first seen that day (what the day was planned with); by hour, the last forecast made before each hour. Today's bar is the solar so far, so it is left out of the percentage. Measured solar is what your batteries report, so panels on a separate inverter are not included.{p1} {csv}",

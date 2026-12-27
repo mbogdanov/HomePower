@@ -460,7 +460,8 @@ p.live.alerts = [];
   p.live.advice.sized = { ...p.live.advice.sized, controlled: true, goal_follows: true, held_kwh: null };
   must("advice: sized, a goal follows usual use", p._adviceCards().includes("A goal follows your usual use"));
   p.live.advice.sized = { ...p.live.advice.sized, goal_follows: false, solar_kwh: null };
-  must("advice: sized, tick the goal's option", p._adviceCards().includes("tick Follow usual use"));
+  { const { default: EN } = await import("../custom_components/homepower/frontend/i18n/en.js"), said = p._adviceCards();      // by the names the goal form gives them (#975)
+    must("advice: sized, tick the goal's options, by their names", ["plan.work_the_target_out_from_my", "plan.charge_less_when_the_coming_solar"].every((k) => EN[k] && said.includes(EN[k].split(" (")[0]))); }
   p.live.advice.sized = { needs: "cheap_hours", levels: null };
   must("advice: sized needs the cheap hours", p._adviceCards().includes("Needs the cheap-rate hours") && p._adviceCards().includes("still being recorded"));
   p.live.advice.sized = { target_pct: null, levels: null };
