@@ -60,6 +60,6 @@ root.getElementById("s-name").value = "Renamed";
 root.querySelector('[data-act="save-schedule"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
 await wait(100);
 const ren = calls.filter((c) => /schedule\/(save|delete)/.test(c.type));
-const renOk = ren.length === 1 && ren[0].was === "s1" && ren[0].schedule.id === "Renamed" && ren[0].new === true;
+const renOk = ren.length === 1 && ren[0].was === "s1" && ren[0].schedule.id === "Renamed" && ren[0].new === true && !("was" in saved);      // (only a rename says it: the server before a restart does not know it)
 console.log(renOk ? "ok   a rename is one save with the old name" : `FAIL a rename sent ${JSON.stringify(ren)}`);
 process.exit(ok && renOk ? 0 : 1);
