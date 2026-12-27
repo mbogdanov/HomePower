@@ -30,6 +30,7 @@ DOMAINS = ("switch", "input_boolean")
 DELAY_DOMAINS = ("number", "input_number")   # an appliance's own delay-start setting (Settings > appliance extras, #262)
 SWITCH_TIMEOUT_S = 20
 NO_ANSWER = "its switch does not answer"
+GUESSED = "by today's prices, until tomorrow's are out"
 OFF_RETRY_S = 60            # a switch that would not go off: tried again at most this often (each try may wait SWITCH_TIMEOUT_S)
 
 
@@ -67,9 +68,9 @@ class ApplianceMixin:
         if deadline <= later(now, timedelta(minutes=minutes)):              # (real minutes, as cheapest_start counts them)
             deadline = local_at(now.date() + timedelta(days=1), at, now.tzinfo)
         rates = self._rates()
-        slots = rates.slots_between(now, deadline) if rates is not None else []
+        slots, guessed = rates.slots_to(now, deadline) if rates is not None else ([], None)
         start, price = ap.cheapest_start(slots, now, deadline, minutes)
-        note = ""
+        note = GUESSED if guessed is not None and price is not None else ""
         if price is None:
             # no prices for the run (a plain "price now" sensor): the cheap-rate hours, where they are known, else now
             if rates is not None and rates.windows:
@@ -174,7 +175,7 @@ class ApplianceMixin:
         moved = False
         for run in waiting:
             by = datetime.fromisoformat(run.by)
-            slots = rates.slots_between(now, by)
+            slots, guessed = rates.slots_to(now, by)
             known = hash(tuple((s.end, s.price) for s in slots[1:]))        # (the first is cut at now: another each cycle)
             before = self._run_prices.get(run.id)
             self._run_prices[run.id] = known
@@ -182,9 +183,15 @@ class ApplianceMixin:
                 continue
             start, price = ap.cheapest_start(slots, now, by, run.minutes)
             cost = None if price is None else round(to_main_units(price, self._unit(rates)), 4)
+            # (planned by the day before's prices, #912: what its time really costs, now that they are out)
+            as_is = ap.run_price(slots, datetime.fromisoformat(run.start), run.minutes)
+            if as_is is not None:
+                was, run.price = (run.price, run.note), round(to_main_units(as_is, self._unit(rates)), 4)
+                run.note = GUESSED if guessed is not None else "" if run.note == GUESSED else run.note
+                moved |= was != (run.price, run.note)
             if cost is None or (run.price is not None and cost >= run.price):
                 continue
-            run.start, run.price, run.note, moved = start.isoformat(), cost, "", True
+            run.start, run.price, run.note, moved = start.isoformat(), cost, GUESSED if guessed is not None else "", True
             self._log("appliance", f"{run.entity_id}: cheaper prices known, its run is now planned from {dt_util.as_local(start):%a %H:%M}")
         return moved
 

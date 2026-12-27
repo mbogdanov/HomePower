@@ -250,6 +250,22 @@ class RateTable:
         return sorted(out, key=lambda x: x.start)         # UTC instants: subtracting two datetimes of one zone ignores a clock change
 
 
+    def slots_to(self, now: datetime, by: datetime) -> tuple[list[Slot], datetime | None]:
+        """`slots_between`, and where the published prices end before `by` (tomorrow's come out in the afternoon) those of the same
+        time of day a day earlier, until they are out: else a night that is cheap every day is not seen before then, and what is due
+        after it is bought by day (#912). Also the moment the estimate begins (None: all known)."""
+        slots, tz = self.slots_between(now, by), now.tzinfo
+        if not slots or len(self.slots) < 3 or slots[-1].end >= by.astimezone(timezone.utc):
+            return slots, None
+        end = since = slots[-1].end
+        for s in sorted(self.slots, key=lambda x: x.start):
+            a, b = ((t.astimezone(tz) + timedelta(days=1)).astimezone(timezone.utc) for t in (s.start, s.end))      # (the same time by the clock)
+            if (c := Slot(a, b, s.price).clipped(end, by.astimezone(timezone.utc)) if b > a else None) is not None:
+                slots.append(c)
+                end = c.end
+        return slots, since if end > since else None
+
+
 def per_kwh_scale(unit: Any) -> float:
     """What turns a price sensor's figures into prices per kWh: a price per MWh (Nord Pool and the like can be set up to
     give EUR/MWh) is a thousandth of that a kWh; anything else is taken as it is."""

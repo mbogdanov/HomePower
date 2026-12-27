@@ -475,7 +475,9 @@ EcoFlow batteries are listed if they report a schedule the same way, but only th
 ## Goals
 
 A goal is "be at 90% by 07:00". HomePower works out how much energy is missing and charges in the **cheapest half-hours**
-before the deadline, re-planning every cycle as prices and the charge level change.
+before the deadline, re-planning every cycle as prices and the charge level change. Where tomorrow's prices are not out yet
+(Agile and Nord Pool publish them in the afternoon), it goes by today's at the same times until they are, so a cheap night is
+waited for instead of charging at the cheapest hour of the day; the Plan tab says so.
 
 - **Days** the deadline applies to, which batteries, and an optional cap on charging power.
 - **Charge from:** *grid* (cheapest half-hours), *solar only* (surplus, nothing from the grid), or *solar first, then the
@@ -511,7 +513,7 @@ timeline of what each battery will do.
 dryer on a smart plug, say), how long it runs and when it must be finished. HomePower finds the cheapest run of that length
 before then from the prices, switches it on at the start and, if ticked, off at the end. The runs are listed with their
 start, average price and state, and can be cancelled. A run still waiting is planned again when new prices are known (tomorrow's
-are usually published in the afternoon) and moves if they make it cheaper. With no prices for those hours (a plain "price now" sensor) it goes
+are usually published in the afternoon; until then today's at the same times are taken) and moves if they make it cheaper. With no prices for those hours (a plain "price now" sensor) it goes
 in the cheap-rate hours where they are known, and otherwise starts at once. A run left on at the end simply finishes. If the switch will
 not go off (at the end, or when cancelled), the run shows **switching off** and HomePower tries again each minute until it
 does, giving up 12 hours after the deadline. The appliance must start by itself when its power comes on.

@@ -520,6 +520,44 @@ def test_naive_rate_timestamps_do_not_break_comparisons():
     RateTable(parse_rates(naive)).slots_between(NOW, NOW + timedelta(hours=1))      # must not raise
 
 
+def test_a_goal_waits_for_a_night_whose_prices_are_not_out_yet():
+    """09:00, prices known to midnight: 0.17 at 13:00 is the cheapest of them, but last night was 0.10 (#912)."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/London")
+    day = datetime(2026, 12, 3, tzinfo=tz)
+
+    def price(t):
+        h = t.astimezone(tz).hour
+        return .10 if h < 6 else .17 if h == 13 else .25
+
+    def table(hours, start=day):
+        return RateTable([Slot(start + timedelta(minutes=30 * i), start + timedelta(minutes=30 * i + 30), price(start + timedelta(minutes=30 * i)))
+                          for i in range(hours * 2)])
+    now, by = day.replace(hour=9), day.replace(hour=7) + timedelta(days=1)
+    slots, since = table(24).slots_to(now, by)
+    assert since == day + timedelta(days=1) and slots[-1].end == by and all(a.end == b.start for a, b in zip(slots, slots[1:]))
+    assert [s.price for s in slots if s.start >= since] == [.10] * 12 + [.25] * 2
+    assert table(48).slots_to(now, by) == (table(48).slots_between(now, by), None)                     # all known
+    assert RateTable([Slot(now, now + timedelta(minutes=30), .2)]).slots_to(now, by)[1] is None          # a price-now sensor: nothing to go by
+    assert table(4).slots_to(now, by) == ([], None)                                                     # no price ahead: none made up
+    late = table(15, now)                                                                              # only what is to come, no last night in it
+    assert late.slots_to(now, by)[1] is None and late.slots_to(now, by)[0][-1].end == day + timedelta(days=1)
+    # Agile: known to 23:00, and nothing said of 23:00 to midnight; clocks going back: the same times by the clock
+    agile = table(23).slots_to(now, by)[0]
+    assert not any(s.start <= day.replace(hour=23) < s.end for s in agile) and agile[-1].end == by
+    back = datetime(2026, 10, 24, tzinfo=tz)
+    got = table(24, back).slots_to(back.replace(hour=9), back.replace(hour=7) + timedelta(days=1))[0]
+    assert [s for s in got if s.start.astimezone(tz).hour == 6 and s.start.astimezone(tz).day == 25][0].price == .25
+
+    def goal(rates, at):
+        d = DevIn(DeviceConfig("a", "a", "x", Capabilities(10000, 3000, 3000, 10, frozenset(Mode), True), extra={}), Actual(online=True, soc=50), controllable=True)
+        return compute(World(now=at, devices=[d], rates=rates, goals=[Goal("g", frozenset(), 90, time(7))], settings=Settings(), grid_w=300.0))
+    r = goal(table(24), day.replace(hour=13))
+    assert "a" not in r.wants or r.wants["a"].mode is not Mode.CHARGE
+    assert any("no prices from 00:00 yet" in n for n in r.notes), r.notes
+    assert goal(table(48), day.replace(hour=13) + timedelta(hours=12)).wants["a"].mode is Mode.CHARGE              # the night itself
+
+
 def test_what_is_sent_is_said_in_words():
     from core.reconcile import Diff, in_words
     d = [Diff("mode", Mode.HOLD, Mode.DISCHARGE), Diff("power_w", 904, 703), Diff("target_soc", 90, 80), Diff("mode", Mode.AUTO, "hold / charge")]

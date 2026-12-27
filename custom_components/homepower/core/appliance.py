@@ -34,6 +34,18 @@ class Run:
         return asdict(self)
 
 
+def run_price(known: list[Slot], start: datetime, minutes: int) -> float | None:
+    """The average price of a run started then; None without prices for all of it."""
+    t, run = start.astimezone(timezone.utc), timedelta(minutes=minutes)
+    end, cost, covered = t + run, 0.0, timedelta()
+    for s in known:
+        a, b = max(s.start, t), min(s.end, end)
+        if b > a:
+            cost += s.price * (b - a).total_seconds()
+            covered += b - a
+    return cost / run.total_seconds() if covered >= run - timedelta(seconds=1) else None
+
+
 def cheapest_start(slots: list[Slot], now: datetime, by: datetime, minutes: int) -> tuple[datetime, float | None]:
     """The start (now, or a slot's edge) of the cheapest `minutes`-long run ending by `by`, and its average price. With no
     prices for part of a run that run is not considered; with no prices at all, now. Worked out in real time (UTC): on the
@@ -50,16 +62,9 @@ def cheapest_start(slots: list[Slot], now: datetime, by: datetime, minutes: int)
     starts = sorted({now} | {t for t in edges if now < t <= by - run})
     best: tuple[float, datetime] | None = None
     for t in starts:
-        end, cost, covered = t + run, 0.0, timedelta()
-        for s in known:
-            a, b = max(s.start, t), min(s.end, end)
-            if b > a:
-                cost += s.price * (b - a).total_seconds()
-                covered += b - a
-        if covered >= run - timedelta(seconds=1):
-            avg = cost / run.total_seconds()
-            if best is None or avg < best[0] - 1e-9:
-                best = (avg, t)
+        avg = run_price(known, t, minutes)
+        if avg is not None and (best is None or avg < best[0] - 1e-9):
+            best = (avg, t)
     if best is None:
         return now.astimezone(tz), None
     return best[1].astimezone(tz), round(best[0], 4)

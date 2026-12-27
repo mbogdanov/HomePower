@@ -621,7 +621,7 @@ async def appliances(h):
     assert (r12.start, r12.price) == (at(2), 0.25), r12
     n_calls = len(calls)
     for prices, want in (((0.3, 0.3, 0.25, 0.3), (at(2), 0.25)), ((0.3, 0.3, 0.25, 0.3, 0.3, 0.1, 0.3), (at(5), 0.1)),
-                         ((0.3, 0.3, 0.25, 0.3, 0.3, 0.2, 0.3), (at(5), 0.1))):
+                         ((0.3, 0.3, 0.25, 0.3, 0.3, 0.2, 0.3), (at(5), 0.2))):              # (its time costs more now, still the cheapest: #912)
         table(*prices)
         await coord._run_appliances(now)
         assert (r12.start, r12.price) == want and len(calls) == n_calls, (prices, r12)
@@ -632,6 +632,25 @@ async def appliances(h):
     await coord._run_appliances(now)
     assert (r12.start, r12.state) == (at(5), "waiting")
     await coord.cancel_appliance(r12.id)
+    # prices known for two hours more only: the rest by those of a day earlier, said so, and put right once they are out (#912)
+    def known(first, prices):
+        t = RateTable([Slot(lo + dtm.timedelta(minutes=30 * (first + i)), lo + dtm.timedelta(minutes=30 * (first + i + 1)), p) for i, p in enumerate(prices)])
+        coord._rates = lambda: t
+    known(-48, [0.3] * 8 + [0.1] + [0.3] * 41 + [0.25, 0.3])           # the day before, four hours on from now: 0.1
+    r13 = coord.appliances[(await coord.plan_appliance("switch.dishwasher", 30, (lo + dtm.timedelta(hours=6)).strftime("%H:%M")))["id"]]
+    assert (r13.start, r13.price, r13.note) == (at(8), 0.1, "by today's prices, until tomorrow's are out"), r13
+    await coord._run_appliances(now)
+    assert (r13.start, r13.price) == (at(8), 0.1) and r13.note, r13
+    known(0, [0.3, 0.3, 0.25, 0.3] + [0.4] * 8)                         # out: that time is dear after all
+    await coord._run_appliances(now)
+    assert (r13.start, r13.price, r13.note) == (at(2), 0.25, ""), r13
+    await coord.cancel_appliance(r13.id)
+    known(-48, [0.3] * 8 + [0.1] + [0.3] * 43)
+    r14 = coord.appliances[(await coord.plan_appliance("switch.dishwasher", 30, (lo + dtm.timedelta(hours=6)).strftime("%H:%M")))["id"]]
+    known(0, [0.3] * 8 + [0.12] + [0.3] * 3)                            # out, and that time is the cheapest: kept, at its real price
+    await coord._run_appliances(now)
+    assert (r14.start, r14.price, r14.note) == (at(8), 0.12, ""), r14
+    await coord.cancel_appliance(r14.id)
     coord._rates = real_rates
     # left on at the end: the run is over without touching the switch
     v6 = await coord.plan_appliance("switch.dishwasher", 30, (now + dtm.timedelta(hours=3)).strftime("%H:%M"), switch_off=False)

@@ -295,7 +295,10 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
 
             needs = [Need(d.config.device_id, soc_for_plan(d), d.config.caps.capacity_wh, d.config.caps.max_charge_w, tgt(d),
                           not d.config.caps.power_control, w.efficiency.get(d.config.device_id)) for d in devs]
-            slots = w.rates.slots_between(w.now, deadline)
+            slots, guessed = w.rates.slots_to(w.now, deadline)
+            if guessed is not None:
+                res.notes.append(f"goal '{g.id}': no prices from {guessed.astimezone(w.now.tzinfo):%H:%M} yet: it goes by those of the same "
+                                 "hours a day earlier until they are out")
             if not slots:
                 res.notes.append(f"goal '{g.id}': no price data before {deadline:%H:%M}")
                 if g.source == "grid":

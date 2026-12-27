@@ -34,6 +34,11 @@ def test_a_run_not_a_whole_number_of_slots_may_be_cheapest_ending_on_an_edge():
     assert start == T0.replace(hour=20, minute=35) and price == round((25 * 0.30 + 20 * 0.05) / 45, 4)
 
 
+def test_what_a_run_costs_at_a_time():
+    known = slots([.3, .1, .2])
+    assert ap.run_price(known, known[1].start, 60) == pytest.approx(.15) and ap.run_price(known, known[1].start, 90) is None
+
+
 def test_no_prices_and_no_time():
     assert cheapest_start([], T0, T0 + timedelta(hours=5), 60) == (T0, None)
     with pytest.raises(ValueError):
