@@ -978,8 +978,8 @@ registers and the Wi-Fi strength are made too but switched off. Power is left un
 seconds; the registers keep their last value. The settings (and the token) are kept in HomePower's own storage, never in
 backups or diagnostics (which leave out its serial and address too).
 
-HomePower can use its power as the grid reading: **A meter reader added on the IHD tab** in Settings > Where the grid
-reading comes from (after the Glow display; an order saved before it existed gets it after the Glow, or last but the
+HomePower can use its power as the grid reading: **A meter reader added on the IHD tab** in Settings > Grid
+meter (after the Glow display; an order saved before it existed gets it after the Glow, or last but the
 cloud figure without one). Only the P1 meter is read so far (not HomeWizard's sockets or kWh meters).
 
 ### Octopus Home Mini
