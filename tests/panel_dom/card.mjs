@@ -22,6 +22,7 @@ must("shows charge, flow and runtime", /62%/.test(html) && /Discharging 400 W/.t
 must("the capacity has its unit", /stored of 10\.0 kWh/.test(html), html.slice(0, 300));
 must("battery names are escaped", html.includes("&lt;b&gt;Garage") && !html.includes("<b>Garage"));
 must("an offline battery with no charge draws a dash", /–/.test(html));
+must("the batteries' bars share one set of columns, so they line up (#958)", /\.bats\{[^}]*grid-template-columns:/.test(html) && /\.bat\{[^}]*grid-column:1\/-1[^}]*grid-template-columns:subgrid/.test(html));
 const marker = el.shadowRoot.querySelector("ha-card, .top"); marker.setAttribute("data-mark", "1");
 el.hass = { states: { ...states, "light.x": { entity_id: "light.x", state: "off", last_updated: "b", attributes: {} } } };   // an unrelated entity changed
 must("an unrelated state change does not redraw", el.shadowRoot.querySelector("[data-mark]") !== null);
