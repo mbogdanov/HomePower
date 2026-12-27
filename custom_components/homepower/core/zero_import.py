@@ -7,6 +7,8 @@ charging causes import, the same formula winds the charge rate back down.
 """
 from __future__ import annotations
 
+from typing import cast
+
 from .models import Capabilities, Desired, Mode
 
 
@@ -20,6 +22,7 @@ def setpoint(
     deadband_w: int = 50,
     min_w: int = 30,
     other_discharge_w: float = 0.0,
+    start_w: int = 60,
 ) -> int:
     """Signed target (+discharge / -charge) in W.
 
@@ -29,17 +32,19 @@ def setpoint(
                           (e.g. cheap-rate schedule), so it must not be chased.
     other_discharge_w   : power other batteries are giving. What of it goes out to the grid is not spare solar: charging
                           with it would only move energy from one battery to another, losing some on the way (#707).
-    min_w is a dead zone around 0 so the battery doesn't flip charge<->discharge on noise;
+    min_w is a dead zone around 0 so the battery doesn't flip charge<->discharge on noise; one that is held (or turns round)
+    starts only at start_w: a meter some 30 W out started and stopped it over a hundred times a day (#930);
     deadband_w stops small load changes from re-sending setpoints.
     """
     raw = own_net_discharge_w + grid_import_w - other_charge_w
     if raw < 0:
         raw = min(0.0, raw + max(0.0, other_discharge_w))
     raw = max(-float(max_charge_w), min(raw, float(max_discharge_w)))
-    if abs(raw) < min_w:
+    going = bool(current_set_w) and (raw > 0) == (cast(int, current_set_w) > 0)
+    if abs(raw) < (min_w if going else start_w):
         return 0
-    if current_set_w and (raw > 0) == (current_set_w > 0) and abs(raw - current_set_w) < deadband_w:
-        return current_set_w
+    if going and abs(raw - cast(int, current_set_w)) < deadband_w:
+        return cast(int, current_set_w)
     return int(round(raw))
 
 

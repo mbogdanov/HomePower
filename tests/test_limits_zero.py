@@ -144,3 +144,13 @@ def test_a_battery_that_picks_its_own_rate_needs_room_for_all_of_it():
     assert apply_totals(items, 2000, None)["a"].mode is Mode.CHARGE
     other = {**items, "b": (Desired(Mode.CHARGE, 1000), Capabilities(10000, 3000, 3000, 10), 2)}
     assert apply_totals(other, 2500, None)["b"].power_w == 500      # what is left after all 2000 W of the first
+
+
+def test_a_held_zero_import_battery_starts_only_with_a_little_more_than_it_stops_at():
+    """#930: a meter some 30 W out started and stopped it over a hundred times a day."""
+    assert setpoint(45, 0, 0, **K) == 0 and setpoint(-45, 0, 0, **K) == 0
+    assert setpoint(60, 0, 0, **K) == 60 and setpoint(-60, 0, 0, **K) == -60
+    assert setpoint(-15, 60, 0, current_set_w=60, **K) == 60                 # going: on down to 30 W
+    assert setpoint(-35, 60, 0, current_set_w=60, **K) == 0
+    assert setpoint(-105, 60, 0, current_set_w=60, **K) == 0                 # turning round: as from a stop
+    assert setpoint(-120, 60, 0, current_set_w=60, **K) == -60
