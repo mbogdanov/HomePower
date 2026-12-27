@@ -1642,7 +1642,7 @@ battery. It has not been tested against a live EcoFlow account.
 |---|---|
 | **Add a battery** | Name and model, then how to reach it: an address and port (Anker, EcoFlow local; *reverse sign* for a battery whose charge and discharge are the wrong way round), EcoFlow region and developer keys then the battery, a unit ID and register map (generic Modbus), the battery's own connection fields (address, port, unit ID, model, login, MQTT device id: AlphaESS, APsystems, FoxESS, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis, SolaX, Sungrow, Sunsynk / Deye, Victron, Zendure), or the Home Assistant entities to use (Tesla Powerwall, GoodWe, Anker Solarbank 2 / 3, Zendure through Zendure-HA, EcoFlow through EcoFlow-Cloud, or any other). Then capacity, highest charge and discharge power, lowest charge, and whether HomePower may control it |
 | **Allow / stop control** | Whether HomePower sends commands to a battery |
-| **Add / change / remove a schedule** | Name, batteries, mode, start and end time or all day, power, stop level, days, a condition entity, where charging comes from (grid, solar, both), and enabled |
+| **Add / change / remove a schedule** | Name, batteries, mode, start and end time, power, stop level, days, a condition entity (with the times, or instead of them), where charging comes from (grid, solar, both), and enabled |
 | **Add / remove a goal** | Name, batteries, the charge level and time to reach it, days, and whether to use less grid energy when solar is forecast |
 
 **Settings (limits, tariff, forecast, backup)**
@@ -1656,6 +1656,7 @@ battery. It has not been tested against a live EcoFlow account.
 | Rates entity | A sensor or event with your prices (every entity box takes an entity's id, such as sensor.grid_power, picked from the list: other text is refused when saving, naming the box) |
 | Find cheap hours automatically | Work them out from the price history |
 | Standard and cheap price, cheap start and end | Your own two-rate tariff, without a rates entity |
+| Peak rate; peak hours | The third, dearest price of a tariff such as Flux, and when it applies (16:00-19:00) |
 | Solar forecast sensor; share of it to use (%) | What goals may count on (100 = as forecast) |
 | Backup reserve (%) | The charge kept for power cuts in backup mode |
 | Storm entity | While it is on, backup mode is on |
@@ -1666,13 +1667,16 @@ battery. It has not been tested against a live EcoFlow account.
 
 | Field | Meaning |
 |---|---|
-| Export price or export rates entity | What exporting pays |
+| Export price; in the peak hours; in the cheap hours; export price sensor | What exporting pays: one price, others for those hours, or a sensor with prices |
 | Discharge to export | Export stored energy when it pays more than buying it back |
 | Keep at least (%) | Charge never exported |
 | Hold for dearer hours | Keep stored energy for dearer half-hours later |
 | Wear cost per kWh | Counted against trading |
 | Grid event entities | Saving sessions or similar |
 | Charge before an event (%) | The level to reach before one starts |
+| Below-zero prices | Charge every battery to full while you are paid to import, and soak up spare solar while exporting would cost money |
+| Intelligent Octopus: dispatching sensor | The Octopus Energy integration's: its extra slots count as cheap, and the batteries are held while one runs |
+| Carbon (%); carbon forecast sensor; ask the National Grid ESO | How far goals choose their half-hours by the grid's carbon rather than by price, and where its forecast comes from |
 
 ## Entities, services and card
 
