@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from math import ceil
 from statistics import median
-from typing import Any
+from typing import Any, cast
 
 from .energy import finite, is_day
 
@@ -650,6 +650,14 @@ class RunLog:
             del self.runs[ent]
         for ent in [e for e in self._live if e not in entities]:
             del self._live[ent]
+
+    def move(self, old: str, new: str) -> bool:
+        """A sensor renamed: its runs go by its new id. True when it had any."""
+        had = False
+        for table in cast("tuple[dict[str, Any], ...]", (self.runs, self._live)):
+            if old in table:
+                table[new], had = table.pop(old), True
+        return had
 
     def _close(self, ent: str, live: _Live, end: str) -> None:
         if live.kwh >= 0.02:
