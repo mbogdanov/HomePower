@@ -403,10 +403,10 @@ class ReportsMixin:
     def preview_view(self, hours: int = 24) -> dict[str, Any]:
         now = dt_util.now()
         ids = [a.config.device_id for a in self.adapters]
-        kw = dict(condition_ok=self._condition_ok, away=self.away)
         cfgs = {a.config.device_id: self._effective_config(a.config) for a in self.adapters}
-        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs,
-                             does=lambda did, e: carries_out(cfgs[did].caps, self._has_solar(cfgs[did]), e), **kw)
+        kw = dict(condition_ok=self._condition_ok, away=self.away,
+                  does=lambda did, e: carries_out(cfgs[did].caps, self._has_solar(cfgs[did]), e))
+        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, **kw)
         unit = self._unit(self._rates())
         return {
             "segments": {d: [{"start": s.start.isoformat(), "end": s.end.isoformat(), "mode": s.mode,

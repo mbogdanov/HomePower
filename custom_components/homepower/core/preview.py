@@ -89,11 +89,22 @@ def preview(
     return out
 
 
+def _asks(e: ScheduleEntry) -> tuple[Any, ...]:
+    """What a schedule asks of a battery, to tell whether two ask for the same (#948)."""
+    want = e.desired
+    if want.mode not in (Mode.CHARGE, Mode.DISCHARGE):
+        return (want.mode,)
+    power = (None, e.total_power_w) if e.total_power_w else (want.power_w, None)
+    return (want.mode, *power, *((want.target_soc, e.source) if want.mode is Mode.CHARGE else (want.reserve_soc,)))
+
+
 def find_conflicts(
     schedules: list[ScheduleEntry], device_ids: list[str], start: datetime, hours: int = 48, step_min: int = 15,
     condition_ok: Callable[[str], bool] | None = None, away: bool = False,
+    does: Callable[[str, ScheduleEntry], bool] | None = None,
 ) -> list[dict[str, Any]]:
-    """Times where two enabled schedules tie for the top priority but ask for different things."""
+    """Times where two enabled schedules tie for the top priority but ask for different things. `does`: as for preview();
+    one the battery cannot do still clashes with one it can (the first of them wins, and may leave it alone)."""
     found: dict[tuple[Any, ...], dict[str, Any]] = {}
     for t, nxt in _steps(start, hours, step_min, _cuts(schedules, start, hours)):
         on = [e for e in schedules if e.on(t)]
@@ -109,7 +120,7 @@ def find_conflicts(
                 continue
             top = max((e.priority, e.on_date is not None) for e in hits)
             tied = [e for e in hits if (e.priority, e.on_date is not None) == top]
-            if len({(e.desired.mode, e.desired.power_w) for e in tied}) > 1:
+            if len({_asks(e) if does is None or does(did, e) else None for e in tied}) > 1:
                 ids = tuple(sorted(e.id for e in tied))
                 key = (did, ids)
                 if key in found and found[key]["end"] == t:

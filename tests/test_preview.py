@@ -63,3 +63,24 @@ def test_the_look_ahead_shows_only_what_each_battery_will_be_told():
         assert shown == res.reasons.get("a", "").startswith("schedule 's'"), (e.desired.mode, e.source, sorted(modes), caps.power_control, solar, res)
         told.add(shown)
     assert told == {True, False} and preview([e], ["a"], now, hours=1)["a"]
+
+
+def test_a_clash_is_two_schedules_asking_for_different_things():
+    """#948: where the charge comes from, the level to stop at and a shared power count too; what nobody is told does not."""
+    now = datetime(2026, 12, 23, 1)
+
+    def clash(a, b, does=None):
+        def made(i, mode=Mode.CHARGE, power=1000, target=None, reserve=None, **kw):
+            return ScheduleEntry(id=i, device_ids=frozenset(), start=time(2), end=time(3), desired=Desired(mode, power, target, reserve), **kw)
+        return bool(find_conflicts([made("s", **a), made("t", **b)], ["a"], now, hours=12, does=does))
+
+    assert not clash({}, {})
+    assert clash({}, {"source": "solar"})
+    assert clash({"target": 60}, {"target": 90})
+    assert clash({"total_power_w": 3000}, {"total_power_w": 2000})
+    assert not clash({"total_power_w": 3000, "power": 500}, {"total_power_w": 3000})          # (shared: its own power is not used)
+    assert clash({"mode": Mode.DISCHARGE, "reserve": 10}, {"mode": Mode.DISCHARGE, "reserve": 40})
+    assert not clash({"mode": Mode.HOLD, "power": 500}, {"mode": Mode.HOLD, "target": 60})     # (Hold has neither)
+    never, only_hold = (lambda did, e: False), (lambda did, e: e.desired.mode is Mode.HOLD)
+    assert not clash({}, {"mode": Mode.HOLD}, never)
+    assert clash({}, {"mode": Mode.HOLD}, only_hold)                                          # (the first wins: it may do nothing)
