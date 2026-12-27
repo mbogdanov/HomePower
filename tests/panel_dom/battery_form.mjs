@@ -167,4 +167,22 @@ must("the scale fits what is left", top() !== full, `${full} -> ${top()}`);
 must("the choice is remembered", localStorage.getItem("homepower.hidden").includes("power"));
 click();
 must("a second click shows it again", lines() === 2 && top() === full);
+// a battery that can only be read: nothing to allow or test (#944)
+{
+  const cat = el._cat, one = cat.profiles.find((p) => el._spec(p.id).modes.length === 1), many = cat.profiles.find((p) => el._spec(p.id).modes.length > 1);
+  const open = (p) => el._batteryModal({ device_id: "x", name: "X", kind: p.id, capacity_wh: 4000, max_charge_w: 2000, max_discharge_w: 2000, min_soc: 10, priority: 0, control_enabled: true, connection: {}, entities: {}, mode_map: {} });
+  open(many); must("control can be allowed where there is any", !root.getElementById("b-ctlbox").hidden && el._collectBattery("x").control_enabled === true);
+  open(one); must("not for one that is read only, and it is saved so", root.getElementById("b-ctlbox").hidden && el._collectBattery("x").control_enabled === false);
+  el._closeModal();
+  const d = el.data.devices[0], was = { ...d };
+  const has = (tab, act) => { el.tab = tab; el._lastHtml = null; el._render(); return !!root.querySelector(`[data-act="${act}"][data-id="${d.device_id}"]`); };
+  el._diag = { devices: { [d.device_id]: { name: "X", online: true, link: "online", driver: "entities", control_enabled: false } } };
+  const seen = [];
+  for (const [modes, on] of [[["auto", "hold"], false], [["auto"], false], [["auto"], true]]) {
+    Object.assign(d, { supported_modes: modes, control_enabled: on });
+    seen.push(`${has("inverters", "toggle-control")} ${has("diagnostics", "test-control")}`);
+  }
+  Object.assign(d, was);
+  must("no Allow control or Test control for it; one already allowed can be stopped", seen.join() === "true true,false false,true false", seen.join());
+}
 process.exit(failures ? 1 : 0);

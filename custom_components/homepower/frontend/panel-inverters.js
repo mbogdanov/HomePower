@@ -16,7 +16,7 @@ export default (U) => {
         <div class="nm"><span class="dot" style="background:${this._color(i)}"></span>${esc(d.name)} ${this._socketIcon((this.live.devices || {})[d.device_id])}${this._linkChip(r)}</div>
         <div class="sub" style="font-size:13px;color:var(--secondary-text-color);margin-top:4px">${d.max_discharge_w > 0 ? _t("batteries.modes_in_out_min_soc", { p0: esc(this._profile(d.kind).label), p1: (d.supported_modes || []).map((m) => (MODES[m] || {}).label).join(", "), p2: fmtKwh(d.capacity_wh), p3: fmtW(d.max_charge_w), p4: fmtW(d.max_discharge_w), min_soc: d.min_soc }) : _t("batteries.modes_in_min_soc", { p0: esc(this._profile(d.kind).label), p1: (d.supported_modes || []).map((m) => (MODES[m] || {}).label).join(", "), p2: fmtKwh(d.capacity_wh), p3: fmtW(d.max_charge_w), min_soc: d.min_soc })}</div>${this._packsSummary(d, r.lv || {})}</div></div>${this._reserveBlock(d, r.soc)}
         <div style="margin-top:12px;display:flex;gap:8px;align-items:center"><button class="btn sm" title="${_t("batteries.move_earlier")}" data-act="move-battery" data-dir="-1" data-id="${esc(d.device_id)}" ${i === 0 ? "disabled" : ""}><ha-icon icon="mdi:arrow-left" style="--mdc-icon-size:16px"></ha-icon></button><button class="btn sm" title="${_t("batteries.move_later")}" data-act="move-battery" data-dir="1" data-id="${esc(d.device_id)}" ${i === this.data.devices.length - 1 ? "disabled" : ""}><ha-icon icon="mdi:arrow-right" style="--mdc-icon-size:16px"></ha-icon></button><button class="btn sm" title="${_t("batteries.all_settings_and_readings")}" data-act="battery-details" data-id="${esc(d.device_id)}"><ha-icon icon="mdi:cog" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.details")}</button><button class="btn sm" data-act="edit-battery" data-id="${esc(d.device_id)}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.edit")}</button>
-          <button class="btn sm" data-act="toggle-control" data-id="${esc(d.device_id)}" data-on="${d.control_enabled === false ? 1 : 0}">${d.control_enabled === false ? _t("batteries.allow_control") : _t("batteries.stop_control_monitor_only")}</button></div>${this._trialBlock(d)}</div>`;
+          ${d.control_enabled === false && (d.supported_modes || []).length === 1 ? "" : `<button class="btn sm" data-act="toggle-control" data-id="${esc(d.device_id)}" data-on="${d.control_enabled === false ? 1 : 0}">${d.control_enabled === false ? _t("batteries.allow_control") : _t("batteries.stop_control_monitor_only")}</button>`}</div>${this._trialBlock(d)}</div>`;
     }).join("");
     return head + `<div class="grid g-cards">${cards}</div>`;
   },
@@ -140,8 +140,8 @@ export default (U) => {
         <div class="f"><label>${_t("batteries.solar_panels_attached_to_this_battery")}</label><select id="b-solar">${[["auto", _t("batteries.detect_automatically")], ["yes", _t("batteries.yes")], ["no", _t("batteries.no")]].map(([v, l]) => `<option value="${v}" ${(d.solar || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="hint">${_t("batteries.solar_no_x1_hint")}</span></div>
         <div class="f"><label>${_t("batteries.role")}</label><select id="b-role"><option value="normal" ${d.role !== "reserve" ? "selected" : ""}>${_t("batteries.everyday_used_whenever_the_house_needs")}</option><option value="reserve" ${d.role === "reserve" ? "selected" : ""}>${_t("batteries.reserve_held_back_until_the_other")}</option></select>
           <span class="hint">${_t("batteries.a_reserve_battery_needs_control_allowed")}</span></div></details>
-      <h3>${_t("batteries.4_control")}</h3>
-      <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="b-control" ${d.control_enabled ? "checked" : ""} style="margin-top:3px"><span>${_t("batteries.let_homepower_send_commands_to_this")}</span></label>
+      <div id="b-ctlbox"><h3>${_t("batteries.4_control")}</h3>
+      <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="b-control" ${d.control_enabled ? "checked" : ""} style="margin-top:3px"><span>${_t("batteries.let_homepower_send_commands_to_this")}</span></label></div>
       <div class="err" id="m-err"></div>
       <div class="foot">${isNew ? "<span></span>" : `<button class="btn danger" data-act="del-battery" data-id="${esc(d.device_id)}"><ha-icon icon="mdi:delete" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.remove")}</button>`}
         <div class="r"><button class="btn" data-act="close">${_t("batteries.cancel")}</button><button class="btn pri" data-act="save-battery" data-id="${isNew ? "" : esc(d.device_id)}">${_t("batteries.save")}</button></div></div>
@@ -162,6 +162,7 @@ export default (U) => {
       ${vend ? `<details><summary>${_t("batteries.regions_setup_notes")}</summary><p>${esc(vend)}</p></details>` : ""}</div>`;
     r.getElementById("b-test").innerHTML = "";
     r.getElementById("b-heatbox").hidden = prof.driver !== "anker_modbus";      // (only an Anker heats itself when asked, #689)
+    r.getElementById("b-ctlbox").hidden = (spec.modes || []).length < 2;        // (read only: nothing to allow, #944)
     const box = r.getElementById("b-conn");
     const help = spec.setup_help ? `<p class="hint" style="font-size:13px;color:var(--secondary-text-color);margin:0 0 6px">${esc(spec.setup_help)}</p>` : "";
     if (prof.driver === "anker_modbus") {
@@ -258,7 +259,7 @@ export default (U) => {
       device_id: origId || slug(name) || "battery_" + Date.now().toString(36),
       name, kind: pid,
       capacity_wh: v("b-cap"), max_charge_w: v("b-mc"), max_discharge_w: v("b-md"), min_soc: v("b-min"), priority: v("b-prio"), role: (r.getElementById("b-role") || {}).value || "normal", solar: (r.getElementById("b-solar") || {}).value || "auto", grid_meter: (r.getElementById("b-gridmeter") || {}).value || "auto", backup_powers_house: !!(r.getElementById("b-backuphouse") || {}).checked, self_heats: prof.driver === "anker_modbus" && !!(r.getElementById("b-selfheats") || {}).checked,
-      control_enabled: !!(r.getElementById("b-control") || {}).checked,
+      control_enabled: !!(r.getElementById("b-control") || {}).checked && !(r.getElementById("b-ctlbox") || {}).hidden,
     };
     if (prof.driver === "entities" || spec.form === "entities") {
       out.invert_power = !!(r.getElementById("b-invchk") || {}).checked;

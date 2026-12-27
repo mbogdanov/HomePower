@@ -119,6 +119,12 @@ async def main():
         res = await coord.test_control("solis")
         assert not res["ok"] and res["steps"][-1]["name"] == "something to try" and "no Hold" in res["steps"][-1]["detail"] and not inv.sent, res
         assert "solis" not in coord.testing
+
+        # one that can only be read (EcoFlow through EcoFlow-Cloud): said, whatever is allowed, and nothing sent (#944)
+        await mgr.save_device({"device_id": "delta", "name": "Delta", "kind": "ecoflow_cloud_delta_pro_3", "capacity_wh": 4000, "max_charge_w": 2000,
+                               "max_discharge_w": 2000, "control_enabled": True, "entities": {"soc": "sensor.soc"}})
+        res = await coord.test_control("delta")
+        assert not res["ok"] and len(res["steps"]) == 1 and "read only" in res["steps"][0]["detail"] and not inv.sent, res
     finally:
         C.asyncio = real
         await h.stop()

@@ -1068,6 +1068,9 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
 
         caps = a.config.caps
         allowed = bool(a.config.extra.get("control_enabled", True))
+        if len(caps.supported_modes) < 2:
+            step("control allowed", False, "this battery is read only: there is nothing for HomePower to tell it")
+            return {"ok": False, "steps": steps}
         if not step("control allowed", allowed, "" if allowed else "turn on 'Let HomePower send commands' for this battery first"):
             return {"ok": False, "steps": steps}
         self.testing.add(device_id)
