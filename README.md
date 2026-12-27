@@ -640,7 +640,7 @@ one of its events runs), or an `input_boolean`. While an event runs, every batte
 (the export limit may still charge from power that would otherwise go out over the limit). A battery that cannot be told
 to discharge is handed back to its own control, which powers the house, or held while the others send power out (it would
 only charge from that). Manual overrides and backup mode still come
-first. The start and end are logged under Events, and the Plan tab's price chart shades the event.
+first. The start and end are logged under Activity (Overview tab), and the Plan tab's price chart shades the event.
 
 **Charge up before the event** (optional, a percentage): when the entity says when the next event starts (a calendar or the
 Octopus Energy saving-session sensor or event entity; a plain on/off helper cannot; all-day calendar entries are ignored), a
@@ -1234,7 +1234,7 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
 ## Modes, scenes and overrides
 
 - **Pause:** HomePower keeps reading but sends no commands.
-- **Test run (dry run):** Settings > Test run. HomePower works out its plan as normal but sends nothing; each command it would have sent is listed under Events as `DRY RUN: would send ...`. Unlike Pause, the plan keeps being worked out, so it is the safe way to try new schedules, goals or a new battery.
+- **Test run (dry run):** Settings > Test run. HomePower works out its plan as normal but sends nothing; each command it would have sent is listed under Activity (Overview tab) as `DRY RUN: would send ...`. Unlike Pause, the plan keeps being worked out, so it is the safe way to try new schedules, goals or a new battery.
 - **Grid down (Anker X1):** when an X1 reports the grid is lost it is running the house itself, so HomePower sends it no commands until the grid is back, shows a *Grid down* chip and raises an alert. Backup mode is not switched on for you, because it would stop the battery discharging below the reserve during the outage.
 - **Tariff comparison (Insights):** HomePower records your grid import and export every half-hour (about 200 days; the half-hourly house load and solar are kept for the what-if below). List other tariffs in Settings > Compare tariffs, one per line (`Octopus Go; peak=0.28; cheap=0.07; window=00:30-05:30; export=0.15; standing=0.45`; rates per kWh, standing per day; a tariff with a peak rate adds `dear=0.42; dear_window=16:00-19:00`), and Insights prices the same recorded usage on each. It is what your house and battery actually did, so a tariff that suits a different battery schedule could do better than shown. A *Month by month* chart shows each tariff's cost per month, and if another tariff would have been cheaper than the first one you list (taken to be the one you are on) for the last three or more complete months, Insights says so and sends one heads-up a day.
 - **Surplus load in cheap hours:** the solar-surplus switch can also be switched on during cheap-rate hours (Settings > Solar surplus).

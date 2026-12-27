@@ -101,4 +101,18 @@ const notes = [...idle.matchAll(/"([^"]*Settings > [^"]*)",\s*"(\w+)"/g)];
 const astray = notes.filter(([, text, key]) => { const c = cards.find((x) => x.keys.includes(key)); return !c || !(text.includes(`Settings > ${c.name}`) || c.name.startsWith("Alerts") && text.includes("Settings > Alerts")); }).map((m) => m[2]);
 check(notes.length > 10 && !astray.length, "a note's setting is in the section it names", astray);
 
+// how the dull-day reserve stands is said below its own two boxes, not under the backup reserve, and plainly (#969)
+{
+  const said = () => { el._lastHtml = null; el._render(); const n = [...R.querySelectorAll('.setpane[data-sub="backup"] .card')][0]; return n.textContent.replace(/\s+/g, " "); };
+  const was = { data: el.data, live: el.live, tab: el.tab };
+  el.tab = "settings";
+  el.live = { ...el.live, forecast_reserve: {} };
+  el.data = { ...el.data, settings: { ...el.data.settings, forecast_reserve_kwh: 0 } };
+  const off = said();
+  check(/on those days \(%\) ?Off\./.test(off) && !/found yet/.test(off), "the dull-day reserve is off, said after its boxes", off.slice(0, 500));
+  el.data = { ...el.data, settings: { ...el.data.settings, forecast_reserve_kwh: 3 } };
+  check(/on those days \(%\) ?No solar forecast found yet\./.test(said()), "on, with no forecast to go by", said().slice(0, 500));
+  Object.assign(el, was);
+}
+
 process.exit(bad || process.exitCode ? 1 : 0);

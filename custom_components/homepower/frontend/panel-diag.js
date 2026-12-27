@@ -304,7 +304,8 @@ export default (U) => {
 
   _forecastReserveText() {
     const r = this.live.forecast_reserve || {};
-    if (!r.day) return _t("diag.off_or_no_solar_forecast_found");
+    if (!((this.data.settings || {}).forecast_reserve_kwh > 0)) return _t("settings.off_2");
+    if (!r.day) return _t("diag.no_solar_forecast_found_yet");
     if (r.forecast_kwh == null) return _t("diag.forecast_for_not_available_so_no", { day: fmtDay(r.day) });
     return r.active ? _t("diag.forecast_for_is_kwh_below_batteries", { day: fmtDay(r.day), forecast_kwh: r.forecast_kwh, below_kwh: r.below_kwh, pct: r.pct }) : _t("diag.forecast_for_is_kwh_not_below", { day: fmtDay(r.day), forecast_kwh: r.forecast_kwh, below_kwh: r.below_kwh });
   },

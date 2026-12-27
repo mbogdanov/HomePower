@@ -180,9 +180,9 @@ export default (U) => {
         { k: "weather_note", t: "note", label: this._weatherText() }]],
       [_t("settings.backup_away"), "mdi:shield-home", "backup", [
         num("backup_reserve_pct", _t("settings.backup_reserve"), _t("settings.backup_mode_tops_up_to_this")),
-        { k: "forecast_reserve_note", t: "note", label: this._forecastReserveText() },
         num("forecast_reserve_kwh", _t("settings.keep_a_reserve_when_the_day"), _t("settings.before_midday_it_uses_today_s")),
         num("forecast_reserve_pct", _t("settings.the_reserve_on_those_days")),
+        { k: "forecast_reserve_note", t: "note", label: this._forecastReserveText() },
         { k: "storm_entity", t: "entity", dom: ["binary_sensor", "input_boolean", "switch"], label: _t("settings.turn_backup_mode_on_automatically_while") },
         { k: "outage_calendar", t: "entity", dom: ["calendar"], label: _t("settings.planned_power_cuts_a_calendar_whose"), hint: _t("settings.backup_mode_from_the_hours_below") + this._outageText() },
         num("outage_lead_h", _t("settings.hours_before_a_planned_cut_to"), "0-48"),
@@ -386,7 +386,7 @@ export default (U) => {
         <div id="set-found" aria-live="polite">${this._settingResults()}</div></div>
       <div class="subtabs" role="tablist">${SUBTABS.map(([g, icon]) => `<button class="${g === cur ? "on" : ""}" role="tab" aria-selected="${g === cur}" data-act="settings-sub" data-id="${g}"><ha-icon icon="${icon}"></ha-icon>${esc(name[g])}</button>`).join("")}</div>
       ${SUBTABS.map(([g]) => `<div class="setpane" data-sub="${g}" role="tabpanel" ${g === cur ? "" : "hidden"}><div class="setcols">${SEC.map((x, i) => [...x, i]).filter((x) => x[2] === g).map(([h, icon, , fs, i]) => `<div class="card" data-sec="${i}" style="margin-bottom:16px"><h2><ha-icon icon="${icon}"></ha-icon>${h}</h2>${fs.map(field).join("")}</div>`).join("")}</div>
-      <div style="max-width:720px"><div class="err" id="g-msg-${g}" ${this._savedNote === g ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote === g ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings" data-id="${g}">${_t("settings.save_group", { group: esc(name[g]) })}</button></div></div></div></div>`).join("")}`;
+      <div><div class="err" id="g-msg-${g}" ${this._savedNote === g ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote === g ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings" data-id="${g}">${_t("settings.save_group", { group: esc(name[g]) })}</button></div></div></div></div>`).join("")}`;
   },
 
   // A setup check's Fix (or any link to one setting): the Settings tab on the sub-tab that holds setting k, scrolled to it and
