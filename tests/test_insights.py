@@ -618,3 +618,20 @@ def test_expected_use_guessed_from_the_other_half_of_the_week():
     assert p.expected_wh(sat, 0.5, guess=True) == 300.0
     p.n["we"][36] = 2
     assert p.expected_wh(sat, 0.5) == 300.0
+
+
+def test_what_the_batteries_sell_is_not_solar_left_unused():
+    """A day of paid export read "0% of your solar was used at home" (#905)."""
+    from core.monthly import month_report
+    from core.yearly import MonthArchive
+
+    d = DailyStats()
+    d.add("2026-12-01", pv_kwh=10.0, export_kwh=12.0, pv_used_kwh=10.0, battery_export_kwh=9.0)
+    assert d.self_consumption("2026-12-01") == 70.0 == DailyStats(d.dump()).self_consumption("2026-12-01")
+    r = month_report("2026-12", {}, d.days, 10000.0)
+    assert (r["self_use_pct"], r["export_kwh"], r["solar_out_kwh"]) == (70, 12.0, 3.0)
+    a = MonthArchive()
+    a.update(["2026-12"], {}, d.days, 10000.0)
+    assert MonthArchive(a.dump()).year("2026", "£")["self_use_pct"] == 70
+    a.months["2026-12"].pop("solar_out_kwh")                                    # a month kept before this was counted: as it was
+    assert a.year("2026", "£")["self_use_pct"] == 0

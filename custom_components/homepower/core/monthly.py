@@ -41,7 +41,7 @@ def month_name(month: str) -> str:
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
 
-DAILY_FIGURES = ("pv_kwh", "import_kwh", "export_kwh", "pv_used_kwh", "self_use_pct", "cheap_pct")      # from the daily energy figures
+DAILY_FIGURES = ("pv_kwh", "import_kwh", "export_kwh", "pv_used_kwh", "solar_out_kwh", "self_use_pct", "cheap_pct")      # from the daily energy figures
 
 
 def month_report(month: str, ledger_days: dict[str, dict[str, float]], daily_days: dict[str, dict[str, float]],
@@ -64,13 +64,15 @@ def month_report(month: str, ledger_days: dict[str, dict[str, float]], daily_day
     dis = ls("discharged")
     pv, exp, imp = ds("pv"), ds("export"), ds("import")
     used = sum(daily_days[k].get("pv_used", daily_days[k].get("pv", 0.0)) for k in dk)
+    out = max(0.0, exp - ds("bat_export"))        # the solar that went out: not what the batteries sold (#905)
     known = ds("import_known")
     cycles = dis * 1000 / capacity_wh if capacity_wh > 0 else None
     r: dict[str, Any] = {
         "month": month, "days": len(set(lk) | set(dk)), "saved": round(saved, 2), "value": round(ls("value"), 2),
         "bought": round(ls("bought"), 2), "charged_kwh": round(ls("charged"), 1), "discharged_kwh": round(dis, 1),
         "cycles": None if cycles is None else round(cycles, 1), "pv_kwh": round(pv, 1), "import_kwh": round(imp, 1),
-        "export_kwh": round(exp, 1), "pv_used_kwh": round(used, 1), "self_use_pct": round(100 * (1 - min(exp, used) / used)) if used >= 0.2 else None,
+        "export_kwh": round(exp, 1), "pv_used_kwh": round(used, 1), "solar_out_kwh": round(out, 1),
+        "self_use_pct": round(100 * (1 - min(out, used) / used)) if used >= 0.2 else None,
         "cheap_pct": round(100 * ds("import_cheap") / known) if known >= 0.2 else None,
     }
     if len(daily_days) >= DailyStats.KEEP_DAYS and lk and lk[0] < min(daily_days):

@@ -170,8 +170,9 @@ class DailyStats:
                                                   for k, v in (data.items() if isinstance(data, dict) else ()) if isinstance(v, dict) and is_day(k)}
 
     def add(self, day: str, pv_kwh: float = 0.0, export_kwh: float = 0.0, import_kwh: float = 0.0, cheap: bool | None = None,
-            pv_used_kwh: float | None = None) -> None:
-        """pv_used_kwh: the part of the solar the inverters passed on (no clipped solar), when it is counted. A day only
+            pv_used_kwh: float | None = None, battery_export_kwh: float = 0.0) -> None:
+        """battery_export_kwh: the part of the export that came out of the batteries (paid export): no solar left unused (#905).
+        pv_used_kwh: the part of the solar the inverters passed on (no clipped solar), when it is counted. A day only
         keeps it when it was counted from the day's start, so a day half counted is not judged on a part of it."""
         if pv_kwh <= 0 and export_kwh <= 0 and import_kwh <= 0 and not pv_used_kwh:
             return
@@ -185,6 +186,8 @@ class DailyStats:
             d["pv_used"] += pv_used_kwh
         d["export"] += export_kwh
         d["import"] += import_kwh
+        if battery_export_kwh > 0:
+            d["bat_export"] = d.get("bat_export", 0.0) + battery_export_kwh
         if cheap is not None:
             d["import_known"] += import_kwh
             if cheap:
@@ -193,14 +196,15 @@ class DailyStats:
             del self.days[old]
 
     def self_consumption(self, day: str) -> float | None:
-        """Share (0-100) of the solar generated that was used in the house or stored rather than exported. Over the solar
+        """Share (0-100) of the solar generated that was used in the house or stored rather than exported (what the batteries
+        sold is not solar left unused). Over the solar
         the inverters passed on, where the day has it: weak solar they cannot start on (clipped) is neither exported nor
         used, and counting it would lift the share."""
         d = self.days.get(day)
         pv = d.get("pv_used", d["pv"]) if d else 0.0
         if not d or pv < 0.2:
             return None
-        return round(100 * (1 - min(d["export"], pv) / pv), 1)
+        return round(100 * (1 - min(max(0.0, d["export"] - d.get("bat_export", 0.0)), pv) / pv), 1)
 
     def cheap_share(self, day: str) -> float | None:
         d = self.days.get(day)

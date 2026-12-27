@@ -253,7 +253,7 @@ class AccountingMixin:
         self._cheap_now = self._is_cheap(rates, now, price)
         self._paid_now = bool(self.settings.engine.paid_import and price is not None and price < 0)   # paid to import
         self.daily.add(now.strftime("%Y-%m-%d"), pv_kwh=pv_in, export_kwh=g_out, import_kwh=g_in, cheap=self._is_cheap(rates, now, price),
-                       pv_used_kwh=pv_used_in)
+                       pv_used_kwh=pv_used_in, battery_export_kwh=self._exported_share(actuals, grid) * sum(d_out for _in, d_out in steps.values()))
         load_w = self._house_load(actuals, grid, pv or 0.0)
         l_in, _ = self.meter.add("load", wall, load_w)
         draw_w = self._whole_draw(actuals, grid, load_w)
@@ -313,6 +313,12 @@ class AccountingMixin:
         so their round trip is no AC round trip; HomePower counts the AC side the house sees (#341)."""
         return did in (self.__dict__.get("_own_last") or {}) and self.own_counters.gap(did, today) is not None
 
+    @staticmethod
+    def _exported_share(actuals: dict[str, Actual], grid: float | None) -> float:
+        """How much of what the batteries give goes out to the grid (0-1)."""
+        out_w = sum(max(0.0, -(a.power_w or 0.0)) for a in actuals.values() if a.online)
+        return min(1.0, max(0.0, -grid) / out_w) if grid is not None and out_w > 0 else 0.0
+
     def _account_savings(self, now: datetime, actuals: dict[str, Actual], grid: float | None, rates: RateTable | None,
                          steps: dict[str, tuple[float, float]], g_out_kwh: float = 0.0) -> None:
         """Savings ledger (an estimate: see core/energy.py Ledger)."""
@@ -329,8 +335,7 @@ class AccountingMixin:
         np_share = min(1.0, max(0.0, grid - forced_w) / free_np) if grid is not None and free_np > 0 else 0.0
         shares = {d: (np_share * np_ / p if p > 0 else 0.0) for d, (p, np_) in free.items()}
         # Battery energy that went out to the grid replaced no import: it earns the export price (if any) instead.
-        out_w = sum(max(0.0, -(a.power_w or 0.0)) for a in on.values())
-        exp_share = min(1.0, max(0.0, -grid) / out_w) if grid is not None and out_w > 0 else 0.0
+        exp_share = self._exported_share(on, grid)
         unit, price = self._unit(rates), self._price_now(rates, now)
         exp_price = self._export_price_now(rates, now) or 0.0
         cheapest = self._cheapest_price(rates, now)
