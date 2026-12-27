@@ -65,6 +65,11 @@ const DASHBOARD_URL = "home-power";
 const DASHBOARD = { views: [{ type: "panel", path: "home-power", icon: "mdi:home-battery", cards: [{ type: "custom:homepower-page-card" }] }] };
 
 // What tells one control from another when the page is drawn again: the focused one is found by these
+// Which control in `box` has the keyboard, by what it does and its place among those alike; and the same one in what is drawn anew.
+const focusWhat = (e) => [e.tagName, ...FOCUS_BY.map((k) => e.getAttribute(k)), e.tagName === "SUMMARY" ? e.textContent : ""].join("\n");
+const focusAlike = (box, what) => [...box.querySelectorAll("button,a,input,select,textarea,summary,[tabindex]")].filter((e) => focusWhat(e) === what);
+const focusPlace = (box, e) => { if (!e || !box.contains(e)) return null; const what = focusWhat(e); return { what, nth: focusAlike(box, what).indexOf(e) }; };
+const focusAgain = (box, place) => { const e = place && focusAlike(box, place.what)[place.nth]; if (e) e.focus({ preventScroll: true }); return !!e; };
 const FOCUS_BY = ["id", "data-act", "data-id", "data-tab", "data-k", "data-dir", "data-flag", "data-i", "data-chart", "data-key", "data-m", "data-r", "data-h"];
 
 class HomePowerPanel extends HTMLElement {
@@ -445,14 +450,12 @@ ${esc(where)}</pre></div>`;
     const apTyped = [...app.querySelectorAll('[id^="ap-"]')].filter((e) => e.tagName !== "DATALIST").map((e) => [e.id, e.type === "checkbox" ? e.checked : e.value]);
     // Keyboard focus survives a redraw (readings arrive every few seconds): the same control, found by what it does, is focused again.
     // Several alike (a section's opening line, a chart's Download link): the one at the same place among them.
-    const what = (e) => [e.tagName, ...FOCUS_BY.map((k) => e.getAttribute(k)), e.tagName === "SUMMARY" ? e.textContent : ""].join("\n");
-    const alike = (is) => [...app.querySelectorAll("button,a,input,select,textarea,summary,[tabindex]")].filter((e) => what(e) === is);
-    const had = this.shadowRoot.activeElement, focusKey = had && app.contains(had) ? what(had) : null, nth = focusKey ? alike(focusKey).indexOf(had) : -1;
+    const place = focusPlace(app, this.shadowRoot.activeElement);
     // Open sections (<details>) stay open: readings redraw the page every few seconds, which would otherwise shut them again.
     const opened = new Map([...app.querySelectorAll("details")].map((e) => [(e.querySelector("summary") || {}).textContent, e.open]));
     app.innerHTML = html;
     for (const e of app.querySelectorAll("details")) { const k = (e.querySelector("summary") || {}).textContent; if (opened.has(k)) e.open = opened.get(k); }
-    if (nth >= 0) alike(focusKey)[nth]?.focus({ preventScroll: true });
+    focusAgain(app, place);
     if (typed) { const now = [...app.querySelectorAll('[id^="st-"]')]; for (const [id, v] of typed) { const e = now.find((x) => x.id === id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } } }
     if (lists) this._restoreLists(lists);
     for (const [id, v] of apTyped) { const e = app.querySelector("#" + id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } }
@@ -486,9 +489,40 @@ ${esc(where)}</pre></div>`;
     }
   }
 
-  _openModal(html) { this._modal = true; this.shadowRoot.getElementById("modal").innerHTML = html; }
+  // A form or sheet over the page: the keyboard goes into it, the page behind is out of its reach, and when it closes the keyboard
+  // is back on the button that opened it (#970).
+  _openModal(html) {
+    const app = this.shadowRoot.getElementById("app");
+    if (!this._modal) { this._opener = focusPlace(app, this.shadowRoot.activeElement); this._modalEdited = false; }
+    this._modal = true;
+    app.toggleAttribute("inert", true);
+    this._modalHtml(html);
+  }
 
-  _closeModal() { this._modal = null; this.shadowRoot.getElementById("modal").innerHTML = ""; this._render(); if (this._staleTag) this._checkVersion(this._staleTag); }
+  // What the open form shows, drawn (again): the same control keeps the keyboard, else the form itself has it.
+  _modalHtml(html) {
+    const box = this.shadowRoot.getElementById("modal"), place = focusPlace(box, this.shadowRoot.activeElement);
+    box.innerHTML = html;
+    const m = box.querySelector(".modal");
+    if (!m) return;
+    m.tabIndex = -1; m.setAttribute("aria-modal", "true");
+    if (!focusAgain(box, place)) m.focus({ preventScroll: true });
+  }
+
+  _closeModal() {
+    const app = this.shadowRoot.getElementById("app"), opener = this._opener;
+    this._modal = this._opener = null;
+    this.shadowRoot.getElementById("modal").innerHTML = "";
+    app.toggleAttribute("inert", false);
+    this._render();
+    focusAgain(app, opener);
+    if (this._staleTag) this._checkVersion(this._staleTag);
+  }
+
+  // Something in the open form was changed: Escape no longer closes it. (Not by looking about in it, nor by what is saved at once.)
+  _noteEdit(t, act) {
+    if (this._modal && t.closest && t.closest("#modal") && !/^(close|edit-battery|battery-details|hist.*|socdur|setting-set|ha-set)$/.test(act || "")) this._modalEdited = true;
+  }
 
   _err(m) { const e = this.shadowRoot.getElementById("m-err"); if (e) e.textContent = m; }
 
@@ -538,11 +572,11 @@ ${esc(where)}</pre></div>`;
     return JSON.stringify(c || {}).includes('"custom:homepower-page-card"') ? "page" : "other";
   }
 
-  // A figure that opens a popup (role="button" on a card, not a real button) opens with Enter or Space too; Escape closes the
-  // history popup (only that one: the others may hold unsaved edits).
+  // A figure that opens a popup (role="button" on a card, not a real button) opens with Enter or Space too; Escape closes a
+  // form or popup, unless something in it was changed and not saved.
   _key(e) {
     if (e.key === "Enter" && e.target && e.target.dataset && e.target.dataset.rsvn) { e.preventDefault(); this._reserveSet(e.target.dataset.rsvn, false); return; }
-    if (e.key === "Escape" && this._modal && this.shadowRoot.querySelector(".modal.hist")) { e.preventDefault(); this._closeModal(); return; }
+    if (e.key === "Escape" && this._modal && !this._modalEdited) { e.preventDefault(); this._closeModal(); return; }
     const t = e.target;
     if (e.key === "Enter" && t && t.id === "set-q") { const first = this.shadowRoot.querySelector("#set-found button"); e.preventDefault(); if (first) first.click(); return; }
     if ((e.key === "Enter" || e.key === " ") && t && t.getAttribute && t.getAttribute("role") === "button" && t.dataset.act) { e.preventDefault(); t.click(); }
@@ -563,6 +597,7 @@ ${esc(where)}</pre></div>`;
     const t = e.target.closest("[data-tab],[data-act]");
     if (!t) return;
     this._touch(t);
+    this._noteEdit(t, t.dataset.act);
     if (t.dataset.tab) { this._setQ = ""; this._touched.clear(); this.tab = t.dataset.tab; this._render(); return this._tabLoad(); }     // (the settings search starts afresh)
     const { act, id } = t.dataset;
     if (/(^|-)save(-|$)/.test(act || "") && this._unreadable(t)) return;
@@ -982,6 +1017,7 @@ ${esc(where)}</pre></div>`;
   async _change(e) {
     const t = e.target;
     this._touch(t);
+    this._noteEdit(t);
     if (t.dataset && t.dataset.akind && this._ankerEd) { this._ankerEdRead(); return this._ankerWeekModal(); }   // an Anker slot's kind: its power and level fields follow (#613)
     const day = /^aw-(\d+)-d(\d)$/.exec(t.id || "");                // a day ticked in one group of the Anker editor leaves the others
     if (day && t.checked) { for (const box of this.shadowRoot.querySelectorAll(`[id$="-d${day[2]}"][id^="aw-"]`)) if (box !== t) box.checked = false; return; }
@@ -1008,6 +1044,7 @@ ${esc(where)}</pre></div>`;
 
   _input(e) {
     this._touch(e.target);
+    this._noteEdit(e.target);
     if (e.target.dataset && (e.target.dataset.rsvr || e.target.dataset.rsvn)) return this._reserveInput(e.target);
     if (e.target.id === "sk-ent") this._socketNow();
     if (e.target.id === "s-pw") this._syncSchedForm();

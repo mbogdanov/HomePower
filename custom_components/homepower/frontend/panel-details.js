@@ -40,7 +40,7 @@ export default (U) => {
     const open = new Map([...box.querySelectorAll("details")].map((e) => [(e.querySelector("summary") || {}).textContent, e.open]));
     const top = (box.querySelector(".modal") || {}).scrollTop || 0;
     const typed = new Map([...box.querySelectorAll('input[id^="bs-"], select[id^="bs-"], input[id^="ha-"], select[id^="ha-"]')].map((e) => [e.id, e.value]));      // what was typed or chosen in the other boxes
-    box.innerHTML = this._detailsHtml(x.d, x.dg, x.det);
+    this._modalHtml(this._detailsHtml(x.d, x.dg, x.det));
     for (const e of box.querySelectorAll("details")) { const k = (e.querySelector("summary") || {}).textContent; if (open.has(k)) e.open = open.get(k); }
     for (const [id, v] of typed) { const e = box.querySelector('[id="' + id + '"]'); if (e && e.value !== v) e.value = v; }
     const m = box.querySelector(".modal"); if (m) m.scrollTop = top;

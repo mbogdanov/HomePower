@@ -104,7 +104,7 @@ main{padding:16px 24px;margin:0 auto}
 [data-act=hist]{cursor:pointer;border-radius:12px;transition:background .15s}
 [data-act=hist]:hover{background:var(--secondary-background-color)}
 [data-act=hist]:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-.modal.hist{max-width:860px}
+.modal.hist{max-width:860px}.modal:focus{outline:none}
 .setcols{columns:520px 3;column-gap:16px}.setcols>.card{break-inside:avoid;display:inline-block;width:100%;box-sizing:border-box}
 .flow{position:relative;width:100%;max-width:1400px;margin:0 auto;container-type:inline-size}
 .flow>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}

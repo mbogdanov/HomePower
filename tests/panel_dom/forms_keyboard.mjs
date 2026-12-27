@@ -1,0 +1,74 @@
+// A form used by keyboard (#970): the focus goes into it, the page behind is out of reach, Escape closes it while nothing in it was
+// changed, and the focus is back on the button that opened it.
+// usage: node forms_keyboard.mjs
+import fs from "fs";
+import { JSDOM } from "jsdom";
+import path from "path";
+import { fileURLToPath, pathToFileURL } from "url";
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PANEL = pathToFileURL(path.join(HERE, "..", "..", "custom_components", "homepower", "frontend", "homepower-panel.js")).href;
+const payload = JSON.parse(fs.readFileSync(path.join(HERE, "payload.json"), "utf8"));
+const w = new JSDOM("<body></body>", { url: "http://localhost/" }).window;
+for (const k of ["HTMLElement", "customElements", "document", "MouseEvent", "Event", "KeyboardEvent"]) globalThis[k] = w[k];
+Object.defineProperty(globalThis, "localStorage", { value: w.localStorage, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
+globalThis.alert = () => {}; globalThis.confirm = () => true;
+process.on("unhandledRejection", (e) => { console.log("UNHANDLED", e && e.stack); process.exitCode = 1; });
+await import(`${PANEL}?v=1`);
+const el = document.createElement("homepower-panel"); document.body.appendChild(el);
+el.hass = { states: {}, callWS: async (m) => (m.type === "homepower/get" ? payload.get : {}), connection: { subscribeMessage: () => Promise.resolve(() => {}) }, user: { is_admin: true } };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+await wait(200);
+let failures = 0;
+const must = (name, ok, extra = "") => { console.log(ok ? "ok  " : "FAIL", name, ok ? "" : extra); if (!ok) failures++; };
+const R = el.shadowRoot, $ = (q) => R.querySelector(q), at = () => R.activeElement, app = R.getElementById("app");
+const press = (key) => (at() || app).dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true, composed: true }));
+const fire = (e, type) => e.dispatchEvent(new w.Event(type, { bubbles: true, composed: true }));
+const open = async (tab, act) => {
+  el.tab = tab; el._lastHtml = null; el._render();
+  const b = $(`#app [data-act="${act}"]`); b.focus(); b.click(); await wait(20);
+};
+const isOn = (act) => !!at() && at().dataset.act === act && app.contains(at());
+
+for (const [tab, act] of [["inverters", "add-battery"], ["inverters", "edit-battery"], ["inverters", "battery-details"], ["schedules", "add-schedule"]]) {
+  await open(tab, act);
+  must(`${act}: the keyboard goes into the form`, !!$(".modal") && $(".modal").contains(at()), String(at() && at().outerHTML).slice(0, 120));
+  must(`${act}: the page behind is out of its reach`, app.hasAttribute("inert") && $(".modal").getAttribute("aria-modal") === "true");
+  press("Escape");
+  must(`${act}: Escape closes it, nothing being changed`, !$(".modal") && !app.hasAttribute("inert"));
+  must(`${act}: the keyboard is back on the button that opened it`, isOn(act), String(at() && at().outerHTML).slice(0, 120));
+}
+
+// typed in: Escape does not throw it away; Cancel does, and the next form starts afresh
+await open("inverters", "add-battery");
+const name = $("#b-name"); name.focus(); name.value = "Loft"; fire(name, "input");
+press("Escape");
+must("a form typed in stays open on Escape", !!$(".modal") && $("#b-name").value === "Loft");
+$('.modal [data-act="close"]').click();
+must("Cancel closes it, the keyboard back where it was", !$(".modal") && isOn("add-battery"));
+await open("inverters", "add-battery"); press("Escape");
+must("what was typed in one form does not hold the next open", !$(".modal"));
+// a button in the form that changes it counts as a change too
+await open("inverters", "add-battery");
+$('.modal [data-act]:not([data-act="close"]):not([data-act="save-battery"])').click(); await wait(20); press("Escape");
+must("a button used in the form holds it open", !!$(".modal"));
+el._closeModal();
+await open("schedules", "add-schedule");
+const day = $('.modal [name="s-day"]'); day.checked = !day.checked; fire(day, "change"); press("Escape");
+must("a day ticked holds it open", !!$(".modal"));
+el._closeModal();
+
+// drawn again while in use: the same box keeps the keyboard (another model chosen; the sheet's readings arriving)
+await open("inverters", "add-battery");
+const kind = $("#b-kind"); kind.focus(); kind.value = [...kind.options].find((o) => !o.selected).value; fire(kind, "change"); await wait(20);
+must("another model chosen: the keyboard stays on the list", !!at() && at().id === "b-kind" && $(".modal").contains(at()), String(at() && at().outerHTML).slice(0, 120));
+el._closeModal();
+await open("inverters", "battery-details");
+$('.modal [data-act="close"]').focus(); el._paintDetails();
+must("the details drawn again: the keyboard stays on its button", !!at() && at().dataset.act === "close" && $(".modal").contains(at()));
+$('.modal [data-act="edit-battery"]').click(); await wait(20);
+must("Edit in the details opens the form with the keyboard in it", !!$("#b-name") && $(".modal").contains(at()));
+press("Escape");
+must("...and Escape goes back to the page, on the Details button", !$(".modal") && isOn("battery-details"), String(at() && at().outerHTML).slice(0, 120));
+console.log(failures ? `${failures} FAILED` : "all ok");
+process.exit(failures ? 1 : 0);
