@@ -60,14 +60,19 @@ def preview(
     schedules: list[ScheduleEntry], device_ids: list[str], start: datetime, hours: int = 24, step_min: int = 15,
     condition_ok: Callable[[str], bool] | None = None, away: bool = False, allocs: list[Alloc] | None = None,
     does: Callable[[str, ScheduleEntry], bool] | None = None, overrides: dict[str, tuple[Desired, datetime]] | None = None,
+    events: list[tuple[datetime, datetime]] | None = None, event_w: dict[str, int] | None = None,
 ) -> dict[str, list[Segment]]:
     """Per battery, merged segments of schedule (or planned goal) behaviour. Gaps mean 'no instruction'. `does`: whether a
     battery is told anything by a schedule (carries_out). `overrides`: what each is told by hand and until when, which comes
-    before all of it (#949)."""
+    before all of it (#949). `events`: the grid events (saving sessions) known of: each battery in `event_w` runs the house
+    at up to that power then, and any other is on its own control, whatever the schedules say (#950)."""
     forced = overrides or {}
     ends = [until.astimezone(timezone.utc) if start.tzinfo else until for _, until in forced.values()]
+    ends += [x.astimezone(timezone.utc) if start.tzinfo else x for span in events or [] for x in span]
+    sessions = [(a.timestamp(), b.timestamp()) for a, b in events or []]
     out: dict[str, list[Segment]] = {d: [] for d in device_ids}
     for t, nxt in _steps(start, hours, step_min, _cuts(schedules, start, hours) + ends):
+        event = any(a <= t.timestamp() < b for a, b in sessions)
         on = [e for e in schedules if e.on(t)]          # (asked once for the moment, not for each battery, #947)
         for did in device_ids:
             e = resolve_entry(on, did, t, condition_ok, away)
@@ -75,6 +80,8 @@ def preview(
             if did in forced and t.timestamp() < forced[did][1].timestamp():      # (the clock may be put back meanwhile)
                 want = forced[did][0]
                 key = (want.mode.value, want.power_w, "manual override", None, "") if want.mode is not Mode.AUTO else None
+            elif event:
+                key = (Mode.DISCHARGE.value, event_w[did], "grid event", None, "") if event_w and did in event_w else None
             elif e is not None and does is not None and not does(did, e):
                 key = None
             elif e is not None:

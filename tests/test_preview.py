@@ -103,3 +103,19 @@ def test_a_manual_override_comes_before_the_schedules_until_it_ends(day):
     assert spans("a") == [(n, u, "charge", 700, "manual override"), after]
     assert spans("b") == [after]
     assert spans("c") == [(n, end, "hold", 1000, "schedule s")]
+
+
+def test_a_grid_event_takes_the_place_of_the_schedules():
+    """#950: a battery that can be told to discharge runs the house, another is on its own control; an override still comes first."""
+    tz = ZoneInfo("Europe/London")
+    now = datetime(2026, 12, 23, 16, tzinfo=tz)
+    a, b = datetime(2026, 12, 23, 17, 10, tzinfo=timezone.utc), datetime(2026, 12, 23, 18, 5, tzinfo=timezone.utc)
+    got = preview([entry("s", time(16), time(20), Mode.HOLD)], ["x", "y", "z"], now, hours=4, events=[(a, b)], event_w={"x": 2500, "z": 900},
+                  overrides={"z": (Desired(Mode.CHARGE, 700), now + timedelta(hours=2))})
+
+    def spans(did):
+        return [(s.start.strftime("%H:%M"), s.end.strftime("%H:%M"), s.mode, s.power_w, s.source) for s in got[did]]
+    before, after = ("16:00", "17:10", "hold", 1000, "schedule s"), ("18:05", "20:00", "hold", 1000, "schedule s")
+    assert spans("x") == [before, ("17:10", "18:05", "discharge", 2500, "grid event"), after]
+    assert spans("y") == [before, after]
+    assert spans("z") == [("16:00", "18:00", "charge", 700, "manual override"), ("18:00", "18:05", "discharge", 900, "grid event"), after]

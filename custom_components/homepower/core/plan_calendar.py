@@ -52,7 +52,7 @@ def plan_events(preview: dict[str, Any], names: dict[str, str]) -> list[PlanEven
         for sg in segs:
             mode = MODE_WORDS.get(str(sg.get("mode")))
             a, b = _dt(sg.get("start")), _dt(sg.get("end"))
-            if mode is None or a is None or b is None:
+            if mode is None or a is None or b is None or sg.get("source") == "grid event":      # (an entry of its own, below)
                 continue
             spans.append((a, b, (mode, sg.get("power_w"), sg.get("shared_w"), str(sg.get("via") or ""), str(sg.get("source") or ""))))
         for a, b, (mode, w, shared, via, src) in _merge(spans):

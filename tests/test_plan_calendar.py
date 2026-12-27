@@ -21,7 +21,8 @@ PREVIEW = {
                  "b": [{"start": iso(0), "end": iso(2), "mode": "charge", "power_w": 0, "source": "schedule Sunny", "via": "solar"},
                        {"start": iso(2), "end": iso(3), "mode": "discharge", "power_w": None, "shared_w": 1500, "source": "schedule Evening", "via": ""},
                        {"start": iso(3), "end": iso(4), "mode": "charge", "power_w": 700, "source": "schedule Top-up", "via": "both"},
-                       {"start": iso(7), "end": iso(8), "mode": "hold", "power_w": None, "source": "manual override", "via": ""}]},
+                       {"start": iso(7), "end": iso(8), "mode": "hold", "power_w": None, "source": "manual override", "via": ""},
+                       {"start": iso(5), "end": iso(7), "mode": "discharge", "power_w": 2500, "source": "grid event", "via": ""}]},
     "events": [{"start": iso(5), "end": iso(6)}, {"start": iso(6), "end": iso(7)}, {"start": "?", "end": iso(7)}],
 }
 

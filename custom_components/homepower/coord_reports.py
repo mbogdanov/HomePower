@@ -18,7 +18,7 @@ from .core.octopus_live import REGION_NAMES as OCTOPUS_REGIONS
 from .core.powercuts import DNO_NAMES
 from .core.device_details import pack_fields
 from .core.insights import RECENT_WEEKS
-from .core.models import Actual, battery_pv_used
+from .core.models import Actual, Mode, battery_pv_used
 
 # said with the cover figure while a battery counted is not marked as powering the house in a power cut (#609)
 ASSUMES_HOUSE = "assuming the batteries can power the house in a power cut (a plug-in battery powers only its backup sockets)"
@@ -406,7 +406,9 @@ class ReportsMixin:
         cfgs = {a.config.device_id: self._effective_config(a.config) for a in self.adapters}
         kw = dict(condition_ok=self._condition_ok, away=self.away,
                   does=lambda did, e: carries_out(cfgs[did].caps, self._has_solar(cfgs[did]), e))
-        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, overrides=self.overrides, **kw)
+        segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, overrides=self.overrides, events=self._event_windows(),
+                             event_w={did: c.caps.max_discharge_w for did, c in cfgs.items() if Mode.DISCHARGE in c.caps.supported_modes
+                                      and c.caps.power_control and c.caps.max_discharge_w > 0}, **kw)
         unit = self._unit(self._rates())
         return {
             "segments": {d: [{"start": s.start.isoformat(), "end": s.end.isoformat(), "mode": s.mode,
