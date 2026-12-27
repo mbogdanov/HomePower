@@ -1327,7 +1327,7 @@ def test_energy_nothing_buys_back_is_sold_only_for_a_good_price():
         d = DevIn(DeviceConfig("a", "a", "x", caps, extra={}), Actual(online=True, soc=90), controllable=True)
         return compute(World(now=t0, devices=[d], rates=table, day_plan=p, export_price_now=0.2, buyback_price=0.02, price_now=0.3, grid_w=300.0,
                              settings=Settings(export_discharge=True))).reasons["a"]
-    assert "sold above 0.146 as nothing charges from the grid" in why(plan), why(plan)
+    assert "sold above 0.146, as it is not simply bought back" in why(plan), why(plan)
     sells[0] = 0.1
     goal = Goal("g", frozenset(), 90, time(7))
     for goals, schedules, days in (([goal], [], {}), ([], [ScheduleEntry("s", "a", time(1), time(5), Desired(Mode.CHARGE, 3000))], {}),
@@ -1336,6 +1336,12 @@ def test_energy_nothing_buys_back_is_sold_only_for_a_good_price():
         plan = c._day_plan(table, t0, act)
         assert plan.export_now_w > 0 and plan.sell_above == plan.threshold, (goals, schedules, days)
     assert "buying back costs 0.020" in why(plan)
+    # a goal that charges less for the coming sun does not buy it back either (#919): not without a forecast, nor beside one that does
+    sunny = Goal("s", frozenset(), 90, time(7), use_forecast=True)
+    c.schedules, c.ledger = [], Ledger({"2026-11-15": {"charged": 5.0, "grid": 4.0}})
+    for goals, fc, want in (([sunny], {"2026-11-19": 9.0}, False), ([sunny], {}, True), ([sunny, goal], {"2026-11-19": 9.0}, True)):
+        c.goals, c._forecast_by_day = goals, lambda now, fc=fc: fc
+        assert c._refills(t0) is want, (goals, fc)
     c.goals, c.schedules = [Goal("g", frozenset(), 90, time(7), source="solar")], []
     for days, want in (({"2026-11-15": {"charged": 20.0, "grid": 2.0}}, False), ({"2026-11-15": {"charged": 2.0, "grid": 0.9}}, False),
                        ({"2026-11-15": {"charged": 20.0, "grid": 2.0, "bought": 0.5}}, False),

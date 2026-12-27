@@ -485,7 +485,7 @@ class ForecastMixin:
             elif self.cold_model.k is None and self.cold_model.r is not None:
                 status = f"no clear link between the cold and your use in {self.cold_model.days} days: nothing is added"
             elif self.cold_model.k is None:
-                status = (f"still learning how cold affects your use ({self.cold_model.days} usable days; needs 7 with a spread of "
+                status = (f"still learning how cold affects your use ({self.cold_model.days} usable day{'' if self.cold_model.days == 1 else 's'}; needs 7 with a spread of "
                           "temperatures and an outdoor temperature sensor or weather entity)")
             elif extra <= 0:
                 status = "tomorrow is not colder than lately: no change"

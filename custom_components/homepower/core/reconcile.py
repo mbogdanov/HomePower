@@ -53,7 +53,7 @@ def in_words(diffs: list[Diff], sending: bool = True) -> str:
     out = []
     for d in diffs:
         unit, name = (" W", "") if d.field == "power_w" else ("", "") if d.field == "mode" else ("%", d.field.removesuffix("_soc") + " ")
-        want, have = (f"{x.value if isinstance(x, Mode) else x}{unit}" for x in (d.desired, d.actual))
+        want, have = (f"{x.value if isinstance(x, Mode) else round(x) if isinstance(x, float) else 'not known' if x == '' else x}{unit}" for x in (d.desired, d.actual))
         out.append(f"{name}{want} (now {have})" if sending else f"{name}{have}, not {want}")
     return ", ".join(out)
 

@@ -482,8 +482,8 @@ def _compute(w: World, show_watched: bool = False) -> Result:
             pays = f"{w.export_price_now:.3f}" if w.export_price_now is not None else "?"
             buy = f"{w.buyback_price:.3f}" if w.buyback_price is not None else "?"
             back = f"buying back costs {buy}"
-            if w.day_plan is not None and w.day_plan.sell_above > w.day_plan.threshold:      # (nothing would buy it back: #914)
-                back = f"sold above {w.day_plan.sell_above:.3f} as nothing charges from the grid"
+            if w.day_plan is not None and w.day_plan.sell_above > w.day_plan.threshold:      # (not simply bought back: #914, #919)
+                back = f"sold above {w.day_plan.sell_above:.3f}, as it is not simply bought back"
             reason = (f"{EXPORT_REASON}: exporting pays {pays}, {back} (down to {keep}%"
                       + (", planned: the best-paid half-hours for what is stored)" if w.day_plan is not None else ")"))
         if want is None:

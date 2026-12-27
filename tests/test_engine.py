@@ -561,6 +561,8 @@ def test_what_is_sent_is_said_in_words():
     d = [Diff("mode", Mode.HOLD, Mode.DISCHARGE), Diff("power_w", 904, 703), Diff("target_soc", 90, 80), Diff("mode", Mode.AUTO, "hold / charge")]
     assert in_words(d) == "hold (now discharge), 904 W (now 703 W), target 90% (now 80%), auto (now hold / charge)"      # (#909)
     assert in_words(d[:2], sending=False) == "discharge, not hold, 703 W, not 904 W" and in_words([]) == ""
+    assert in_words([Diff("mode", Mode.HOLD, ""), Diff("power_w", 904, 703.4567)]) == "hold (now not known), 904 W (now 703 W)"      # (#918)
+    assert in_words([Diff("power_w", 904, 0)]) == "904 W (now 0 W)"
 
 
 def test_setpoint_rounding_is_not_a_mismatch():

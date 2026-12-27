@@ -614,7 +614,8 @@ energy back later**, and in the **best-paid half-hours** for what is stored:
   until it is known: the energy lost putting it back into the battery), plus the battery wear above.
 - That holds where something charges the batteries from the grid: a goal, a charge schedule, or the battery's own app (HomePower
   sees whether they were charged from the grid in the last week). If nothing does, energy sold is not bought back at the
-  cheapest price: the house pays the usual one later. Then the plan sells only for more than half the average import price.
+  cheapest price: the house pays the usual one later. Then the plan sells only for more than half the average import price. The
+  same where the goal uses the solar forecast: it leaves what was sold to the sun.
 - A battery never goes below the level you set; the plan itself keeps what the house needs until the cheapest price
   comes round. Several batteries share the export power by the energy each has stored.
 - Paid export does not take a battery below its goal's level when the energy would have to be bought back, before the goal
