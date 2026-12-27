@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HomePower Battery Manager",
-        "description": "After adding, open HomePower in the sidebar, or use Configure on this integration, to add batteries and schedules. HomePower connects to your batteries directly; no other integration is needed."
+        "description": "After adding, open HomePower in the sidebar, or use Configure on this integration, to add batteries and schedules. HomePower connects to most batteries directly, with no other integration; the few that need their own say so when you add them."
       },
       "reauth_confirm": {
         "title": "EcoFlow keys",

@@ -43,7 +43,7 @@ export default {
  "batteries.from_the_battery": "from the battery",
  "batteries.grid": "Grid {p0} {p1}",
  "batteries.homepower_connects_or_reads": "HomePower connects to most batteries directly (Anker SOLIX, EcoFlow…) and needs no other integration; some others it reads through an integration you already have in Home Assistant.<br><br>",
- "batteries.homepower_connects_to_your_battery_directly": "HomePower connects to your battery directly. It does not need any other integration.",
+ "batteries.homepower_connects_to_your_battery_directly": "HomePower connects to most batteries directly, with no other integration. For the few that need their own, the steps below say so.",
  "batteries.idle": "Idle",
  "batteries.import": "import",
  "batteries.inverters": "Inverters",

@@ -197,6 +197,8 @@ must("a second click shows it again", lines() === 2 && top() === full);
 {
   const was = el.data.devices; el.data.devices = []; el.tab = "inverters"; el._lastHtml = null; el._render();
   const t = root.querySelector(".card.empty").textContent; el.data.devices = was;
+  const lead = (el._batteryModal(was[0], false), root.querySelector(".lead").textContent);
+  must("the form says most batteries need no other integration, not all", /most batteries directly/.test(lead), lead);
   must("the empty Inverters tab says HomePower needs no other integration", /directly/.test(t) && /needs no other integration/.test(t), t);
 }
 process.exit(failures ? 1 : 0);
