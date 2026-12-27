@@ -225,7 +225,7 @@ for (const tab of tabs) {
 // long sensor names, with nowhere to break, on the narrowest phone: the Sockets tab and the meter form still fit (#977)
 await page.setViewportSize({ width: 320, height: 640 });
 const narrow = await page.evaluate(async () => {
-  const p = window.__panel, root = document.documentElement, long = "sensor.washing_machine_energy_consumption_current_month_total", keep = p.data, out = [];
+  const p = window.__panel, root = document.documentElement, long = "sensor.a_very_long_sensor_name_with_nowhere_to_break_a_line", keep = p.data, out = [];
   p.data = { ...keep, sockets: [{ socket_id: "s", name: "Washer", entity: long }] }; p.tab = "sockets"; p._lastHtml = null; p._render();
   if (root.scrollWidth > root.clientWidth + 2) out.push(`sockets ${root.scrollWidth}`);
   // ...and long names, on every tab (a German compound, say)
