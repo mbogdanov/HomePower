@@ -1142,7 +1142,7 @@ A new battery is monitor-only. Two things help decide whether to let HomePower c
   hour charging gently at 500 W or less (a battery that picks its own rate, such as an EcoFlow over the cloud, at that rate;
   or discharging, if it is too full to charge; a battery that fills up, or runs down to its lowest, during that hour turns
   round, or the step is skipped when it cannot), then normal control for the trial's
-  days. If a step is not followed, or the battery follows the plan less than 60% of the time once it has had six hours,
+  days. If a step is not followed, cannot be judged after three tries (no power reading, say), or the battery follows the plan less than 60% of the time once it has had six hours,
   HomePower hands it back to its own control, switches control off again and tells you why (if switching control off
   cannot be saved at that moment, it is tried again every 10 seconds until it is). *End trial, keep control* and
   *End trial and hand back* stop it early. Nothing is judged while HomePower is paused or in a test run, and days it did not watch (also with Home Assistant off or the battery offline) do not count.
