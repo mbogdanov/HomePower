@@ -127,6 +127,7 @@ class Result:
 SELL_START_PTS = 5         # paid export starts only when this much can be bought back cheaply before a goal is due (it goes on with SOC_MARGIN)
 GOAL_TOLERANCE_PTS = 1.5   # an idle battery this close to a goal's target is left alone (see the goal planning below)
 EXPORT_REASON = "paid export"
+OWN_SUN_ROOM = 0.9         # a battery's own panels giving more than this of its power may be cut back when it is held: left to charge it
 EVENT_REASON = "grid event"
 LOAD_REASON = "held: a protected load is running"
 PAID_REASON = "paid to import"
@@ -504,7 +505,8 @@ def _compute(w: World, show_watched: bool = False) -> Result:
     # goes out at the meter, so it is held:
     #  * beside one that sells, with none left to sell itself or not able to: the energy would go round between the two (#818);
     #  * with spare solar going out while selling pays and more stored energy could not earn more later: it would take in a little,
-    #    sell that, and so on all day long, with the losses and the wear (#820). Its own panels are left to charge it.
+    #    sell that, and so on all day long, with the losses and the wear (#820). One with its own panels too, where Hold sends their
+    #    sun straight out as selling does: told its watts, and with room in its inverter for them (#911). Else they are left to charge it.
     selling = [did for did, x in res.wants.items() if x.mode is Mode.DISCHARGE and res.reasons[did].startswith((EXPORT_REASON, EVENT_REASON))]
     sold_w = sum(p if (p := res.wants[did].power_w) is not None else by_id[did].config.caps.max_discharge_w for did in selling)
     alone = before
@@ -522,9 +524,12 @@ def _compute(w: World, show_watched: bool = False) -> Result:
         sun_out = sun_pays and alone is not None and alone < (SOLAR_START_W / 2 if holding else -SOLAR_START_W)
         keep = _floor(caps, w) if w.grid_event else sell_to(d)
         if ((did in res.wants and not (res.wants[did].mode is Mode.AUTO and res.reasons[did].startswith(EVENT_REASON))) or not d.controllable
-                or not d.actual.online or soc is None or Mode.HOLD not in caps.supported_modes or (d.actual.pv_w or 0) >= 100):
+                or not d.actual.online or soc is None or Mode.HOLD not in caps.supported_modes):
             continue
-        if goes_out:
+        own_sun = d.actual.pv_w or 0
+        if own_sun >= 100 and not (caps.power_control and own_sun < OWN_SUN_ROOM * caps.max_discharge_w):
+            continue
+        if goes_out and own_sun < 100:
             res.reasons[did] = "held: another battery is selling, and it would charge from that"
         elif sun_out and full and soc > keep:
             res.reasons[did] = "held: spare solar earns more going out now than stored"
