@@ -1836,7 +1836,7 @@ def test_offline_explanation_for_the_solarbanks_whose_modbus_depends_on_anker_cl
     assert h.endswith(found), h
     assert offline_hint("anker_x1", [], "h") == found == offline_hint("apsystems_ezhi", [], "h", serial=True)
     typed = offline_hint("apsystems_ezhi", [], "h")
-    assert typed.startswith("If the router has given it a new IP address, type the new address in Batteries (Edit)") and typed.endswith(FIXED_IP_HINT), typed
+    assert typed.startswith("If the router has given it a new IP address, type the new address on the Inverters tab (Edit)") and typed.endswith(FIXED_IP_HINT), typed
     assert "also read this battery" in offline_hint("anker_x1", ["A", "B"], "h")
     both = offline_hint("anker_e5000_pro", ["Solix"], "h")
     assert both.startswith("Solix also reads") and SOLARBANK_CLOUD_HINT in both and both.endswith(FIXED_IP_HINT), both

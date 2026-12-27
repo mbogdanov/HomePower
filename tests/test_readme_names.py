@@ -1,6 +1,7 @@
 """The README calls HomePower's binary sensors, switches and next cheap period sensor what Home Assistant shows (#779)."""
 import json
 import pathlib
+import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -36,3 +37,11 @@ def test_the_configure_tables_have_every_field():
     for step, words in CONFIGURE.items():
         assert set(steps[step]["data"]) == set(words), f"{step}: a field was added or removed: put it in the README's table and here"
         assert not [w for w in words.values() if not any(w in n for n in names)]
+
+
+def test_messages_do_not_name_the_old_batteries_tab():
+    # the tab has been called Inverters since #499 (#974)
+    old = re.compile(r"\b(?:in|on|open|from|the) Batteries (?:\(Edit|tab\b)")
+    said = [f.name for f in (ROOT / "custom_components/homepower").rglob("*") if f.suffix in (".py", ".json", ".js") and f.name not in ("changes.js", "homepower-panel.js")
+            and old.search(f.read_text(encoding="utf-8"))]
+    assert said == [] and not old.search((ROOT / "README.md").read_text(encoding="utf-8"))

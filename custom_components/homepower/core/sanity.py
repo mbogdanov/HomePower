@@ -185,7 +185,7 @@ def offline_hint(kind: str | None, shared_with: list[str] | None = None, host: s
         out.append("If the router has given it a new IP address, "
                    + ("HomePower finds it there by its serial number once it has been silent ten minutes (Settings > Find batteries "
                       "automatically). " if serial or str(kind or "").startswith("anker") else
-                      "type the new address in Batteries (Edit): this battery has not told HomePower its serial number, so it cannot be "
+                      "type the new address on the Inverters tab (Edit): this battery has not told HomePower its serial number, so it cannot be "
                       "recognised at another address. ")
                    + FIXED_IP_HINT)
     return " ".join(out) or None
