@@ -47,7 +47,11 @@ class ScheduleEntry:
         return self.presence == "any" or (self.presence == "away") == away
 
     def applies(self, device_id: str, now: datetime) -> bool:
-        if not self.enabled or (self.device_ids and device_id not in self.device_ids):
+        return (not self.device_ids or device_id in self.device_ids) and self.on(now)
+
+    def on(self, now: datetime) -> bool:
+        """Is it on at this moment, for the batteries it is for?"""
+        if not self.enabled:
             return False
         if self.all_day:
             return self._day_ok(now.date())

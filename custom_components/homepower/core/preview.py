@@ -65,8 +65,9 @@ def preview(
     battery is told anything by a schedule (carries_out)."""
     out: dict[str, list[Segment]] = {d: [] for d in device_ids}
     for t, nxt in _steps(start, hours, step_min, _cuts(schedules, start, hours)):
+        on = [e for e in schedules if e.on(t)]          # (asked once for the moment, not for each battery, #947)
         for did in device_ids:
-            e = resolve_entry(schedules, did, t, condition_ok, away)
+            e = resolve_entry(on, did, t, condition_ok, away)
             key: tuple[str, int | None, str, int | None, str] | None
             if e is not None and does is not None and not does(did, e):
                 key = None
@@ -95,10 +96,13 @@ def find_conflicts(
     """Times where two enabled schedules tie for the top priority but ask for different things."""
     found: dict[tuple[Any, ...], dict[str, Any]] = {}
     for t, nxt in _steps(start, hours, step_min, _cuts(schedules, start, hours)):
+        on = [e for e in schedules if e.on(t)]
+        if len(on) < 2:
+            continue
         for did in device_ids:
             hits = [
-                e for e in schedules
-                if e.applies(did, t) and e.present(away)
+                e for e in on
+                if (not e.device_ids or did in e.device_ids) and e.present(away)
                 and (not e.condition_entity or condition_ok is None or condition_ok(e.condition_entity))
             ]
             if len(hits) < 2:
