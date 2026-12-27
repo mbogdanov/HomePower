@@ -94,6 +94,7 @@ async def main():
     assert mgr.divert_on == coord._divert_entity == coord.appliances["r"].entity_id == "switch.surplus" and "switch.div" not in coord.heat_held
     assert all(list(d) == ["switch.surplus"] for d in (coord._divert_told_off, coord._heat_sent, coord._heat_skip, coord.appliance_runs.runs, coord.appliance_runs._live))
     assert coord.appliance_runs.runs["switch.surplus"][0]["kwh"] == 1.2
+    assert coord.appliance_runs.move("switch.surplus", "switch.x") and not coord.appliance_runs.move("switch.surplus", "switch.y")
     # a failure stays HomePower's own, and before it has started nothing is followed
     mgr._apply = None
     await mgr.on_entity_registry(SimpleNamespace(data={"action": "update", "old_entity_id": "sensor.level", "entity_id": "sensor.level_2"}))

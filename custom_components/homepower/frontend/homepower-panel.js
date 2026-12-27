@@ -289,14 +289,10 @@ class HomePowerPanel extends HTMLElement {
     // Whichever control entity this battery family has tells us whether it is reachable.
     const probe = ["mode", "work_mode", "engage", "backup_reserve", "soc"].find((k) => e[k]);
     const online = probe ? !bad(probe) : false;
-    let p;
-    if (e.charge_power || e.discharge_power) {
-      const ch = this._watts(e.charge_power), dis = this._watts(e.discharge_power);
-      p = ch == null && dis == null ? null : (ch || 0) - (dis || 0);
-    } else {
-      p = this._watts(e.power);
-      if (p != null && d.invert_power) p = -p;
-    }
+    let p = this._watts(e.power);
+    if (p != null && d.invert_power) p = -p;
+    // no battery power sensor (an EcoFlow power station through EcoFlow-Cloud): as HomePower works it out (#943)
+    if (p == null && online && lv.online && !lv.stale) p = lv.power_w ?? null;
     // its integration reports it unavailable, but not for long yet: waiting, not offline (the same rule as a direct battery)
     return { soc: this._num(e.soc), power: p, online, waiting: !online && lv.link === "stale", lv };
   }

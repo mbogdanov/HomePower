@@ -86,5 +86,20 @@ const tile_now = (el, name) => ([...el.shadowRoot.querySelectorAll(".tile")].map
   el.live = { ...el.live, devices: { ...el.live.devices, [id0]: { ...el.live.devices.second } } }; el.data.live = el.live; el._lastHtml = null; el._render();
   check(!tile_now(el, "battery flow").includes("not reading"), "both reading: no 'not reading' on battery flow");
 }
+// a battery read through another integration's entities: its own power sensor, else the power HomePower works out (#943)
+{
+  const st = (state, unit) => ({ state, attributes: { unit_of_measurement: unit } });
+  const ent = (entities, states, lv, more = {}) => {
+    el._hass = { ...el._hass, states }; el.live = { ...el.live, devices: { ...el.live.devices, [id]: { ...STATES.online, ...lv } } };
+    const r = el._reading({ ...payload.get.devices[0], driver: "entities", entities, ...more }); return `${r.soc}|${r.power}|${r.online}`;
+  };
+  const delta = { soc: "sensor.d_level", total_in: "sensor.d_in", total_out: "sensor.d_out" };
+  const states = { "sensor.d_level": st("61", "%"), "sensor.d_in": st("0", "W"), "sensor.d_out": st("340", "W"), "sensor.p": st("0.34", "kW"), "sensor.gone": st("unavailable") };
+  const got = [ent(delta, states, { power_w: -340 }), ent(delta, states, { power_w: null }), ent(delta, states, { power_w: -340, stale: true }),
+    ent({ soc: "sensor.d_level", power: "sensor.p" }, states, { power_w: 1 }), ent({ soc: "sensor.d_level", power: "sensor.p" }, states, { power_w: 1 }, { invert_power: true }),
+    ent({ ...delta, power: "sensor.gone" }, states, { power_w: -340 }), ent({ ...delta, soc: "sensor.gone" }, states, { power_w: -340 })];
+  const want = ["61|-340|true", "61|null|true", "61|null|true", "61|340|true", "61|-340|true", "61|-340|true", "null|null|false"];
+  check(JSON.stringify(got) === JSON.stringify(want), `a battery read through entities: its power (${got.join(" ")})`);
+}
 console.log(failures ? "FAIL" : "ok  ", "link states drawn everywhere");
 process.exit(failures ? 1 : 0);
