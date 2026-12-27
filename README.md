@@ -483,8 +483,11 @@ before the deadline, re-planning every cycle as prices and the charge level chan
   so it can still power the house. At its goal, with nothing clearly cheaper coming before the goal is due, it is held:
   what it gave the house would only be bought back.
 - **Use the solar forecast:** charge less from the grid when tomorrow's forecast (Solcast, Forecast.Solar or Open-Meteo) is good.
-  With solar panels this is worth ticking: on 100 days of real Agile prices it saved £1 to £22 in every home tried. *Solar first*
-  alone does not look at the forecast. A new goal starts with it ticked where HomePower has a forecast, and a goal without it says so.
+  Worth ticking with solar panels where export pays less than your cheap rate, or nothing, and with half-hourly prices both ways
+  (on 100 days of real Agile prices it saved £1 to £22 in every home tried). Where export pays clearly more than the cheap rate
+  (7p nights and 15p export, say) leave it off: filling up at night and selling the sun earns more. HomePower compares the prices in
+  Settings: a goal set the dearer way says so, and a new goal starts with it ticked where it saves and there is a forecast.
+  *Solar first* alone does not look at the forecast.
 - **Work the target out from my usual use:** HomePower learns your house's load, and that of the sockets on your batteries'
   backup ports, for each half-hour (weekdays and weekends separately) and charges only what the coming day is expected to need (with what the batteries lose giving it back, once their round trip has been measured), never above the target you set. Learning takes a
   few days; until then the target you set is used.

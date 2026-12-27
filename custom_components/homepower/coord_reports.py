@@ -88,6 +88,7 @@ class ReportsMixin:
         _day_ahead: Any
         _event_windows: Any
         _export_better: Any
+        _forecast_saves: Any
         _dispatch_found: Any
         _dispatching: Any
         _carbon_view: Any
@@ -728,7 +729,7 @@ class ReportsMixin:
             "meter_entity": self.grid_source, "rates_entity": self._rates_entity(),
             "hw_report_ask": self._hw_report_ask(now), "grid_mirror": sorted(getattr(self, "grid_mirror", ())),
             "combined": self._combined(actuals), "solar_forecast": self.solar_view(now), "ecoflow_live": self.manager.live_status(), "anker_app": self.manager.anker_view(), "ecoflow_app": self.manager.ecoflow_app_view(), "setup": self.setup_check(), "solar_room": self.solar_room, "export_better": self._export_better(rates, now), "paid_now": bool(getattr(self, "_paid_now", False)), "dispatch_found": self._dispatch_found(), "dispatching": self._dispatching(), "carbon": self._carbon_view(now),
-            "export": self._export_view(rates, now), "grid_event": self.grid_event,
+            "export": self._export_view(rates, now), "grid_event": self.grid_event, "forecast_saves": self._forecast_saves(rates, now),
             "divert": {"entity": self.settings.divert_entity, "on": self.diverter.on} if self.settings.divert_entity else None,
             "daily": {"self_consumption": self.daily.self_consumption(day_key), "cheap_share": self.daily.cheap_share(day_key)},
             "plan_actual": {a.config.device_id: self.plan_log.view(a.config.device_id, now) for a in self.adapters},

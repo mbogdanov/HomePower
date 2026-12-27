@@ -407,6 +407,31 @@ def test_export_price_comes_from_the_export_sensor_then_the_fixed_price_and_coun
     assert c._wear(imp) == 0.0
 
 
+def test_buying_less_before_sun_saves_only_where_selling_pays_less_than_the_cheap_rate(monkeypatch):
+    """#928: 7p nights and 15p export: filling up at night and selling the sun earned more, on four days of each season tried."""
+    from datetime import datetime, time, timedelta
+    from zoneinfo import ZoneInfo
+    from hp.core.rates import RateTable, Slot
+    uk = ZoneInfo("Europe/London")
+    monkeypatch.setattr(sys.modules["homeassistant.util.dt"], "DEFAULT_TIME_ZONE", uk)
+    day, c = datetime(2026, 12, 11, tzinfo=uk), bare()
+    c._exp_table = None
+    c.settings = types.SimpleNamespace(rates_unit="main", export_price=None, export_price_dear=0.30, export_price_cheap=0.02)
+    go = RateTable(peak=0.28, offpeak=0.07, offpeak_start=time(23, 30), offpeak_end=time(5, 30))
+    agile = RateTable([Slot(day + timedelta(minutes=30 * i), day + timedelta(minutes=30 * i + 30), 0.10 + i / 1000) for i in range(96)])
+
+    def saves(price, rates=go, hour=9):
+        c.settings.export_price = price
+        return c._forecast_saves(rates, day.replace(hour=hour))
+
+    assert [saves(p) for p in (None, 0, 0.05, 0.072, 0.15)] == [True, True, True, None, False]
+    assert saves(0.15, hour=3) is False and saves(0.05, hour=18) is True        # by what the sun is sold for at noon, whatever the hour is now
+    assert saves(0.15, RateTable(peak=0.28)) is True and saves(0.15, None) is None and saves(0.15, RateTable()) is None
+    assert saves(0.15, agile) is None and saves(0.05, agile) is True             # half-hourly prices: some days, or always
+    c._exp_table = agile
+    assert saves(None, agile) is True and saves(None, go) is False
+
+
 def test_export_pays_its_own_price_in_the_peak_and_the_cheap_hours_when_they_are_set(monkeypatch):
     # Flux pays more for export at the evening peak and less at night (#421); a price left empty falls back to the export price
     from datetime import datetime, time

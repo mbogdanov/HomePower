@@ -496,6 +496,28 @@ class PricesMixin:
             return False
         return exp + self._wear(rates) > to_main_units(cheapest, self._unit(rates)) / 0.9
 
+    def _forecast_saves(self, rates: RateTable | None, now: datetime) -> bool | None:
+        """Is it cheaper for a goal to buy less when sun is coming? The room is filled either from the grid at the cheap price or
+        with sun that would have been sold: only where selling pays less than the cheap rate (or nothing). False: filling up at
+        the cheap rate and selling the sun pays more (7p nights, 15p export). None: it depends on the day (#928)."""
+        local = now.astimezone(dt_util.DEFAULT_TIME_ZONE)
+        noon = local.replace(hour=12, minute=0, second=0, microsecond=0) + timedelta(days=int(local.hour >= 12))
+        sells = self._export_price_now(rates, noon)
+        if not sells:
+            return True
+
+        def many(t: RateTable | None) -> bool:             # half-hourly prices, not two or three rates
+            return t is not None and len({x.price for x in t.slots}) > 3
+        if many(rates) and many(getattr(self, "_exp_table", None)):
+            return True                                    # (measured on 100 days of Agile and Agile Outgoing, #917)
+        ahead = sorted(x.price for x in rates.slots_between(now, now + timedelta(hours=24))) if rates is not None else []
+        if not ahead:
+            return None
+        cheap = to_main_units(sum(ahead[:6]) / len(ahead[:6]), self._unit(rates))
+        if sells < cheap:
+            return True
+        return None if many(rates) or sells <= cheap * 1.1 else False
+
     def _export_table(self) -> RateTable | None:
         """Export prices from the sensor chosen in Settings (Agile Outgoing, Flux, Nord Pool...): price slots in its attributes,
         or a plain sensor whose state is the export price right now."""
