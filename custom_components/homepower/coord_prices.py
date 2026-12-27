@@ -721,13 +721,15 @@ class PricesMixin:
         if ev:
             await self._notify("tariffdrift", msg or "Your cheap-rate hours match the price history again.", ev == "raised")
 
-    @staticmethod
-    def _cheapest_price(rates: RateTable | None, now: datetime) -> float | None:
-        """The cheapest import price in the next 24 hours (rates unit)."""
+    def _cheapest_price(self, rates: RateTable | None, now: datetime) -> float | None:
+        """The cheapest import price in the next 24 hours (rates unit). Asked for three times a cycle: worked out once (#907)."""
         if rates is None:
             return None
-        ahead = [x.price for x in rates.slots_between(now, now + timedelta(hours=24))]
-        return min(ahead) if ahead else rates.offpeak
+        last = self.__dict__.get("_cheapest_was")
+        if last is None or last[0] is not rates or last[1] != now:
+            ahead = [x.price for x in rates.slots_between(now, now + timedelta(hours=24))]
+            last = self.__dict__["_cheapest_was"] = (rates, now, min(ahead) if ahead else rates.offpeak)
+        return cast("float | None", last[2])
 
     def _cheap_spans(self, now: datetime, hours: int) -> list[dict[str, str]]:
         """The cheap window's half-hours over the next `hours`, from the windows alone: with a "price now" sensor (a Glow's

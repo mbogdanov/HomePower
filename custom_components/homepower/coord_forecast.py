@@ -253,7 +253,13 @@ class ForecastMixin:
         return out
 
     def _sun(self, day: date) -> tuple[datetime, datetime] | None:
-        """Sunrise and sunset at the home location on a date (what the Sun integration shows, worked out the same way)."""
+        """Sunrise and sunset at the home location on a date (what the Sun integration shows, worked out the same way). Kept:
+        it is asked for some eight times a cycle, and only the date, the home's place or its time zone changes it (#907)."""
+        c = self.hass.config
+        key = (day, c.latitude, c.longitude, c.elevation, dt_util.DEFAULT_TIME_ZONE)
+        kept: dict[Any, tuple[datetime, datetime]] = self.__dict__.setdefault("_suns", {})
+        if key in kept:
+            return kept[key]
         try:
             from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
             from homeassistant.helpers.sun import get_astral_event_date
@@ -263,7 +269,10 @@ class ForecastMixin:
             return None
         if rise is None or sset is None:
             return None
-        return dt_util.as_local(rise), dt_util.as_local(sset)
+        if len(kept) >= 12:
+            kept.clear()
+        kept[key] = dt_util.as_local(rise), dt_util.as_local(sset)
+        return kept[key]
 
     def _learnt_base_load(self, sunrise: datetime, sunset: datetime) -> int | None:
         """The house's average use between sunrise and sunset on that kind of day (weekday / weekend), from what HomePower has

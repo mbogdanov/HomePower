@@ -168,6 +168,11 @@ async def small_parts():
     from homeassistant.util import dt as dt_util
     today = dt_util.now()
     real = sun.get_astral_event_date
+    first = coord._sun(today.date())
+    for i in range(1, 14):                                            # a few days are kept, not every one ever asked for (#907)
+        coord._sun(today.date() + CF.timedelta(days=i))
+    assert len(coord._suns) < 13 and coord._sun(today.date()) == first
+    coord._suns.clear()
     sun.get_astral_event_date = lambda *a: None                       # a polar day: no sunrise
     assert coord._sun(today.date()) is None
     sun.get_astral_event_date = boom
