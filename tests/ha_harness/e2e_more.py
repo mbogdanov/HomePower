@@ -202,8 +202,10 @@ async def main():
     assert abs(coord._refill_cost(now, [row]) - 0.1 / kept ** 2 * 0.1) < 1e-6, coord._refill_cost(now, [row])
     coord.goals = []
     assert coord._refill_cost(now, [row]) == 0.0
-    coord.shown_actuals = lambda: {}
-    assert coord._refill_cost(now, [row]) == 0.0
+    coord.goals = [Goal(id="n", device_ids=frozenset(), target_soc=100, by=now.time())]
+    for acts in ({}, {first.device_id: _Act(online=False, mode=_Mode.AUTO, soc=100)}):
+        coord.shown_actuals = lambda acts=acts: acts
+        assert coord._refill_cost(now, [row]) == 0.0
     coord.profile = SimpleNamespace(expected_wh=lambda t, h, guess=False: None)
     assert coord._refill_cost(now, [row]) is None
     coord.shown_actuals, coord.goals, coord.profile, coord.adapters, coord.solar_view = was

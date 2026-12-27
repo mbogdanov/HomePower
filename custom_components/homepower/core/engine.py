@@ -770,7 +770,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
     for d in w.devices:
         did, caps = d.config.device_id, d.config.caps
         # (a little sun is no reason to let it empty itself into the car, #927)
-        solar_about = sun_about(d) and not (w.dispatching and not d.actual.off_grid and feeds_load(d))
+        solar_about = sun_about(d) and not (w.dispatching and feeds_load(d))
         if (did in res.wants or not d.controllable or not d.actual.online or Mode.HOLD not in caps.supported_modes
                 or solar_about and (bought is None or bought < (-50 if d.release_pending else 50)) or w.grid_event):     # during a grid event stored energy is meant to be used, not held
             continue

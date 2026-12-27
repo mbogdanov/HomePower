@@ -67,6 +67,7 @@ def test_zero_import_ignores_deliberate_charging():
 
 def test_zero_import_deadband_same_direction_only():
     assert setpoint(20, 1000, 0, current_set_w=1000, **K) == 1000
+    assert setpoint(60, 1000, 0, current_set_w=1000, **K) == 1060
     assert setpoint(-1000, 0, 0, current_set_w=-1030, **K) == -1030
 
 
