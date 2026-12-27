@@ -319,8 +319,8 @@ export default (U) => {
       if (f.t === "bool") return `<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="st-${f.k}" ${s[f.k] ? "checked" : ""}>${esc(f.label)}</label>`;
       if (f.t === "select") return `<div class="f"><label>${esc(f.label)}</label><select id="st-${f.k}">${f.options.map(([val, l]) => `<option value="${val}" ${String(f.blank ? v : v || "auto") === String(val) ? "selected" : ""}>${l}</option>`).join("")}</select>${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ""}</div>`;
       if (f.t === "secret") return `<div class="f"><label>${esc(f.label)}</label><input type="password" id="st-${f.k}" value="${esc(v ?? "")}" autocomplete="new-password" data-lpignore="true" data-1p-ignore></div>`;
-      if (f.t === "pushover") return `<div class="presets"><button class="btn sm" data-act="pushover-test">${_t("settings.send_a_test")}</button><button class="btn sm" data-act="pushover-sounds">${_t("settings.load_sounds_from_pushover")}</button></div><div class="err" id="po-msg"></div>`;
-      if (f.t === "powercuts") return `<div id="dno-box">${this._pcBox()}</div><div class="err" id="dno-msg"></div>`;
+      if (f.t === "pushover") return `<div class="presets"><button class="btn sm" data-act="pushover-test">${_t("settings.send_a_test")}</button><button class="btn sm" data-act="pushover-sounds">${_t("settings.load_sounds_from_pushover")}</button></div><div class="err" id="po-msg" role="status"></div>`;
+      if (f.t === "powercuts") return `<div id="dno-box">${this._pcBox()}</div><div class="err" id="dno-msg" role="status"></div>`;
       if (f.t === "device") return `<div class="f"><label>${esc(f.label)}</label><select id="st-${f.k}"><option value="">${_t("settings.none")}</option>${this.data.devices.map((d) => `<option value="${esc(d.device_id)}" ${v === d.device_id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>`;
       if (f.t === "order") {
         const cur = String(s[f.k] || f.items.map(([k]) => k).join(",")).split(",").map((x) => x.trim()).filter(Boolean);
@@ -348,13 +348,13 @@ export default (U) => {
         .map(([n, a, b, x, d]) => `<button class="btn sm" data-act="tariff-preset" data-a="${a}" data-b="${b}" data-x="${x}" data-d="${d || ""}">${[esc(n), x || d ? "" : `${a}-${b}`].filter(Boolean).join(" ")}</button>`).join("")}</div><span class="hint">${_t("settings.fills_the_two_time_boxes_below")}</span>`;
       // Home Assistant offers only dashboards as the default, never this sidebar page: a dashboard of the page (#691)
       if (f.t === "dashboard") return `<p class="hint" style="margin-top:0">${_t("settings.dashboard_hint")}</p>
-        <div class="presets"><button class="btn sm" data-act="add-dashboard"><ha-icon icon="mdi:view-dashboard-edit-outline"></ha-icon>${_t("settings.add_dashboard")}</button></div><div class="err" id="db-msg"></div>`;
+        <div class="presets"><button class="btn sm" data-act="add-dashboard"><ha-icon icon="mdi:view-dashboard-edit-outline"></ha-icon>${_t("settings.add_dashboard")}</button></div><div class="err" id="db-msg" role="status"></div>`;
       if (f.t === "backup") return `<p class="hint" style="margin-top:0">${_t("settings.save_everything_batteries_schedules_goals_scenes")}</p>
         <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="bk-secrets">${_t("settings.include_ecoflow_access_keys_in_the")}</label>
         <div class="presets"><button class="btn sm" data-act="do-export"><ha-icon icon="mdi:download"></ha-icon>${_t("settings.download_backup")}</button><button class="btn sm" data-act="do-export-setup"><ha-icon icon="mdi:content-copy"></ha-icon>${_t("settings.download_setup_copy")}</button></div>
         <span class="hint">${_t("settings.setup_copy_hint")}</span>
         <div class="f"><label>${_t("settings.restore_from_a_backup_file")}</label><input type="file" id="imp-file" accept=".json,application/json"></div>
-        <div class="presets"><button class="btn sm" data-act="do-import"><ha-icon icon="mdi:upload"></ha-icon>${_t("settings.restore")}</button></div><div class="err" id="bk-msg"></div>
+        <div class="presets"><button class="btn sm" data-act="do-import"><ha-icon icon="mdi:upload"></ha-icon>${_t("settings.restore")}</button></div><div class="err" id="bk-msg" role="status"></div>
         <div class="f" style="margin-top:12px"><label>${_t("settings.automatic_daily_copies_kept_in_home")}</label>${(this._backups || []).length ? this._backups.map((b) => `<div style="display:flex;gap:10px;align-items:center;margin:4px 0"><span>${esc(fmtDay(b.name.replace(/^homepower-|\.json$/g, "")))}</span><span class="sub">${_t("settings.kb", { p0: Math.max(1, Math.round(b.size / 1024)) })}</span><button class="btn sm" data-act="restore-backup" data-id="${esc(b.name)}">${_t("settings.restore")}</button></div>`).join("") : `<span class="hint">${this._backups ? _t("settings.none_yet_the_first_is_written") : _t("settings.loading")}</span>`}</div>
         <div class="presets"><button class="btn sm" data-act="backup-now"><ha-icon icon="mdi:content-save"></ha-icon>${_t("settings.back_up_now")}</button></div>`;
       if (f.t === "rules") {
@@ -386,7 +386,7 @@ export default (U) => {
         <div id="set-found" aria-live="polite">${this._settingResults()}</div></div>
       <div class="subtabs" role="tablist">${SUBTABS.map(([g, icon]) => `<button class="${g === cur ? "on" : ""}" role="tab" aria-selected="${g === cur}" data-act="settings-sub" data-id="${g}"><ha-icon icon="${icon}"></ha-icon>${esc(name[g])}</button>`).join("")}</div>
       ${SUBTABS.map(([g]) => `<div class="setpane" data-sub="${g}" role="tabpanel" ${g === cur ? "" : "hidden"}><div class="setcols">${SEC.map((x, i) => [...x, i]).filter((x) => x[2] === g).map(([h, icon, , fs, i]) => `<div class="card" data-sec="${i}" style="margin-bottom:16px"><h2><ha-icon icon="${icon}"></ha-icon>${h}</h2>${fs.map(field).join("")}</div>`).join("")}</div>
-      <div><div class="err" id="g-msg-${g}" ${this._savedNote === g ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote === g ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings" data-id="${g}">${_t("settings.save_group", { group: esc(name[g]) })}</button></div></div></div></div>`).join("")}`;
+      <div><div class="err" id="g-msg-${g}" role="status" ${this._savedNote === g ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote === g ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings" data-id="${g}">${_t("settings.save_group", { group: esc(name[g]) })}</button></div></div></div></div>`).join("")}`;
   },
 
   // A setup check's Fix (or any link to one setting): the Settings tab on the sub-tab that holds setting k, scrolled to it and

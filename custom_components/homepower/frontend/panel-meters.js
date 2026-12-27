@@ -109,7 +109,7 @@ export default (U) => {
       <div id="mt-test"></div>
       <h3>${_t("meters.3_name")}</h3>
       <div class="f"><label>${_t("meters.name")}</label><input type="text" id="mt-name" maxlength="80" value="${esc(m.name || "")}" placeholder="${solar ? _t("meters.e_g_balcony_solar") : _t("meters.e_g_house_meter")}"></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot">${isNew ? "<span></span>" : `<button class="btn danger" data-act="del-meter" data-id="${esc(m.meter_id)}"><ha-icon icon="mdi:delete" style="--mdc-icon-size:16px"></ha-icon>${_t("meters.remove")}</button>`}
         <div class="r"><button class="btn" data-act="test-meter">${_t("meters.test")}</button><button class="btn" data-act="close">${_t("meters.cancel")}</button><button class="btn pri" data-act="save-meter">${_t("meters.save")}</button></div></div>
     </div></div>`;

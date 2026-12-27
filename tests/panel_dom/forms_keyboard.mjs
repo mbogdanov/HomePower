@@ -70,5 +70,11 @@ $('.modal [data-act="edit-battery"]').click(); await wait(20);
 must("Edit in the details opens the form with the keyboard in it", !!$("#b-name") && $(".modal").contains(at()));
 press("Escape");
 must("...and Escape goes back to the page, on the Details button", !$(".modal") && isOn("battery-details"), String(at() && at().outerHTML).slice(0, 120));
+// what went wrong, and "Saved", are read out
+{
+  const dir = path.join(HERE, "..", "..", "custom_components", "homepower", "frontend");
+  const silent = fs.readdirSync(dir).filter((f) => f.endsWith(".js")).flatMap((f) => [...fs.readFileSync(path.join(dir, f), "utf8").matchAll(/<div class="err" id="[^>]*/g)].map((m) => `${f}: ${m[0]}`)).filter((x) => !/role="(alert|status)"/.test(x));
+  must("every message place is announced", !silent.length, silent.join(", "));
+}
 console.log(failures ? `${failures} FAILED` : "all ok");
 process.exit(failures ? 1 : 0);

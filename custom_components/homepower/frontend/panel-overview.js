@@ -82,7 +82,7 @@ export default (U) => {
       <h3>${_t("overview.limits_this_scene_sets_leave_empty")}</h3>
       <div class="two">${num("import_limit_w", _t("overview.house_import_limit_w"))}${num("export_limit_w", _t("overview.export_limit_w"))}</div>
       <div class="two">${num("total_charge_limit_w", _t("overview.max_total_charge_w"))}${num("total_discharge_limit_w", _t("overview.max_total_discharge_w"))}</div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot">${isNew ? "<span></span>" : `<button class="btn danger" data-act="del-scene" data-id="${esc(x.name)}">${_t("overview.delete")}</button>`}
         <div class="r"><button class="btn" data-act="close">${_t("overview.cancel")}</button><button class="btn pri" data-act="save-scene" data-orig="${isNew ? "" : esc(x.name)}">${_t("overview.save")}</button></div></div>
     </div></div>`);

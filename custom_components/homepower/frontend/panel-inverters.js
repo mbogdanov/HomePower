@@ -142,7 +142,7 @@ export default (U) => {
           <span class="hint">${_t("batteries.a_reserve_battery_needs_control_allowed")}</span></div></details>
       <div id="b-ctlbox"><h3>${_t("batteries.4_control")}</h3>
       <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="b-control" ${d.control_enabled ? "checked" : ""} style="margin-top:3px"><span>${_t("batteries.let_homepower_send_commands_to_this")}</span></label></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot">${isNew ? "<span></span>" : `<button class="btn danger" data-act="del-battery" data-id="${esc(d.device_id)}"><ha-icon icon="mdi:delete" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.remove")}</button>`}
         <div class="r"><button class="btn" data-act="close">${_t("batteries.cancel")}</button><button class="btn pri" data-act="save-battery" data-id="${isNew ? "" : esc(d.device_id)}">${_t("batteries.save")}</button></div></div>
     </div></div>`;

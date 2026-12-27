@@ -72,7 +72,7 @@ export default (U) => {
       ${hint(_t("sockets.pick_a_battery_for_a_circuit"))}
       <label style="display:flex;gap:6px;align-items:center;margin:10px 0 4px"><input type="checkbox" id="sk-bat" ${s.feeds_battery ? "checked" : ""}>${_t("sockets.it_feeds_a_battery_homepower_already")}</label>
       ${hint(_t("sockets.its_power_is_then_that_battery"))}
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot">${isNew ? "<span></span>" : `<button class="btn danger" data-act="del-socket" data-id="${esc(s.socket_id)}"><ha-icon icon="mdi:delete" style="--mdc-icon-size:16px"></ha-icon>${_t("sockets.remove")}</button>`}
         <div class="r"><button class="btn" data-act="close">${_t("sockets.cancel")}</button><button class="btn pri" data-act="save-socket">${_t("sockets.save")}</button></div></div>
     </div></div>`;

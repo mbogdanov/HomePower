@@ -326,7 +326,7 @@ export default (U) => {
       ${e.week.map(group).join("")}
       ${e.x1 || e.week.length >= 7 ? "" : `<button class="btn sm" data-act="anker-ed-addgroup"><ha-icon icon="mdi:calendar-plus" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.anker_add_days")}</button>`}
       <div class="f"><span class="hint">${e.x1 ? _t("plan.anker_week_hint_x1") : _t("plan.anker_week_hint")}</span></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot"><span></span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
         <button class="btn pri" data-act="anker-week-save">${_t("plan.save")}</button></div></div></div></div>`);
     const box = this.shadowRoot.querySelector("#modal .overlay"), back = focus && this.shadowRoot.getElementById(focus);
@@ -372,7 +372,7 @@ export default (U) => {
       <div class="f"><label for="anker-user">${_t("plan.anker_email")}</label><input type="email" id="anker-user" maxlength="120" autocomplete="off" value="${esc(a.username || "")}"></div>
       <div class="f"><label for="anker-pass">${_t("plan.anker_password")}</label><input type="password" id="anker-pass" maxlength="200" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="${a.login ? _t("plan.anker_unchanged") : ""}"></div>
       <div class="f"><label for="anker-server">${_t("plan.anker_region")}</label><select id="anker-server"><option value="eu" ${a.server === "com" ? "" : "selected"}>${_t("plan.anker_region_eu")}</option><option value="com" ${a.server === "com" ? "selected" : ""}>${_t("plan.anker_region_com")}</option></select></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot"><span>${a.login ? `<button class="btn danger" data-act="anker-remove">${_t("plan.anker_remove")}</button>` : ""}</span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
         <button class="btn pri" data-act="anker-save">${_t("plan.anker_save")}</button></div></div></div></div>`);
   },
@@ -425,7 +425,7 @@ export default (U) => {
       <h2>${_t("plan.eco_login_title")}</h2><p class="lead">${_t("plan.eco_login_lead")}</p>
       <div class="f"><label for="eco-user">${_t("plan.anker_email")}</label><input type="email" id="eco-user" maxlength="120" autocomplete="off" value="${esc(a.username || "")}"></div>
       <div class="f"><label for="eco-pass">${_t("plan.anker_password")}</label><input type="password" id="eco-pass" maxlength="200" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="${a.login ? _t("plan.anker_unchanged") : ""}"></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot"><span>${a.login ? `<button class="btn danger" data-act="eco-remove">${_t("plan.anker_remove")}</button>` : ""}</span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
         <button class="btn pri" data-act="eco-save">${_t("plan.anker_save")}</button></div></div></div></div>`);
   },
@@ -448,7 +448,7 @@ export default (U) => {
       ${charge ? `<div class="two"><div class="f"><label for="eco-soc">${_t("plan.eco_charge_to")}</label><input type="number" id="eco-soc" min="1" max="100" value="${t.soc ?? 100}"></div>
         <div class="f"><label for="eco-limit">${_t("plan.eco_limit")}</label><input type="number" id="eco-limit" min="0" max="20000" step="50" value="${t.limit_w ?? 0}"></div></div>` : ""}
       <div class="f"><span class="hint">${_t("plan.eco_task_hint")}</span></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot"><span></span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
         <button class="btn pri" data-act="eco-task-save">${_t("plan.save")}</button></div></div></div></div>`);
   },
@@ -576,7 +576,7 @@ export default (U) => {
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="gl-auto" ${g.auto_target ? "checked" : ""}>${_t("plan.work_the_target_out_from_my")}</label>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="gl-forecast" ${g.use_forecast ? "checked" : ""}>${_t("plan.charge_less_when_the_coming_solar")}</label>
       <div class="f"><label>${_t("plan.max_total_charge_power_for_this")}</label><input type="number" id="gl-max" min="0" step="100" value="${g.max_power_w ?? ""}"></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot">${isNew ? "<span></span>" : `<button class="btn danger" data-act="del-goal" data-id="${esc(g.id)}">${_t("plan.delete")}</button>`}
         <div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button><button class="btn pri" data-act="save-goal" data-orig="${isNew ? "" : esc(g.id)}">${_t("plan.save")}</button></div></div>
     </div></div>`);

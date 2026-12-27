@@ -104,7 +104,7 @@ export default (U) => {
           <div class="f"><label>${_t("schedules.priority_higher_wins")}</label><input type="number" id="s-prio" value="${s.priority || 0}" min="-100" max="100"></div></div>
         <div class="two"><div class="f"><label>${_t("schedules.applies_when")}</label><select id="s-presence">${[["any", _t("schedules.always")], ["home", _t("schedules.home_only")], ["away", _t("schedules.away_mode_only")]].map(([v, l]) => `<option value="${v}" ${(s.presence || "any") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
           <div class="f"><label>${_t("schedules.share_one_total_across_batteries_w")}</label><input type="number" id="s-total" min="0" step="100" value="${s.total_power_w ?? ""}" placeholder="${_t("schedules.off_each_battery_uses_the_power")}"></div></div></details>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot">${isNew ? "<span></span>" : `<button class="btn danger" data-act="del-schedule" data-id="${esc(s.id)}"><ha-icon icon="mdi:delete" style="--mdc-icon-size:16px"></ha-icon>${_t("schedules.delete")}</button>`}
         <div class="r"><button class="btn" data-act="close">${_t("schedules.cancel")}</button><button class="btn pri" data-act="save-schedule" data-orig="${isNew ? "" : esc(s.id)}">${_t("schedules.save")}</button></div></div>
     </div></div>`;
@@ -166,7 +166,7 @@ export default (U) => {
       <div class="f"><label>${_t("schedules.power_w_for_charge_discharge")}</label><input type="number" id="o-pw" min="0" step="100" value="3000"></div>
       <div class="two"><div class="f"><label>${_t("schedules.stop_charging_at_soc")}</label><input type="number" id="o-soc" min="0" max="100" value="100"></div>
         <div class="f"><label>${_t("schedules.for_how_long")}</label><select id="o-min"><option value="30">${_t("schedules.30_minutes")}</option><option value="60" selected>${_t("schedules.1_hour")}</option><option value="120">${_t("schedules.2_hours")}</option><option value="240">${_t("schedules.4_hours")}</option><option value="720">${_t("schedules.12_hours")}</option></select></div></div>
-      <div class="err" id="m-err"></div>
+      <div class="err" id="m-err" role="alert"></div>
       <div class="foot"><span></span><div class="r"><button class="btn" data-act="close">${_t("schedules.cancel")}</button><button class="btn pri" data-act="save-override">${_t("schedules.start_override")}</button></div></div>
     </div></div>`;
     this._openModal(html);
