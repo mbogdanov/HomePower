@@ -1123,7 +1123,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 after = await within(a.read())
             ok_mode, ok_pw = follows(after)
             step(f"sent {want.mode.value}" + (f" {want.power_w} W" if want.power_w and caps.power_control else ""), ok_mode and ok_pw,
-                 f"battery reports mode={after.mode.value if after.mode else '?'}, setpoint={after.set_power_w}")
+                 f"battery reports mode={after.mode.value if after.mode else '?'}, setpoint={None if after.set_power_w is None else round(after.set_power_w)}")
             if slow and want.mode is Mode.CHARGE:
                 if drv is not None and hasattr(drv, "_cache"):
                     drv._cache = None
@@ -1132,7 +1132,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 if moved:
                     self.traces.reset(device_id)       # proven by hand: Charge is offered again
                 steps.append({"name": "battery actually charged", "ok": moved, "info": True, "detail": (
-                    f"after {waited} s: power {later.power_w if later.power_w is not None else '?'} W, charge {later.soc if later.soc is not None else '?'} %. "
+                    f"after {waited} s: power {'?' if later.power_w is None else round(later.power_w)} W, charge {'?' if later.soc is None else round(later.soc)} %. "
                     + ("Raising the reserve does start charging on this battery." if moved else
                        "The reserve was raised but it did not start charging yet: it may ignore the reserve in its current operating mode, "
                        "or it was already full. Check its app, and try again with the charge level lower."))})

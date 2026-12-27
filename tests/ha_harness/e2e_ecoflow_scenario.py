@@ -165,6 +165,9 @@ async def main():
     assert r_good["ok"] and names == ["control allowed", "battery readable", "battery free to be told", "sent hold", "sent charge", "battery actually charged", "handed back"], r_good
     assert r_good["steps"][0]["detail"] == "" and r_good["steps"][1]["detail"] == "", r_good      # a passing step shows no failure hint
     assert [x for x in r_good["steps"] if x["name"] == "battery actually charged"][0]["ok"] is True
+    import re
+    good = [x["detail"] for x in r_good["steps"] if x["name"] == "battery actually charged"][0]
+    assert re.search(r"power -?\d+ W, charge \d+ %", good), good       # whole figures, not the 86.48688 % a battery reports (#918)
     charged = [x for x in r_deaf["steps"] if x["name"] == "battery actually charged"][0]
     assert charged["ok"] is False and charged["info"] and "ignore the reserve" in charged["detail"], charged
     assert r_deaf["ok"] is True                                # the pass/fail result does not depend on the info line
