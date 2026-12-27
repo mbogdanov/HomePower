@@ -2219,7 +2219,7 @@ export default {
  "settings.same_unit_as_the_prices_above": "Same unit as the prices above. When exporting pays more than buying the energy back at your cheapest rate, solar goals leave the surplus to export.",
  "settings.save_everything_batteries_schedules_goals_scenes": "Save everything (batteries, schedules, goals, scenes and settings) to a file, or restore it later, for example after rebuilding Home Assistant.",
  "settings.save_group": "Save {group}",
- "settings.save_the_battery_for_peak_hours": "Save the battery for peak hours: don't let it discharge during cheap-rate periods",
+ "settings.save_the_battery_for_peak_hours": "Save the battery for peak hours: don't let it discharge during cheap-rate periods (for a tariff with one cheap rate; with half-hourly prices such as Agile it costs more than it saves)",
  "settings.saved": "Saved.",
  "settings.search_found": "Settings found: {n}",
  "settings.search_none": "No setting matches",
