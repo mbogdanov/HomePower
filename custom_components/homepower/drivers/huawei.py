@@ -51,15 +51,16 @@ class HuaweiDriver(VendorModbusDriver):
         "force_mode": ("Forcible charge/discharge", "", "live")}
 
     async def _read(self) -> Actual:
+        # what has to add up is read one straight after the other (#1004), what hardly changes after it
         live = await self.holding(37000, 5)
+        both = await self.optional(self.holding, 37760, 7)
+        pv = await self.holding(32064, 2)
+        meter = await self.optional(self.holding, 37113, 2)
         temp = await self.holding(37022, 1)
         lim = await self.holding(37046, 4)
         tot = await self.holding(37066, 4)
-        pv = await self.holding(32064, 2)
-        meter = await self.optional(self.holding, 37113, 2)
         force = await self.holding(47100, 1)
         power = (await self.holding(47247, 4)) if force[0] in (FORCE_CHARGE, FORCE_DISCHARGE) else None
-        both = await self.optional(self.holding, 37760, 7)
         if both is not None and both[2] != 0:                    # both units together (state 0: none of it is there)
             live = [both[2], both[5], both[6], live[3], both[0]]
             second = await self.optional(self.holding, 37753, 4)

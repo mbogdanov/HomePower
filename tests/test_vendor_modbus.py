@@ -5,7 +5,6 @@ from dataclasses import replace
 
 import pytest
 
-
 from core.models import Capabilities, Desired, DeviceConfig, Mode
 from core.reconcile import clamp, diff
 from hp.drivers import modbus as modbus_mod
@@ -849,6 +848,18 @@ def test_solis_looks_for_what_is_not_there_now_and_then(monkeypatch):
     assert [looked(301), looked(10)] == [[33300, 34275], [34275]]
     fake.put("i", 34275, [0])                                # seen once: asked for each time, also while it is away
     assert [looked(10), looked(10)] == [[34275], [34275]] and 33149 not in asked
+
+
+def test_huawei_reads_what_must_add_up_together():
+    d, fake, _ = make(HuaweiDriver)
+    asked, was = [], fake.read_holding
+
+    async def noted(addr, count):
+        asked.append(addr)
+        return await was(addr, count)
+    fake.read_holding = noted
+    run(d.read())
+    assert asked[:4] == [37000, 37760, 32064, 37113]
 
 
 def test_slot_now():
