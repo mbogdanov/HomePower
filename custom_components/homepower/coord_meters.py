@@ -262,7 +262,8 @@ class CoordMetersMixin:
     def _account_meters(self, wall: float) -> None:
         """Each smart meter's own energy totals (its Energy dashboard sensors): its grid, solar and house power added up (its
         circuits' are added up as sockets' are, coord_sockets).
-        A meter that has no reading adds nothing (and the next reading starts again, never across the gap)."""
+        One that misses an answer or two is counted across that (#1022); after more than a few minutes the next reading starts
+        again."""
         from .core.meters import meter_energy_keys, meter_house_key
 
         for m, _src in list(getattr(self, "meters", [])):
@@ -274,7 +275,7 @@ class CoordMetersMixin:
                 if role in counts:                 # energy counters: what they counted (#848)
                     self.meter.count(key, *counts[role])
                 else:
-                    self.meter.add(key, wall, w)
+                    self.meter.add(key, wall, w, bridge=True)
             gkey, skey = meter_energy_keys(m["meter_id"])
             if (METER_KINDS.get(m.get("kind")) or {}).get("driver") in ("anker_meter", "x1_meter"):
                 self._count_meter_grid(m, r.info if ok and r is not None else None, gkey, wall)

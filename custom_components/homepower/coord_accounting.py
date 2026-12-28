@@ -77,6 +77,7 @@ class AccountingMixin:
         daily: DailyStats
         hass: HomeAssistant
         health: Health
+        last_grid: float | None
         ledger: Ledger
         manager: HomePowerManager
         meter: EnergyMeter
@@ -245,8 +246,11 @@ class AccountingMixin:
         steps: dict[str, tuple[float, float]] = {}
         for did, act in actuals.items():
             steps[did] = self.meter.add(f"bat:{did}", wall, act.power_w if act.online else None, bridge=True)
+        # the grid's reading missing for a moment is bridged too; one stuck on an old value (last_grid has it) is not: that energy may
+        # never have flowed (#308)
+        gone = grid is None and self.last_grid is None
         self._counts = self._meter_counts()
-        g_in, g_out = self._grid_counted(*self.meter.add("grid", wall, grid))
+        g_in, g_out = self._grid_counted(*self.meter.add("grid", wall, grid, bridge=gone))
         g_in, g_out = self._grid_from_glow(g_in, g_out)
         self._note_panels(actuals)
         if (getattr(self, "solar_ext_w", None) or 0) > 50 and OTHER_SOLAR not in self.manager.pv_seen:
@@ -266,9 +270,9 @@ class AccountingMixin:
         self.daily.add(now.strftime("%Y-%m-%d"), pv_kwh=pv_in, export_kwh=g_out, import_kwh=g_in, cheap=self._is_cheap(rates, now, price),
                        pv_used_kwh=pv_used_in, battery_export_kwh=self._exported_share(actuals, grid) * sum(d_out for _in, d_out in steps.values()))
         load_w = self._house_load(seen, grid, pv or 0.0)
-        l_in, _ = self.meter.add("load", wall, load_w)
+        l_in, _ = self.meter.add("load", wall, load_w, bridge=gone)
         draw_w = self._whole_draw(seen, grid, load_w)
-        port_in, _ = self.meter.add("ports", wall, None if draw_w is None or load_w is None else draw_w - load_w)
+        port_in, _ = self.meter.add("ports", wall, None if draw_w is None or load_w is None else draw_w - load_w, bridge=gone)
         self.usage.add(now, g_in, g_out, l_in, pv_in, port_in)
         try:
             self._account_sockets(now, wall, price)

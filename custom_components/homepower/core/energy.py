@@ -62,6 +62,11 @@ class EnergyMeter:
         self.totals[f"{key}_in"] = self.totals.get(f"{key}_in", 0.0) + kwh_in
         self.totals[f"{key}_out"] = self.totals.get(f"{key}_out", 0.0) + kwh_out
 
+    def counted_to(self, key: str) -> float | None:
+        """When this power was last read and counted (None: not since it began afresh)."""
+        last = self._last.get(key)
+        return None if last is None else last[0]
+
     def get(self, key: str) -> float:
         return self.totals.get(key, 0.0)
 

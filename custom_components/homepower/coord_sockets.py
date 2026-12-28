@@ -159,12 +159,12 @@ class CoordSocketsMixin:
                 kwh = up
             else:
                 if r.get("stale"):
-                    self._socket_gaps.hold(sid, float(r["w"]), wall, day, slot, price)
+                    self._socket_gaps.hold(sid, float(r["w"]), wall, day, slot, price, self.meter.counted_to(socket_energy_key(sid)))
                 else:
-                    for g_day, g_slot, g_kwh, g_price in self._socket_gaps.settle(sid, w):
+                    for g_day, g_slot, g_kwh, g_price in self._socket_gaps.settle(sid, w, wall):
                         self.meter.count(socket_energy_key(sid), g_kwh)
                         self.socket_log.add(g_day, g_slot, sid, g_kwh, g_price)
-                kwh, _ = self.meter.add(socket_energy_key(sid), wall, w)
+                kwh, _ = self.meter.add(socket_energy_key(sid), wall, w, bridge=True)       # (gone for a moment only: #1022)
             self.socket_log.add(day, slot, sid, kwh, price)
 
     def _port_estimates(self, actuals: dict[str, Any]) -> dict[str, float]:

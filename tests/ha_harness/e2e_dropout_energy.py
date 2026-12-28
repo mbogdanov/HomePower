@@ -8,6 +8,7 @@ import time
 from dataclasses import replace
 
 import custom_components.homepower.coordinator as coordinator
+from custom_components.homepower.core.meters import MeterReading, meter_energy_keys
 from custom_components.homepower.core.models import Actual
 from homeassistant.util import dt as dt_util
 
@@ -52,6 +53,28 @@ async def main() -> None:
         assert missed > 25, missed
         for k in keys:
             assert abs(got[k] / true[k] - 1) < 0.005, (k, got[k], true[k], missed)
+        # the grid and a smart meter missing a reading: counted across it; a grid stuck on an old value: not (#308)
+        coord.meters = [({"meter_id": "m", "kind": "shelly", "name": "M", "channels": []}, None)]
+        off += 1000
+
+        async def cycle(grid, meter, age=None):
+            nonlocal off
+            off += 10
+            coord._grid_w = lambda *_a, **_k: grid
+            coord.grid_age_s = age
+            coord.meter_readings = {"m": meter}
+            await coord.async_refresh()
+        coord._read_meters = lambda: asyncio.sleep(0)
+        seen, kept = MeterReading(online=True, solar_w=700.0), MeterReading(online=True, solar_w=700.0, error="last reading kept: no reply")
+        skey = meter_energy_keys("m")[1] + "_in"
+        for gap, age, counted in ((None, None, True), (3000.0, 9999.0, False)):
+            await cycle(200.0, seen)
+            was = {k: coord.meter.get(k) for k in ("grid_in", skey)}
+            for _ in range(4):
+                await cycle(gap, kept, age)
+            await cycle(200.0, seen)
+            assert abs(coord.meter.get("grid_in") - was["grid_in"] - (200 * 50 / 3.6e6 if counted else 0)) < 2e-4, (gap, was)
+            assert abs((coord.meter.get(skey) - was[skey]) / (700 * 50 / 3.6e6) - 1) < 0.02, coord.meter.totals
         # a command sent since the grid was read: the house is worked out from the readings that go with the grid's
         st = coord._snap.devices["a"]
         actuals = {did: s.actual for did, s in coord._snap.devices.items()}
