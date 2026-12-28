@@ -22,7 +22,10 @@ The registers are from Pho3niX90/solis_modbus and Omnibattery's notes (read for 
 verified on hardware by HomePower: run Test control first.
 """
 from __future__ import annotations
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
+
+import time
 
 from ..core.models import Actual, Desired, Mode
 from .vendor_modbus import VendorModbusDriver, coldest, pct, s16, s32, u32
@@ -30,6 +33,9 @@ from .vendor_modbus import VendorModbusDriver, coldest, pct, s16, s32, u32
 FORCE_NONE, FORCE_CHARGE, FORCE_DISCHARGE = 0, 1, 2
 STEP_W = 10
 GRID_AND_PV = 3
+LOOK_AGAIN_S = 300.0            # a second battery or meter that has never been there
+
+T = TypeVar("T")
 TIMEOUT_MIN = 5
 TOP_W = 60000                       # above any Solis hybrid (they go to 50 kW); the battery's own limits come first
 
@@ -49,6 +55,22 @@ class SolisDriver(VendorModbusDriver):
         "force_mode": ("RC force mode", "", "live"), "set_charge": ("Force charge power", "W", "live"),
         "set_discharge": ("Force discharge power", "W", "live")}
 
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self._look_at: dict[str, float] = {}         # what was not there -> when to look for it again
+
+    async def _if_there(self, what: str, read: Callable[[], Awaitable[T | None]]) -> T | None:
+        """Something most inverters do not have: until it has been seen, asked for every few minutes only (#1003)."""
+        now = time.monotonic()
+        if now < self._look_at.get(what, now):
+            return None
+        got = await read()
+        if got is not None:
+            self._look_at[what] = float("-inf")
+        elif self._look_at.get(what) != float("-inf"):
+            self._look_at[what] = now + LOOK_AGAIN_S
+        return got
+
     async def _second(self) -> tuple[float, float | None] | None:
         """The second battery's charge level and power (+ charging); None when there is none."""
         a = await self.optional(self.inputs, 34275, 17)                 # 34275 voltage, 34278 SOC, 34291 direction
@@ -67,8 +89,8 @@ class SolisDriver(VendorModbusDriver):
         return float(max(0, s32(m[14:16])))                             # (at night its own standby use, a few W the other way)
 
     async def _read(self) -> Actual:
-        b = await self.inputs(33133, 8)                 # 33133-33140
-        p = await self.inputs(33149, 2)
+        b = await self.inputs(33133, 18)                # 33133-33150: the power and its direction from the same moment (#1003)
+        p = b[16:]
         act = await self.optional(self.inputs, 33079, 2)
         temp = await self.optional(self.inputs, 34350, 2)
         force = (await self.holding(43135, 2))          # 43135 force mode, 43136 charge power
@@ -84,10 +106,10 @@ class SolisDriver(VendorModbusDriver):
         pv = await self.optional(self.inputs, 33057, 2)
         if pv is not None:
             q["pv"] = u32(pv)
-        ext = await self._other_solar()
+        ext = await self._if_there("meter 2", self._other_solar)
         if ext is not None:
             q["pv_meter"] = ext
-        two = await self._second()
+        two = await self._if_there("battery 2", self._second)
         if two is not None:
             q.update(soc_1=soc, soc_2=two[0], battery_2_power=two[1])
             soc = q["soc"] = two[0] if soc is None else round((soc + two[0]) / 2, 1)

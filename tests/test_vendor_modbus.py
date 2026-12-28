@@ -782,6 +782,30 @@ def test_solis_meter_two_on_a_solar_inverter():
     assert a.online and a.pv_ext_w is None
 
 
+def test_solis_looks_for_what_is_not_there_now_and_then(monkeypatch):
+    # #1003
+    d, fake, _ = make(SolisDriver)
+    clock, asked, was = [1000.0], [], fake.read_input
+    monkeypatch.setattr("hp.drivers.solis.time.monotonic", lambda: clock[0])
+
+    async def noted(addr, count):
+        asked.append(addr)
+        return await was(addr, count)
+    fake.read_input = d.client.read_input = noted
+    fake.put("i", 33133, [520, 0, 1, 0, 0, 0, 60, 97])
+
+    def looked(later):
+        clock[0] += later
+        asked.clear()
+        assert run(d.read()).online
+        return [a for a in asked if a in (33300, 34275)]
+    assert [looked(0), looked(10), looked(280), looked(20)] == [[33300, 34275], [], [], [33300, 34275]]
+    fake.put("i", 34275, [5100, 0, 0, 42, 98])
+    assert [looked(301), looked(10)] == [[33300, 34275], [34275]]
+    fake.put("i", 34275, [0])                                # seen once: asked for each time, also while it is away
+    assert [looked(10), looked(10)] == [[34275], [34275]] and 33149 not in asked
+
+
 def test_slot_now():
     times = [0, 600, 1000, 1600, 2000, 2300]
     assert slot_now(times, 1030) == 2 and slot_now(times, 2330) == 5 and slot_now(times, 0) == 0
@@ -1034,6 +1058,8 @@ def test_solis_solar_and_second_battery():
     fake.put("i", 34275, [5100, 0, 0, 42, 98])
     fake.put("i", 34291, [1])
     fake.put("i", 34368, [0xFFFF, 0xF63C])
+    assert run(d.read()).soc == 60 and d._look_at["battery 2"] > 0      # looked for again in a few minutes only
+    d._look_at["battery 2"] = 0.0
     a = run(d.read())
     assert a.soc == 51 and a.power_w == -4800 and (d.last_quota["soc_1"], d.last_quota["soc_2"]) == (60, 42)
     fake.put("i", 34368, words32(1000))
