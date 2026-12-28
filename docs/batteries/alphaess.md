@@ -12,6 +12,8 @@ AlphaESS's own Modbus register list (holding registers, FC03 / FC16), as the alp
 |---|---|---|---|
 | `soc` | 0x0102 (0.1 %) | Outside 0–100 → none. | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
 | `power_w` | 0x0126 (s16, W, + discharging) | Turned round (+ charging). | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
+| `pv_w` | 0x041F, 0x0423 … 0x0433 (u32, W), added up | — | `… solar power` sensor, solar used. |
+| `pv_ext_w` | 0x00A1 (i32, W) | Its size, whichever sign. | Solar from another inverter, where AlphaESS's PV meter is fitted. |
 | `ac_w` | 0x040C–0x040D (s32, W) | + into the house. | The house figure (`core/models.battery_ac_w`). |
 | `temp_c` | 0x010D (0.1 °C), its coldest cell | The hottest (0x0110) where that reads 0. | Battery temperature (cold-weather checks, health trend). |
 | `soh` | 0x011B (0.1 %) | — | `… state of health` sensor. |

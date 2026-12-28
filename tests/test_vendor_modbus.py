@@ -943,3 +943,90 @@ def test_a_register_maps_coarse_set_point_reads_back_as_what_was_asked(scale):
     assert diff(Desired(Mode.CHARGE, 2900), run(d.read()))              # (the other way, or another power, is still a difference)
     run(d.apply(Desired(Mode.AUTO)))
     assert run(d.read()).set_power_step_w is None
+
+
+# ---------------------------------------------------------------- the hybrids' own solar (#997) and a Solis's second battery (#998)
+@pytest.mark.parametrize("model", ["h1", "h3"])
+def test_foxess_solar(model):
+    d, fake, _ = make(FoxEssDriver, conn={"model": model})
+    fake.put("h", 31022 if model == "h1" else 31036, [(-900) & 0xFFFF, 0, 48])
+    fake.fail[("h", 39279)] = 2                              # an H1 G1, or any H3
+    fake.put("h", 31000, [3000, 40, 1200, 3100, 30, 800])
+    a = run(d.read())
+    assert a.pv_w == 2000 and a.power_w == 900 and d.last_quota["pv"] == 2000 and run(d.probe())["pv_w"] == 2000
+    fake.put("h", 31002, [(-3) & 0xFFFF])
+    assert run(d.read()).pv_w == 800
+    fake.fail[("h", 31002)] = 2
+    assert run(d.read()).pv_w is None
+    fake.fail.pop(("h", 39279))
+    fake.fail[("h", 39283)] = 2
+    fake.put("h", 39279, [*words32(1500), 0, 0xFFFF])        # an H1 G2: its -1 has no high word
+    assert run(d.read()).pv_w == (1500 if model == "h1" else None)
+    if model == "h1":
+        fake.fail.pop(("h", 39283))
+        fake.put("h", 39283, [*words32(700), *words32(300)])         # a KH's four strings
+        assert run(d.read()).pv_w == 2500
+
+
+def test_solis_solar_and_second_battery():
+    d, fake, _ = make(SolisDriver)
+    fake.put("i", 33133, [520, 0, 1, 0, 0, 0, 60, 97])
+    fake.put("i", 33149, [0xFFFF, 0xF704])                   # -2300 W, discharging (as solis_modbus's own test has it)
+    fake.put("i", 33057, words32(4100))
+    a = run(d.read())
+    assert a.soc == 60 and a.power_w == -2300 and a.pv_w == 4100 and "soc_2" not in d.last_quota       # one battery
+    fake.put("i", 34275, [5100, 0, 0, 42, 98])
+    fake.put("i", 34291, [1])
+    fake.put("i", 34368, [0xFFFF, 0xF63C])
+    a = run(d.read())
+    assert a.soc == 51 and a.power_w == -4800 and (d.last_quota["soc_1"], d.last_quota["soc_2"]) == (60, 42)
+    fake.put("i", 34368, words32(1000))
+    fake.put("i", 34291, [0])
+    assert run(d.read()).power_w == -1300 and d.last_quota["battery_2_power"] == 1000
+    p = run(d.probe())
+    assert (p["soc"], p["power_w"], p["pv_w"]) == (51, -1300, 4100)
+    fake.put("i", 33139, [101])                              # the first gives no level
+    assert run(d.read()).soc == 42
+    fake.put("i", 33139, [60])
+    fake.put("i", 34291, [7])                                # which way is not known: nor is the total
+    assert run(d.read()).power_w is None
+    fake.put("i", 34291, [0])
+    fake.put("i", 33135, [7])
+    assert run(d.read()).power_w is None
+    fake.put("i", 33135, [1])
+    fake.put("i", 34278, [0])                                # no battery on the second port
+    assert run(d.read()).power_w == -2300
+    fake.fail[("i", 34275)] = fake.fail[("i", 33057)] = 2
+    a = run(d.read())
+    assert a.soc == 60 and a.power_w == -2300 and a.pv_w is None
+
+
+def test_solaredge_solar():
+    d, fake, _ = make(SolarEdgeDriver)
+    _se_battery(fake, power=2100.0)                          # charging
+    fake.put("h", 40100, [5000, 0])
+    a = run(d.read())
+    assert a.pv_w == 7100 and a.power_w == 2100
+    _se_battery(fake, power=-800.0)
+    fake.put("h", 40100, [2512, (-1) & 0xFFFF])              # 251.2 W: less than the battery gives (losses)
+    assert run(d.read()).pv_w == 0
+    fake.put("h", 40100, [30000, (-1) & 0xFFFF])
+    assert run(d.read()).pv_w == 2200 and run(d.probe())["pv_w"] == 2200
+    for gone in ([0x8000, 0], [5000, 0x8000]):
+        fake.put("h", 40100, gone)
+        assert run(d.read()).pv_w is None
+    fake.fail[("h", 40100)] = 2
+    assert run(d.read()).pv_w is None
+
+
+def test_alphaess_solar():
+    d, fake, _ = make(AlphaEssDriver)
+    fake.put("h", 0x041D, [0] * 24)
+    for i in range(6):
+        fake.put("h", 0x041F + 4 * i, words32(100 * (i + 1)))
+    fake.put("h", 0x00A1, words32(-650))                     # a meter on another inverter, whichever way it counts
+    a = run(d.read())
+    assert a.pv_w == 2100 and a.pv_ext_w == 650
+    fake.fail[("h", 0x041D)] = fake.fail[("h", 0x00A1)] = 2
+    a = run(d.read())
+    assert a.online and a.pv_w is None and a.pv_ext_w is None
