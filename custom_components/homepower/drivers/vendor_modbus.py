@@ -60,6 +60,22 @@ def coldest(low: float | None, high: float | None) -> float | None:
     return high if low is None or low == 0 or (high is not None and low > high) else low
 
 
+SUN_W = 50.0             # solar worth taking into account
+SUN_REFRESH_S = 9.0      # with it, a command worked out from it is worked out again this often
+FULL_PCT = 98.0          # from here a battery takes hardly any surplus
+
+
+def ac_side(mode: Mode, watts: int, solar_w: float | None, house_w: float | None, soc: float | None) -> int:
+    """What a hybrid inverter's AC side has to give (+ out) for its battery to do what is asked, its own solar on top (#1001).
+    Hold: the solar covers the house, and what is left of it goes into the battery, unless that is full or the house's use is
+    not known: then all of it goes out, and the battery rests."""
+    sun = solar_w if solar_w is not None and solar_w >= SUN_W else 0.0
+    if mode is Mode.HOLD:
+        spare = house_w is not None and house_w > 0 and (soc is None or soc < FULL_PCT)
+        return int(min(sun, house_w) if spare and house_w is not None else sun)
+    return int(sun + (watts if mode is Mode.DISCHARGE else -watts))
+
+
 class VendorModbusDriver:
     PORT = 502
     UNIT = 1

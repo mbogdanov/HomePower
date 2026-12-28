@@ -28,8 +28,8 @@ The battery's sheet (the cog on its card) lists every value read, named as in th
 
 | Wanted | What HomePower sends |
 |---|---|
-| Charge / Discharge at P W | 44001 = 300 s timeout, 44002 = ∓P (+ out), 44000 = 1 (remote control on). |
-| Hold | The same at 0 W. |
+| Charge / Discharge at P W | 44001 = 300 s timeout, 44002 = ∓P + its solar now (+ out), 44000 = 1 (remote control on). Sent again every minute, every 9 seconds while there is sun. |
+| Hold | The same with its solar, up to the house's use (31016; H3 31029-31): the surplus charges the battery, or goes out when it is full. |
 | Auto | 44000 = 0. |
 
 See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

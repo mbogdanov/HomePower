@@ -8,7 +8,7 @@ from core.models import Capabilities, Desired, DeviceConfig, Mode
 from core.reconcile import clamp, diff
 from hp.drivers import modbus as modbus_mod
 from hp.drivers.modbus import ModbusError, ModbusTcpClient
-from hp.drivers.vendor_modbus import VendorModbusDriver, pct, s32, text, u32, words32
+from hp.drivers.vendor_modbus import VendorModbusDriver, ac_side, pct, s16, s32, text, u32, words32
 from hp.drivers.alphaess import AlphaEssDriver, dispatch_block
 from hp.drivers.huawei import HuaweiDriver
 from hp.drivers.marstek import MarstekDriver
@@ -519,12 +519,13 @@ def test_solax():
     a = run(d.read())
     assert a.soc == 77 and a.power_w == -600 and a.pv_w == 2000 and a.grid_w == -500 and a.temp_c == 24 and a.mode is Mode.AUTO
     run(d.apply(Desired(Mode.CHARGE, 2500, target_soc=90)))
-    assert fake.writes[-1] == (0x7C, [1, 1, 2500, 0, 0, 0, 180, 90, 0, 0, 0, 0, 0])
+    assert fake.writes[-1] == (0x7C, [1, 1, 500, 0, 0, 0, 180, 90, 0, 0, 0, 0, 0])      # 2500 less 2000 of solar (#1001)
     a = run(d.read())
     assert a.mode is Mode.CHARGE and a.set_power_w == 2500
     run(d.apply(Desired(Mode.DISCHARGE, 1000)))
-    assert fake.writes[-1][1][2:4] == words32(-1000, "little")
+    assert fake.writes[-1][1][2:4] == words32(-3000, "little")
     run(d.apply(Desired(Mode.HOLD)))
+    assert fake.writes[-1][1][2:4] == words32(-2000, "little")       # the house takes 2100 W: all the solar
     assert run(d.read()).set_power_w == 0
     run(d.apply(Desired(Mode.AUTO)))
     assert fake.writes[-1] == (0x7C, [0] * 13) and run(d.read()).mode is Mode.AUTO
@@ -1059,3 +1060,56 @@ def test_alphaess_solar():
     fake.fail[("h", 0x041D)] = fake.fail[("h", 0x00A1)] = 2
     a = run(d.read())
     assert a.online and a.pv_w is None and a.pv_ext_w is None
+
+
+def test_what_the_ac_side_gives_for_the_battery_to_do_as_asked():
+    """#1001: 0 W on the AC side with sun is no Hold for the house: it buys while the battery fills."""
+    assert ac_side(Mode.CHARGE, 2000, None, None, 50) == -2000 and ac_side(Mode.DISCHARGE, 1000, 49, 500, 50) == 1000
+    assert ac_side(Mode.CHARGE, 2000, 1500, 400, 50) == -500 and ac_side(Mode.CHARGE, 1000, 3000, 400, 50) == 2000
+    assert ac_side(Mode.DISCHARGE, 1000, 2000, 400, 50) == 3000
+    assert ac_side(Mode.HOLD, 0, 2000, 600, 50) == 600 and ac_side(Mode.HOLD, 0, 2000, 2600, 50) == 2000
+    assert ac_side(Mode.HOLD, 0, 2000, 600, 98) == 2000 and ac_side(Mode.HOLD, 0, 2000, 600, None) == 600
+    assert ac_side(Mode.HOLD, 0, 2000, None, 50) == 2000 and ac_side(Mode.HOLD, 0, 2000, 0, 50) == 2000
+    assert ac_side(Mode.HOLD, 0, 0, 600, 50) == 0
+
+
+def test_solax_and_foxess_follow_the_sun():
+    d, fake, _ = make(SolaxDriver)
+    fake.put("i", 0x0A, [3000, 0])
+    fake.put("i", 0x16, [2000, 0, 24, 0, 0, 0, 60])              # 3000 of sun, 2000 into the battery, no meter: 1000 out
+    run(d.apply(Desired(Mode.HOLD)))
+    assert fake.writes[-1][1][2:4] == words32(-3000, "little") and d.REFRESH_S == 9
+    fake.put("i", 0x46, words32(400, "little"))                  # a meter: the house takes 600 of the 1000
+    run(d.apply(Desired(Mode.HOLD)))
+    assert fake.writes[-1][1][2:4] == words32(-600, "little") and run(d.read()).mode is Mode.HOLD
+    fake.put("i", 0x0A, [0, 0])
+    run(d.apply(Desired(Mode.HOLD)))
+    assert fake.writes[-1][1][2:4] == [0, 0] and d.REFRESH_S == 60
+    run(d.apply(Desired(Mode.DISCHARGE, 90000)))
+    for model in ("h1", "h3"):
+        d, fake, _ = make(FoxEssDriver, conn={"model": model})
+        fake.fail[("h", 39279)] = 2
+        fake.put("h", 31022 if model == "h1" else 31036, [0, 200, 60])
+        fake.put("h", 31002, [1500, 0, 0, 500])
+        fake.put("h", *((31016, [700]) if model == "h1" else (31029, [300, 300, 100])))
+
+        def sent():
+            return s16(fake.h[44002]) if model == "h1" else s32([fake.h[44002], fake.h[44003]])
+        run(d.apply(Desired(Mode.HOLD)))
+        assert sent() == 700 and d.REFRESH_S == 9
+        a = run(d.read())
+        assert a.mode is Mode.HOLD and a.set_power_w == 0        # (700 out on its AC side is no discharge)
+        run(d.apply(Desired(Mode.CHARGE, 1200)))
+        a = run(d.read())
+        assert sent() == 800 and a.mode is Mode.CHARGE and a.set_power_w == 1200
+        run(d.apply(Desired(Mode.DISCHARGE, 1000)))
+        assert sent() == 3000 and run(d.read()).set_power_w == 1000
+        fake.put("h", 44002, [500] if model == "h1" else words32(500))       # another tool's
+        a = run(d.read())
+        assert a.mode is Mode.DISCHARGE and a.set_power_w == 500
+        fake.fail[("h", 31016 if model == "h1" else 31029)] = 2
+        run(d.apply(Desired(Mode.HOLD)))
+        assert sent() == 2000                                    # the house's use not known: the battery rests
+        fake.put("h", 31002, [0, 0, 0, 0])
+        run(d.apply(Desired(Mode.HOLD)))
+        assert sent() == 0 and d.REFRESH_S == 60 and run(d.read()).mode is Mode.HOLD

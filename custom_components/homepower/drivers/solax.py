@@ -13,7 +13,9 @@ Port 502, unit id 1. 32-bit values are sent low word first.
   target SOC, target energy (u32), charge/discharge power (i32), timeout (s). Mode 0 (all zeros) ends it.
 
 The command lasts DURATION_S and then the inverter goes back to its own work mode by itself: HomePower sends it again every
-minute while it holds the battery. Hold is power control at 0 W on the AC side (its own solar still charges the battery).
+minute while it holds the battery, and every few seconds while there is sun: the active power is the AC side's, so the solar is
+put on top of what the battery is asked for (vendor_modbus.ac_side, #1001). On Hold the solar covers the house first (known where
+its grid meter reads something) and only the surplus charges the battery.
 Gen2 / Gen3 inverters have no remote control: monitor them, or use Add battery > Anything else with the integration's work
 mode.
 
@@ -24,7 +26,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core.models import Actual, Desired, Mode
-from .vendor_modbus import VendorModbusDriver, pct, s16, s32, text, words32
+from .vendor_modbus import SUN_REFRESH_S, SUN_W, VendorModbusDriver, ac_side, pct, s16, s32, text, words32
 
 RC = 0x7C
 DURATION_S = 180
@@ -50,6 +52,7 @@ class SolaxDriver(VendorModbusDriver):
         self._sent: tuple[Mode, int] | None = None     # remote control does not read back: what HomePower last sent
         self._gen: int | None = None                    # 5 or 6; 0: an earlier one (None: not asked yet)
         self._protocol = 0
+        self._metered = False                           # its grid meter has read something: there is one
 
     async def _more(self, q: dict[str, Any]) -> None:
         """The solar inputs after the second and the second battery, which only Gen5 and Gen6 have, added to the readings."""
@@ -99,7 +102,11 @@ class SolaxDriver(VendorModbusDriver):
             self._sent = None
             return
         w = self.watts(desired, TOP_W)
-        ap = w if desired.mode is Mode.CHARGE else -w
+        now = await self._read()                       # (the solar and the house's use as they are now)
+        self._metered = self._metered or bool(now.grid_w)
+        house = (now.pv_w or 0.0) - (now.power_w or 0.0) + (now.grid_w or 0.0) if self._metered else None
+        ap = -max(-TOP_W, min(TOP_W, ac_side(desired.mode, w, now.pv_w, house, now.soc)))
+        self.REFRESH_S = SUN_REFRESH_S if (now.pv_w or 0.0) >= SUN_W else type(self).REFRESH_S
         block = [1, 1, *words32(ap, LO), *words32(0, LO), DURATION_S, desired.target_soc or 100, *words32(0, LO),
                  *words32(0, LO), 0]
         await self.client.write_multiple(RC, block)

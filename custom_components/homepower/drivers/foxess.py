@@ -15,7 +15,9 @@ An older KH's strings 3 and 4 are not read.
 
 Remote control is written timeout and power first, enable last; HomePower asks for a 5-minute timeout and sends it again every
 minute while it holds the battery, so if Home Assistant stops the inverter is back on its own within minutes. Auto switches
-remote control off. Hold is remote control at 0 W on the AC side (its own solar still charges the battery).
+remote control off. The power being the AC side's, the solar is put on top of what the battery is asked for, and worked out again
+every few seconds while there is sun (vendor_modbus.ac_side, #1001). On Hold the solar covers the house first (its use: 31016, or
+31029-31 per phase on the H3, i16, W) and only the surplus charges the battery.
 
 The remote-control registers and the per-model addresses are from the foxess_modbus integration (nathanmarlor, read for the
 protocol only, no code taken). The H3-Pro and H3 Smart use another map and are not covered yet: add them through the
@@ -26,7 +28,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core.models import Actual, Desired, Mode
-from .vendor_modbus import VendorModbusDriver, pct, s16, s32, words32
+from .vendor_modbus import SUN_REFRESH_S, SUN_W, VendorModbusDriver, ac_side, pct, s16, s32, words32
 
 FAMILIES = {"h1": "H1 / AC1 / KH", "h3": "H3"}
 ENABLE, TIMEOUT, POWER = 44000, 44001, 44002
@@ -55,6 +57,14 @@ class FoxEssDriver(VendorModbusDriver):
         r = await self.holding(base, 3)                    # battery power, its temperature, SOC
         return pct(float(r[2])), s16(r[0]), s16(r[1]) / 10
 
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self._sent: tuple[int, Mode, int] | None = None     # the AC power last sent, and what it was for
+
+    async def _house(self) -> float | None:
+        r = await (self.optional(self.holding, 31029, 3) if self.family == "h3" else self.optional(self.holding, 31016, 1))
+        return None if r is None else float(sum(s16(v) for v in r))
+
     async def _solar(self) -> float | None:
         if self.family == "h1" and (r := await self.optional(self.holding, 39279, 4)) is not None:
             r = r + (await self.optional(self.holding, 39283, 4) or [])
@@ -74,6 +84,8 @@ class FoxEssDriver(VendorModbusDriver):
             q.update(remote_enable="on" if rc[0] == 1 else "off", remote_timeout=rc[1], remote_power=ap)
             if rc[0] != 1:
                 mode = Mode.AUTO
+            elif self._sent is not None and ap == self._sent[0]:
+                mode, set_w = self._sent[1:]
             else:
                 mode, set_w = (Mode.HOLD, 0) if ap == 0 else ((Mode.DISCHARGE if ap > 0 else Mode.CHARGE), abs(ap))
         self.last_quota = q
@@ -87,9 +99,15 @@ class FoxEssDriver(VendorModbusDriver):
         w = self.client.write_multiple
         if desired.mode is Mode.AUTO:
             await w(ENABLE, [0])
+            self._sent = None
             return
         watts = self.watts(desired, 32000)
-        ap = -watts if desired.mode is Mode.CHARGE else watts
+        soc, _bat, _temp = await self._flow()                # (the solar and the house's use as they are now)
+        pv = await self._solar()
+        house = await self._house() if desired.mode is Mode.HOLD else None
+        ap = max(-32000, min(32000, ac_side(desired.mode, watts, pv, house, soc)))
+        self.REFRESH_S = SUN_REFRESH_S if (pv or 0.0) >= SUN_W else type(self).REFRESH_S
         await w(TIMEOUT, [TIMEOUT_S])
         await w(POWER, [ap & 0xFFFF] if self.family == "h1" else words32(ap))
         await w(ENABLE, [1])
+        self._sent = (ap, desired.mode, 0 if desired.mode is Mode.HOLD else watts)

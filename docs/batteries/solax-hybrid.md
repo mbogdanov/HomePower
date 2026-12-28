@@ -29,8 +29,8 @@ The battery's sheet (the cog on its card) lists every value read, named as in th
 
 | Wanted | What HomePower sends |
 |---|---|
-| Charge / Discharge at P W | One write at 0x7C: remote control on, power mode, active power ±P, 180 s duration (renewed every minute). |
-| Hold | The same at 0 W. |
+| Charge / Discharge at P W | One write at 0x7C: remote control on, power mode, active power ±P less its solar now (+ in), 180 s duration (renewed every minute, every 9 seconds while there is sun). |
+| Hold | The same with its solar, up to the house's use where its grid meter reads something: the surplus charges the battery, or goes out when it is full. |
 | Auto | 0x7C block zeroed: remote control off. |
 
 See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).
