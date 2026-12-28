@@ -162,3 +162,16 @@ def test_a_meter_already_here_is_recognised_under_another_name():
     assert same_meter(ent(("sensor.a", "grid")), here) == "Shelly"
     assert same_meter(ent(("sensor.a", "house")), here) is None and same_meter(ent(("sensor.b", "none")), here) is None
     assert same_meter({**here["m"]}, here) is None                                    # itself, edited
+
+
+def test_where_a_batterys_commands_go():
+    # #1012: a name, a sensor or a limit changes nothing; an address, a control or the way in does
+    from core.found import another_battery, commanded_at
+    a = _bat("a", "sungrow_sh", {"host": "10.0.0.5", "serial": "S1"}, driver="sungrow")
+    assert commanded_at(a) == commanded_at({**a, "name": "New", "max_charge_w": 5, "entities": {"soc": "sensor.x"}})
+    for other in ({"connection": {"host": "10.0.0.6"}}, {"connection": {"host": "10.0.0.5", "unit_id": 2}}, {"driver": "solis"},
+                  {"entities": {"mode": "select.m"}}):
+        assert commanded_at(a) != commanded_at({**a, **other}), other
+    moved = {**a, "connection": {"host": "10.0.0.6", "serial": "S1"}}
+    assert not another_battery(a, moved) and not another_battery(a, {**a, "connection": {"host": "10.0.0.6"}})
+    assert another_battery(a, {**a, "connection": {"host": "10.0.0.5", "serial": "S2"}}) and another_battery(a, {**a, "driver": "solis"})

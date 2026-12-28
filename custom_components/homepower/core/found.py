@@ -120,6 +120,18 @@ def same_battery(new: dict[str, Any], devices: dict[str, dict[str, Any]]) -> str
     return None
 
 
+def commanded_at(dev: dict[str, Any]) -> tuple[Any, ...]:
+    """Where a battery's commands go: another answer after an edit means the one held until now is no longer managed (#1012)."""
+    controls = {k: e for k, e in (dev.get("entities") or {}).items() if e and not str(e).startswith(("sensor.", "binary_sensor."))}
+    return _driver(dev), _where(dev), controls
+
+
+def another_battery(old: dict[str, Any], new: dict[str, Any]) -> bool:
+    """The settings saved from the old one mean nothing to the new one: another make (or way in), or another serial number."""
+    was, now = _serial(old), _serial(new)
+    return _driver(old) != _driver(new) or bool(was and now and was != now)
+
+
 def known_hosts(devices: dict[str, dict[str, Any]]) -> set[str]:
     """Addresses of the local batteries HomePower already talks to: the network scan leaves them alone (an Anker battery takes
     one Modbus client at a time, and HomePower is it)."""

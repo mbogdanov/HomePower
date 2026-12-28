@@ -50,7 +50,7 @@ class BackupMixin:
         _check_new_device: Any
         _check_not_twice: Any
         _check_meter_not_twice: Any
-        _hand_back: Any
+        _let_go: Any
         _meter_with_saved_secret: Any
         coordinator: HomePowerCoordinator | None
         _with_saved_secret: Any
@@ -182,8 +182,7 @@ class BackupMixin:
                 had = set((old or {}).get("entities", {}).values())         # a socket's sensor would be counted twice: as when saved
                 self.check_not_a_socket([e for e in (d.get("entities") or {}).values() if e not in had], "a battery's sensor")
                 self._check_not_twice(d)
-                if old and old.get("control_enabled", True) and not d["control_enabled"]:
-                    await self._hand_back(d["device_id"])        # control is being revoked by the restore: do not leave it forced
+                await self._let_go(old, d)        # (control revoked, or another address, by the restore: not left forced)
                 self.devices[d["device_id"]] = d
                 added["devices"] += 1
             except (ValidationError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:

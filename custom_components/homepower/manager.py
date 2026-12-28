@@ -19,7 +19,7 @@ from .adapters.ha_entities import HaEntityAdapter
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .coordinator import HomePowerCoordinator
 from .core.alerts import silenceable
-from .core.found import same_battery
+from .core.found import another_battery, commanded_at, same_battery
 from .core.insights import DEFAULT_SCENES, SceneError, clean_scene
 from .core.meters import meter_from_dict, solar_only
 from .core.sockets import socket_from_dict
@@ -738,14 +738,30 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
         self.check_not_a_socket([e for e in (d.get("entities") or {}).values() if e not in had], "a battery's sensor")
         self._check_not_twice(d)
         old = self.devices.get(d["device_id"])
-        revoked = bool(old and old.get("control_enabled", True) and not d["control_enabled"])
-        with self._leaving(d["device_id"]) if revoked else nullcontext():
-            if revoked:
-                await self._hand_back(d["device_id"])   # control is being revoked: don't leave it forced
+        with self._leaving(d["device_id"]) if self._letting_go(old, d) else nullcontext():
+            await self._let_go(old, d)
             await self._store_device(d, old)
         if new:                                    # (one added another way gets its sample when HomePower next starts)
             await self.seed_warranty()
         return d
+
+    @staticmethod
+    def _letting_go(old: dict[str, Any] | None, d: dict[str, Any]) -> bool:
+        """These new settings end HomePower's control of the battery as it was: switched off, or its commands go elsewhere now."""
+        return bool(old and old.get("control_enabled", True) and (not d["control_enabled"] or commanded_at(old) != commanded_at(d)))
+
+    async def _let_go(self, old: dict[str, Any] | None, d: dict[str, Any]) -> None:
+        """Before a battery's settings are replaced: never leave the one held until now forced (#1012)."""
+        did = d["device_id"]
+        if old is None or not self._letting_go(old, d):
+            return
+        st = self.coordinator._snap.devices.get(did) if self.coordinator else None
+        away = st is not None and st.actual is not None and not st.actual.online
+        if not d["control_enabled"] or not away:       # (away: it has a new address, say, and is handed back there)
+            await self._hand_back(did)
+        if another_battery(old, d):
+            self.ecoflow_orig.pop(did, None)
+            self.confirmed.discard(did)
 
     async def _store_device(self, d: dict[str, Any], old: dict[str, Any] | None) -> None:
         self.devices[d["device_id"]] = d
