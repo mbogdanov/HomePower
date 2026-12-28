@@ -586,3 +586,24 @@ def test_an_anker_p1_meter_is_told_by_its_serial_and_read_as_its_one_grid_figure
                {"entity_id": "sensor.g2_ct2", "unique_id": "01G_secondary_total_active_power", "platform": "anker_solix_official", "device_id": "g", "device_name": "Gen 2"}]
     got = {f["name"]: [(c["entity"], c["role"]) for c in f["channels"]] for f in integration_meters(sensors)}
     assert got == {"P1": [("sensor.p1_power", "grid")], "Gen 2": [("sensor.g2_ct1", "grid"), ("sensor.g2_ct2", "solar")]}, got
+
+
+def test_an_x1s_meter_does_not_wait_long_for_an_x1_that_is_failing(monkeypatch):
+    # #1020: a silent X1 is given two seconds of the cycle; its meter, which waits for that read, must not take fifteen
+    import time
+
+    from types import SimpleNamespace
+
+    from hp import meter_sources as ms
+
+    monkeypatch.setattr(ms, "READ_TIMEOUT_S", 0.4)
+    monkeypatch.setattr(ms.X1MeterSource, "BRIEF_S", 0.02)
+
+    async def took(last_error):
+        drv = SimpleNamespace(client=object(), last_error=last_error, read_pending=asyncio.get_running_loop().create_future(),
+                              meter_regs=None, meter_error=None)
+        t = time.monotonic()
+        r = await ms.X1MeterSource({"connection": {"battery": "x"}}, lambda _b: drv).read()
+        assert not r.online and not drv.read_pending.cancelled()
+        return time.monotonic() - t
+    assert asyncio.run(took("no reply")) < 0.3 <= asyncio.run(took(None)) + 0.05

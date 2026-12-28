@@ -75,6 +75,7 @@ class X1MeterSource:
     battery's (a slow X1 queueing both made its own reads run late and its figures go stale). The Test button (force) reads
     them at once. Nothing to close: the connection is the X1's."""
 
+    BRIEF_S = 2.0                            # how long it waits for an X1 whose last read failed: it must not hold up the cycle (#1020)
     FRESH_S = 60.0                           # the X1's last copy older than this (its reads failing): no reading
 
     def __init__(self, cfg: dict[str, Any], driver: Any) -> None:
@@ -92,7 +93,7 @@ class X1MeterSource:
             pending = getattr(drv, "read_pending", None)
             if isinstance(pending, asyncio.Future) and not pending.done():
                 try:                                       # this cycle's read of the X1 under way: its registers, not the last cycle's
-                    await asyncio.wait_for(asyncio.shield(pending), READ_TIMEOUT_S)
+                    await asyncio.wait_for(asyncio.shield(pending), self.BRIEF_S if getattr(drv, "last_error", None) else READ_TIMEOUT_S)
                 except asyncio.TimeoutError:
                     pass
             regs_now: dict[int, int] | None = getattr(drv, "meter_regs", None)
