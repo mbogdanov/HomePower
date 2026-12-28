@@ -360,6 +360,23 @@ def test_indevolt(monkeypatch):
     assert not run(d.read()).online
 
 
+def test_indevolt_direction_comes_from_its_state():
+    # #981: the sign of 6000 is not settled for every model: 6001 says which way, where it says
+    from hp.drivers.indevolt import battery_w
+
+    for w, state, want in ((-800, 1001, 800), (800, 1001, 800), (800, 1002, -800), (-800, 1002, -800), (800, 1000, -800),
+                           (800, None, -800), (None, 1001, None)):
+        assert battery_w({"6000": w, "6001": state}) == want, (w, state)
+    f = FakeIndevolt()
+    d = IndevoltDriver(cfg("indevolt"), f)
+    a = run(d.read())
+    assert a.own_kwh == (10, 8) and a.temp_c == 22 and a.power_w == 800
+    # a first-generation model: its pack's temperature, no 9012
+    f.fail["/rpc/Indevolt.GetData"] = Resp(200, {"6000": 450, "6001": 1002, "6002": 64, "7101": 5, "7605": 28.1, "6006": 277.16})
+    a = run(d.read())
+    assert a.power_w == -450 and a.temp_c == 28.1 and a.own_kwh is None and a.mode is Mode.AUTO
+
+
 def test_zendure_trimmed_limit_is_not_hems():
     """#471: the SolarFlow trims a limit to its own maximum; only a changed AC mode or a limit put to 0 is HEMS."""
     z = FakeZendure()
