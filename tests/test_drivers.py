@@ -2117,11 +2117,11 @@ def test_ecoflow_logs_a_failing_cloud_once_and_says_when_it_is_back(caplog):
         d.api = Failing({})
         caplog.set_level(logging.DEBUG)
         for _ in range(4):
-            d._cache = None
+            d._cache, d._failed_at = None, float("-inf")        # (30 s later)
             await d.read()
         assert len([r for r in caplog.records if r.levelno == logging.WARNING and "read failed" in r.getMessage()]) == 1
         d.api = FakeApi({"soc": 40, "backupReverseSoc": 10})
-        d._cache = None
+        d._cache, d._failed_at = None, float("-inf")
         await d.read()
         assert any("readings are back" in r.getMessage() for r in caplog.records)
     asyncio.run(go())
@@ -2449,6 +2449,43 @@ def test_ecoflow_quota_falls_back_to_the_signed_post_when_the_get_signature_is_r
     api._call = other
     with pytest.raises(EcoFlowError):                    # any other refusal is not retried
         asyncio.run(api.quota("BK61X"))
+
+
+def test_ecoflow_is_not_asked_every_cycle_while_its_servers_are_failing(monkeypatch, caplog):
+    """#1019: its answers on 28-12-2026, both batteries asked again within seconds until it said 1020."""
+    from hp.drivers import ecoflow as E
+
+    clock = {"t": 5000.0}
+    monkeypatch.setattr(E.time, "monotonic", lambda: clock["t"])
+    said = [("500", '504 GATEWAY_TIMEOUT "Response took longer than timeout: PT10S"'), ("500", "connection timed out: /10.0.0.7:8098")]
+
+    class Down(FakeApi):
+        asked = 0
+
+        async def quota(self, sn):
+            Down.asked += 1
+            code, text = said[Down.asked % len(said)]
+            err = E.EcoFlowError(f"EcoFlow error {code}: {text}")
+            err.code = code
+            raise err
+    d = eco({})
+    d.api = Down({})
+
+    def run(seconds):
+        Down.asked, end = 0, clock["t"] + seconds
+        while clock["t"] < end:
+            assert not asyncio.run(d.read()).online
+            clock["t"] += 10
+        return Down.asked
+    assert run(300) == 10                                                   # every 30 s, not every 10
+    assert "servers are failing" in d.last_error and "10.0.0.7" not in d.last_error
+    assert len([r for r in caplog.records if "read failed" in r.getMessage()]) == 1      # one reason, said once
+    said[:] = [("1020", "Request frequency too fast")]
+    clock["t"] += 30
+    assert run(300) == 5 and "too frequent" in d.last_error                 # a minute each
+    d.api = FakeApi({"soc": 40})
+    clock["t"] += 60
+    assert asyncio.run(d.read()).online and d.last_error is None
 
 
 def test_ecoflow_backs_off_after_a_rate_limit():

@@ -57,6 +57,9 @@ PV_LIKE_CHARGE = 0.2        # "equal to the charge power" means within 20 %
 PV_JUMP = 0.5               # and at least double the previous reading
 PV_MEMORY_S = 120           # the previous reading counts if it is no older than this
 BACKOFF_S = 300            # after a rate limit or a refusal, leave EcoFlow alone for this long
+POLL_S = 30                # one reading is asked for at most this often, a failed one as well (#1019)
+TOO_FAST = "1020"          # "Request frequency too fast": over in a moment, so readings wait a minute, not the whole back-off
+TOO_FAST_S = 60
 REFUSED_CODES = ("1006",)  # the model does not accept these commands through the developer API
 _SETTINGISH = re.compile(r"backup|reserve|cfg|mode|onoff|switch|limit|timer|task|enable|strateg|schedul|feed|chgsoc|dsgsoc", re.I)
 # (chgsoc, dsgsoc: the charge limits set in the app, cmsMaxChgSoc and cmsMinDsgSoc)
@@ -84,7 +87,7 @@ def setting_changes(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, 
 
 def _is_rate_limit(err: Exception) -> bool:
     text = str(err).lower()
-    return getattr(err, "code", "") == "429" or "rate limit" in text or "too many" in text or "too frequent" in text
+    return getattr(err, "code", "") in ("429", TOO_FAST) or "rate limit" in text or "too many" in text or "too frequent" in text
 
 
 def backs_off(err: Exception) -> bool:
@@ -97,6 +100,8 @@ def friendly_error(err: Exception) -> str:
                 "HomePower will not retry for a few minutes.")
     if _is_rate_limit(err):
         return "EcoFlow says requests are too frequent (rate limit): HomePower is backing off for a few minutes."
+    if re.fullmatch(r"5\d\d", getattr(err, "code", "")):      # (its message is about its own machines, no use to the user)
+        return f"EcoFlow's servers are failing just now (error {getattr(err, 'code', '')}): nothing is wrong here, it is asked again every {POLL_S} s"
     return str(err)
 
 
@@ -246,6 +251,7 @@ class EcoFlowStreamDriver:
     auth_failed = False      # EcoFlow refused the account keys at the last read
     _blocked_until = 0.0     # class defaults so a driver built without __init__ (tests) still works
     _cmd_blocked_until = 0.0
+    _failed_at = float("-inf")       # when a reading last failed
     _cmd_error: str | None = None
     _orig_val: dict[str, Any] | None = None
     _on_orig: Callable[[dict[str, Any] | None], None] | None = None
@@ -528,13 +534,15 @@ class EcoFlowStreamDriver:
         if self._pushed and now - self._pushed < 120 and now - self._polled < 300 and self._state:
             self.data_at = self._pushed
             return self._held_at_floor(self._screen_pv(self._decode(self._state, self.config.caps.min_soc)))   # live data is flowing: no need to poll
-        if self._cache and now - self._cache[0] < 30:
+        if self._cache and now - self._cache[0] < POLL_S:
             self.data_at = self._cache[0]
             return self._cache[1]
         if now < self._blocked_until:
             if self._cache:
                 self.data_at = self._cache[0]          # backing off: do not ask again yet (the last reading, as old as it is)
             return self._cache[1] if self._cache else Actual(online=False)
+        if now - self._failed_at < POLL_S:
+            return Actual(online=False)
         try:
             q = self._with_live(normalise(await self.api.quota(self.sn)))
             self._note_changes(self._state, q)
@@ -555,7 +563,8 @@ class EcoFlowStreamDriver:
             self.last_error = friendly_error(err)
             self.auth_failed = getattr(err, "code", "") in AUTH_ERRORS
             if backs_off(err):
-                self._blocked_until = time.monotonic() + BACKOFF_S
+                self._blocked_until = time.monotonic() + (TOO_FAST_S if getattr(err, "code", "") == TOO_FAST else BACKOFF_S)
+            self._failed_at = time.monotonic()
             if self._failing != self.last_error:      # when it starts failing, or the reason changes: not on every poll
                 self._failing = self.last_error
                 _LOGGER.warning("%s: EcoFlow read failed: %s", self.config.device_id, self.last_error)
