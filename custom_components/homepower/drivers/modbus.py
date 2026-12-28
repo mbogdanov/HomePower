@@ -102,6 +102,8 @@ def to_text_low_first(regs: list[int]) -> str:
 
 
 CLOSE_WAIT_S = 3.0
+PASSING = (6, 11)    # Modbus exceptions that are no refusal: the device is busy; behind a gateway, it did not answer this once
+AGAIN_S = 0.3        # ... and how long after one it is asked again
 STALE_SKIPS = 4      # late replies to earlier requests passed over before ours (#640)
 
 
@@ -200,6 +202,16 @@ class ModbusTcpClient:
                     raise
 
     async def _txn(self, pdu: bytes) -> bytes:
+        """One request. "Busy" and a gateway's "no reply from the target" pass by themselves: asked once more (#1008)."""
+        try:
+            return await self._ask(pdu)
+        except ModbusError as err:
+            if err.code not in PASSING:
+                raise
+        await asyncio.sleep(AGAIN_S)
+        return await self._ask(pdu)
+
+    async def _ask(self, pdu: bytes) -> bytes:
         link = self._link
         link.users.add(self)                # (before waiting its turn: whoever closes meanwhile leaves the connection open)
         async with link.lock:

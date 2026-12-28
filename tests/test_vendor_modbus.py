@@ -1224,3 +1224,16 @@ def test_solax_and_foxess_follow_the_sun():
         fake.put("h", 31002, [0, 0, 0, 0])
         run(d.apply(Desired(Mode.HOLD)))
         assert sent() == 0 and d.REFRESH_S == 60 and run(d.read()).mode is Mode.HOLD
+
+
+def test_a_sunsynk_block_lost_on_the_bus_once_is_read_whole_again():
+    # #1008: only a refusal is remembered
+    d, fake, _ = make(SunsynkDriver, conn={"model": "single"})
+    _ss(fake)
+    start = MAPS["single"]["spans"][0][0]
+    for code, kept in ((11, set()), (6, set()), (2, {start})):
+        fake.fail[("h", start)] = code
+        run(d.read())
+        fake.fail.clear()
+        assert d._apart == kept, code
+        assert run(d.read()).soc == 50

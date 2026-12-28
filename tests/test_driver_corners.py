@@ -404,3 +404,23 @@ def test_the_network_scan_asks_over_a_connection_of_its_own():
     a, b = ModbusTcpClient("192.0.2.1"), ModbusTcpClient("192.0.2.1", shared=False)
     assert a._link is not b._link and a._link is ModbusTcpClient("192.0.2.1", 502, 9)._link
     assert a._link is not ModbusTcpClient("192.0.2.1", 503)._link
+
+
+def test_a_busy_device_or_a_lost_frame_behind_a_gateway_is_asked_once_more():
+    # #1008
+    async def go():
+        for code, times, want in ((6, 1, [7]), (11, 1, [7]), (11, 9, 11), (2, 1, 2)):
+            asked = []
+
+            def reply(tid, unit, pdu):
+                asked.append(pdu)
+                return _frame(tid, unit, bytes([0x83, code]) if len(asked) <= times else bytes([3, 2, 0, 7]))
+            srv, port = await _server(reply)
+            c = ModbusTcpClient("127.0.0.1", port, timeout=0.3, patience=0.3)
+            try:
+                got = await c.read_holding(1, 1)
+            except ModbusError as err:
+                got = err.code
+            assert got == want and len(asked) == (1 if code == 2 else 2), (code, times, got, len(asked))
+            await c.close(); srv.close()
+    asyncio.run(go())

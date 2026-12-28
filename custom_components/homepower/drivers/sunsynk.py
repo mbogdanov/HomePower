@@ -45,6 +45,7 @@ from typing import Any
 import math
 
 from ..core.models import Actual, Desired, Mode
+from .modbus import PASSING, ModbusError
 from .stamp import stamp
 from .vendor_modbus import VendorModbusDriver, pct, s16, text, u32
 
@@ -126,11 +127,15 @@ class SunsynkDriver(VendorModbusDriver):
                 *(m[k] + i for k in ("charged", "discharged") for i in (0, 1))}
         v: dict[int, int] = {}
         for start, count in m["spans"]:
-            block = None if start in self._apart else await self.optional(self.holding, start, count)
-            if block is not None:
-                v.update(zip(range(start, start + count), block))
-                continue
-            self._apart.add(start)
+            if start not in self._apart:
+                try:
+                    v.update(zip(range(start, start + count), await self.holding(start, count)))
+                    continue
+                except ModbusError as err:
+                    if err.code is None:
+                        raise
+                    if err.code not in PASSING:          # (busy, or lost on the bus: whole again next time, #1008)
+                        self._apart.add(start)
             for a in sorted(need & set(range(start, start + count))):
                 v[a] = ((await self.optional(self.holding, a, 1) or [0]) if a in may_lack else await self.holding(a, 1))[0]
         return {"soc": pct(float(v[m["soc"]])), "battery_power": s16(v[m["power"]]), "battery_voltage": v[m["volt"]] / 100,
