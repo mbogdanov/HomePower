@@ -582,6 +582,8 @@ def test_solaredge_two_batteries_are_one():
     assert p["capacity_wh"] == 15000 and p["max_charge_w"] == 7500 and p["max_discharge_w"] == 7500 and p["power_w"] == -1500
     a = run(d.read())
     assert a.soc == 50 and a.power_w == -1500 and a.own_kwh == (300, 240)       # (40 % of 10 kWh + 70 % of 5 kWh) / 15
+    fake.put("h", 57718 + 256, [0] * 8)                  # the second never counts its energy: not a total of both (#985)
+    assert run(d.read()).own_kwh is None
     fake.fail[("h", 57708 + 256)] = 2                    # the second not answering for a moment
     a = run(d.read())
     assert a.soc == 40 and a.own_kwh is None

@@ -102,7 +102,7 @@ class SolarEdgeDriver(VendorModbusDriver):
         power, soh, temp = each(8), [v for v in each(22) if v > 0], each(0)
         return {"soe": soe, "soh": min(soh) if soh else None, "battery_power": sum(power) if power else None,
                 "temp": min(temp) if temp else None, "discharged": sum(u64(b, 10) for b in got.values()) / 1000,
-                "charged": sum(u64(b, 14) for b in got.values()) / 1000, "all": len(got) == len(units)}
+                "charged": sum(u64(b, 14) for b in got.values()) / 1000, "all": len(got) == len(units) and all(u64(b, 10) or u64(b, 14) for b in got.values())}   # (some never count, #985)
 
     async def _read(self) -> Actual:
         b = await self._batteries()

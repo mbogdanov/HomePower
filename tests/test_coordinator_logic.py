@@ -377,6 +377,9 @@ def test_a_power_no_home_could_have_is_no_reading():
     for t in (-100.0, 6553.5, float("nan")):             # #762: -100 °C would hold the battery as too cold to charge
         a = coordinator.HomePowerCoordinator._finite(Actual(online=True, temp_c=t, inner_temp_c=t * 2, soh=t, own_kwh=(-1.0, 5.0)))
         assert (a.temp_c, a.inner_temp_c, a.soh, a.own_kwh) == (None, None, None, None)
+    # lifetime counters that both read 0 are ones the battery does not keep, not "never used" (#985); one alone is a new battery
+    assert coordinator.HomePowerCoordinator._finite(Actual(online=True, own_kwh=(0.0, 0.0))).own_kwh is None
+    assert coordinator.HomePowerCoordinator._finite(Actual(online=True, own_kwh=(0.5, 0.0))).own_kwh == (0.5, 0.0)
     a = Actual(online=True, temp_c=-12.0, inner_temp_c=88.0, soh=97.0, own_kwh=(1234.5, 1100.0))
     assert coordinator.HomePowerCoordinator._finite(a) == a
 

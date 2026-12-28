@@ -606,7 +606,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         for f, low, high in (("temp_c", -50.0, 100.0), ("inner_temp_c", -50.0, 150.0), ("soh", 0.0, 100.0)):
             if (v := getattr(act, f)) is not None and not low <= v <= high:
                 bad[f] = None
-        if act.own_kwh is not None and not all(0 <= v < 1e7 for v in act.own_kwh):
+        # (both 0: counters it does not keep, or a battery not used yet, which HomePower's own count says as well, #985)
+        if act.own_kwh is not None and not (all(0 <= v < 1e7 for v in act.own_kwh) and any(act.own_kwh)):
             bad["own_kwh"] = None
         if act.soc is not None and "soc" not in bad and not 0 <= act.soc <= 100:
             bad["soc"] = None        # no charge level (a register's 65535, a wrong scale): read as full it would pass the floor
