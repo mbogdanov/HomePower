@@ -27,7 +27,9 @@ def test_left_alone():
     assert cold_limit(Desired(Mode.DISCHARGE, 500), Actual(online=True, temp_c=-5), CAPS)[1] == ""
     assert cold_limit(CH, Actual(online=False, temp_c=-5), CAPS)[1] == ""
     no_hold = Capabilities(capacity_wh=1, max_charge_w=1, max_discharge_w=1, supported_modes=frozenset({Mode.AUTO, Mode.CHARGE}))
-    assert cold_limit(CH, Actual(online=True, temp_c=-5), no_hold)[0].power_w == 1000    # cannot hold: halved instead
+    assert cold_limit(CH, Actual(online=True, temp_c=-5), no_hold)[0].mode is Mode.HOLD    # the engine leaves it to its own control (#993)
+    only = Capabilities(capacity_wh=1, max_charge_w=1, max_discharge_w=1, supported_modes=frozenset({Mode.CHARGE}))
+    assert cold_limit(CH, Actual(online=True, temp_c=-5), only)[0].power_w == 1000    # nothing else it can do: halved
     cloud = Capabilities(capacity_wh=1, max_charge_w=1, max_discharge_w=1, power_control=False)
     assert cold_limit(CH, Actual(online=True, temp_c=3), cloud) == (CH, "")                # picks its own rate
 
@@ -60,8 +62,8 @@ def test_a_battery_that_heats_itself_is_asked_for_full_power_in_the_cold():
     from core.schedule import ScheduleEntry
     from datetime import time
 
-    def ask(heats, **act):
-        d = DevIn(DeviceConfig("a", "a", "x", CAPS, extra={}), Actual(online=True, soc=30.0, power_w=0.0, mode=Mode.AUTO, **act), heats=heats)
+    def ask(heats, caps=CAPS, **act):
+        d = DevIn(DeviceConfig("a", "a", "x", caps, extra={}), Actual(online=True, soc=30.0, power_w=0.0, mode=Mode.AUTO, **act), heats=heats)
         sched = ScheduleEntry("s", frozenset(), time(0, 0), time(0, 0), Desired(Mode.CHARGE, 2000), all_day=True)
         res = compute(World(now=datetime(2026, 12, 1, 2, tzinfo=timezone.utc), devices=[d], settings=Settings(), schedules=[sched]))
         return res.wants["a"], res.reasons["a"], res.heating
@@ -74,6 +76,9 @@ def test_a_battery_that_heats_itself_is_asked_for_full_power_in_the_cold():
     assert want.power_w == 300 and not heating
     assert ask(True, temp_c=0.0, avail_charge_w=300.0)[0].power_w == 300      # exactly 0.0: not reported
     assert ask(True, temp_c=0.0, avail_charge_w=300.0, packs=(Pack(1, temp_min_c=0.0),))[0].power_w == 2000
+    no_hold = Capabilities(capacity_wh=10000, max_charge_w=3000, max_discharge_w=3000, supported_modes=frozenset({Mode.AUTO, Mode.CHARGE}))
+    want, why, _ = ask(False, no_hold, temp_c=-3.0)                           # one that cannot hold (#993)
+    assert want == Desired(Mode.AUTO) and "too cold to charge" in why and "its own control" in why
     assert ask(True, temp_c=9.0)[2] == set()                                  # nothing held it back: nothing to ask for
 
 

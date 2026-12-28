@@ -3,7 +3,8 @@
 Lithium cells must not be charged hard near freezing. Batteries protect themselves (an Anker lowers the charging power it
 offers when cold), but a forced charge from HomePower should not lean on that. Where a battery reports its temperature,
 an instruction to charge is:
-  - below COLD_STOP_C: turned into Hold (charging from the grid waits until it is warmer);
+  - below COLD_STOP_C: turned into Hold (charging from the grid waits until it is warmer); a battery that has no Hold is left to
+    its own control by the engine's last step (#993);
   - below COLD_SLOW_C: halved;
 and wherever the battery says how much charging power it can take now, never above that. A temperature of exactly 0.0 is
 taken as "not reported": a battery without the reading answers its register with 0, and halving its charging for ever on
@@ -23,7 +24,7 @@ def cold_limit(want: Desired, act: Actual, caps: Capabilities) -> tuple[Desired,
         return want, ""
     # (an X1's comes from its packs, in whole degrees: 0 there is a real reading, and a cold one)
     t = act.temp_c if act.temp_c != 0 or act.packs else None
-    if t is not None and t < COLD_STOP_C and Mode.HOLD in caps.supported_modes:
+    if t is not None and t < COLD_STOP_C and caps.supported_modes & {Mode.HOLD, Mode.AUTO}:
         return Desired(Mode.HOLD), f"too cold to charge ({t:.0f} °C): held until it is warmer"
     # no power named (a charge schedule may leave it out): the battery charges as fast as it can, so that is what is limited
     full = want.power_w if want.power_w is not None else caps.max_charge_w
