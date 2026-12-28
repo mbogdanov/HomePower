@@ -667,7 +667,8 @@ a reading is used, and an unticked one is never used:
   meter before a smart meter on the house's circuits, say), sit above or below the other sources, or be unticked and
   never used. **Any other smart meter** covers the meters not given a row, such as one added later.
 - **A battery that measures the whole house.** Each battery has a setting for this. An Anker X1 sits at the grid connection
-  and does; plug-in batteries normally only measure themselves and are not used unless you say so.
+  and does, and so does a hybrid inverter installed with its own meter or clamp there (Huawei, Sungrow, SolaX, Sigenergy,
+  Sunsynk / Deye, Victron, Powerwall), once it has read anything but 0; plug-in batteries normally only measure themselves and are not used unless you say so.
 - **Hildebrand Glow**: the [IHD tab](#in-home-displays-ihd)'s Glow account, or the Hildebrand Glow (DCC) integration,
   found automatically. Best is the **Glow display's own live feed** (Glow Bright IHD or Glow Stick):
   in the Glow app, under the display's settings, switch on **MQTT** and point it at the broker Home Assistant uses (for
