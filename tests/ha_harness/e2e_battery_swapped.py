@@ -2,7 +2,9 @@
 what was saved from it is never written to another battery."""
 import _home
 import asyncio
+import re
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 from custom_components.homepower.core.models import Desired, Mode
@@ -62,7 +64,14 @@ async def main():
             assert not coord.zero_seen.real(did, 2.0) and coord.zero_seen.real(did, 0.0)
         coord.adapters = now
         coord._why_sig["b"] = ("auto", 0, "")
+        # every alert about one battery that the code can raise goes with it (#1028)
+        code = "".join(f.read_text(encoding="utf8") for f in (Path(__file__).parents[2] / "custom_components/homepower").glob("coord_alerts.py"))
+        about = {k for k in re.findall(r'checks\[f"([a-z]+):\{did\}', code)}
+        assert {"handback", "alarm", "pv", "health"} <= about, about
+        for kind in about:
+            coord.alerts._raised.add(f"{kind}:b" + (":1" if kind in ("alarm", "pv") else ""))
         coord.set_config([adapter("a", "anker_x1")], [], [])
+        assert not [k for k in coord.alerts.active() if ":b" in k], coord.alerts.active()
         assert coord.zero_seen.real("a", 0.0) and not coord.zero_seen.real("b", 0.0) and "b" not in coord._why_sig
         coord.set_config([adapter("a", "sungrow_sh")], [], [])
         assert not coord.zero_seen.real("a", 0.0)

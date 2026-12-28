@@ -338,7 +338,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self._drop_reads(adapters)
         for gone in {a.config.device_id for a in self.adapters} - {a.config.device_id for a in adapters}:
             dismissed: list[str] = []
-            for kind in ("offline", "error", "grid", "unconfirmed", "stuck", "gridsign", "protect", "health", "trend", "capacity"):
+            for kind in ("offline", "error", "grid", "unconfirmed", "stuck", "gridsign", "protect", "health", "trend", "capacity",
+                         "handback"):
                 dismissed += self.alerts.forget(f"{kind}:{gone}")
             dismissed += self.alerts.forget(f"alarm:{gone}:")
             dismissed += self.alerts.forget(f"pv:{gone}:")
