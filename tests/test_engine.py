@@ -417,6 +417,15 @@ def test_energy_meter_integrates_and_ignores_gaps():
     m2.add("x", 0, -2000)
     assert m2.add("x", 1800, -2000)[1] == pytest.approx(0.0)                      # gap > 5 min: not integrated
     assert m2.add("x", 1860, -2000)[1] == pytest.approx(2000 * 60 / 3.6e6)
+    # #1022: a moment without a reading, bridged for a battery (asked for) and left out for anything else
+    for bridge, kwh in ((True, 1000 * 60 / 3.6e6), (False, 0.0)):
+        m4 = EnergyMeter()
+        m4.add("x", 0, 1000, bridge=bridge)
+        for t in (10, 20, 30, 40, 50):
+            assert m4.add("x", t, None, bridge=bridge) == (0.0, 0.0)
+        assert m4.add("x", 60, 1000, bridge=bridge)[0] == pytest.approx(kwh)
+        m4.add("x", 70, None, bridge=bridge)
+        assert m4.add("x", 400, 1000, bridge=bridge) == (0.0, 0.0)                # too long: not bridged
     m3 = EnergyMeter({"k_in": 5})
     m3.add("k", 0, None)
     assert m3.get("k_in") == 5

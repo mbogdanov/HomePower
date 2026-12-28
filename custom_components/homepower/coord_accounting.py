@@ -244,7 +244,7 @@ class AccountingMixin:
         self._paid_per_kwh = {}
         steps: dict[str, tuple[float, float]] = {}
         for did, act in actuals.items():
-            steps[did] = self.meter.add(f"bat:{did}", wall, act.power_w if act.online else None)
+            steps[did] = self.meter.add(f"bat:{did}", wall, act.power_w if act.online else None, bridge=True)
         self._counts = self._meter_counts()
         g_in, g_out = self._grid_counted(*self.meter.add("grid", wall, grid))
         g_in, g_out = self._grid_from_glow(g_in, g_out)
@@ -252,17 +252,20 @@ class AccountingMixin:
         if (getattr(self, "solar_ext_w", None) or 0) > 50 and OTHER_SOLAR not in self.manager.pv_seen:
             self.manager.pv_seen.add(OTHER_SOLAR)  # solar from another inverter is measured: the forecast can be compared with it
         self._account_meters(wall)
-        pv = self._solar_total(actuals)       # the batteries' own panels and solar measured by a smart meter
+        # a battery not read for a moment is still there: the house and the solar are counted with the reading shown for it
+        # meanwhile, not without it (#1022)
+        seen = {**actuals, **self.shown_actuals()}
+        pv = self._solar_total(seen)       # the batteries' own panels and solar measured by a smart meter
         pv_in, _ = self.meter.add("pv", wall, pv)
-        pv_used_in, _ = self.meter.add("pv_used", wall, self._solar_used_total(actuals))     # (what the inverters passed on: no clipped solar)
+        pv_used_in, _ = self.meter.add("pv_used", wall, self._solar_used_total(seen))     # (what the inverters passed on: no clipped solar)
         price = self._price_now(rates, now)
         self._cheap_now = self._is_cheap(rates, now, price)
         self._paid_now = bool(self.settings.engine.paid_import and price is not None and price < 0)   # paid to import
         self.daily.add(now.strftime("%Y-%m-%d"), pv_kwh=pv_in, export_kwh=g_out, import_kwh=g_in, cheap=self._is_cheap(rates, now, price),
                        pv_used_kwh=pv_used_in, battery_export_kwh=self._exported_share(actuals, grid) * sum(d_out for _in, d_out in steps.values()))
-        load_w = self._house_load(actuals, grid, pv or 0.0)
+        load_w = self._house_load(seen, grid, pv or 0.0)
         l_in, _ = self.meter.add("load", wall, load_w)
-        draw_w = self._whole_draw(actuals, grid, load_w)
+        draw_w = self._whole_draw(seen, grid, load_w)
         port_in, _ = self.meter.add("ports", wall, None if draw_w is None or load_w is None else draw_w - load_w)
         self.usage.add(now, g_in, g_out, l_in, pv_in, port_in)
         try:
