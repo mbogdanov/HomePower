@@ -12,7 +12,7 @@ Solis's hybrid Modbus document (input registers FC04, holding FC03 / FC16), as t
 |---|---|---|---|
 | `soc` | 33139 (%) | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
 | `soh` | 33140 (%) | — | `… state of health` sensor. |
-| `power_w` | 33149–33150 (u32, W) with the direction 33135 | 0 charging, 1 discharging. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
+| `power_w` | 33149–33150 (s32, W) with the direction 33135 | 0 charging, 1 discharging; its own sign, which some firmware gives, is not used. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
 | `ac_w` | 33079 (s32, W) | — | The house figure (`core/models.battery_ac_w`). |
 | `temp_c` | 34350 (0.1 °C), its coldest cell | The hottest (34351) where that reads 0. | Battery temperature (cold-weather checks, health trend). |
 

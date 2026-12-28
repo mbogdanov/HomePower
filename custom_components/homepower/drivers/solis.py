@@ -4,7 +4,8 @@ The Zonneplan control dongle has to be removed so HomePower is the only one stee
 battery out of Zonneplan's own trading. Port 502, unit id 1.
 
   Input registers (FC04): 33133 battery voltage (0.1 V), 33134 battery current (0.1 A), 33135 its direction (0 charging,
-  1 discharging), 33139 SOC (%), 33140 SOH (%), 33149-50 battery power (u32, W, a magnitude: the sign is 33135's),
+  1 discharging), 33139 SOC (%), 33140 SOH (%), 33149-50 battery power (i32, W: a
+  magnitude on some firmware, signed on others, so the direction is always 33135's, #989),
   33079-80 the inverter's active power (i32, W), 34350 / 34351 the battery's coldest / hottest cell (i16, 0.1 degC)
   Holding registers: 43135 remote-control force mode (0 none, 1 charge, 2 discharge), 43136 force charge power and 43129
   force discharge power (10 W a step), 43282 its timeout (minutes, 1-30)
@@ -21,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core.models import Actual, Desired, Mode
-from .vendor_modbus import VendorModbusDriver, coldest, pct, s16, s32, u32
+from .vendor_modbus import VendorModbusDriver, coldest, pct, s16, s32
 
 FORCE_NONE, FORCE_CHARGE, FORCE_DISCHARGE = 0, 1, 2
 STEP_W = 10
@@ -50,7 +51,7 @@ class SolisDriver(VendorModbusDriver):
         force = (await self.holding(43135, 2))          # 43135 force mode, 43136 charge power
         dis = (await self.holding(43129, 1))[0]
         direction = b[2]
-        mag = u32(p)
+        mag = abs(s32(p))
         power = float(mag) if direction == 0 else -float(mag) if direction == 1 else None
         soc, soh = pct(float(b[6])), b[7]
         q: dict[str, Any] = {"battery_voltage": b[0] / 10, "battery_current": s16(b[1]) / 10,
@@ -75,7 +76,7 @@ class SolisDriver(VendorModbusDriver):
     async def _probe(self) -> dict[str, Any]:
         b = await self.inputs(33133, 8)
         p = await self.inputs(33149, 2)
-        mag = u32(p)
+        mag = abs(s32(p))
         return {"soc": pct(float(b[6])), "power_w": mag if b[2] == 0 else -mag if b[2] == 1 else None,
                 "model": "Solis hybrid"}
 

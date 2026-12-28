@@ -366,6 +366,9 @@ def test_solis():
     a = run(d.read())
     assert a.soc == 70 and a.power_w == -1800 and a.soh == 97 and a.temp_c == 38.5 and a.inner_temp_c == 40.5 and a.mode is Mode.AUTO
     assert d.last_quota["direction"] == "discharging" and d.last_quota["active_power"] == -2000
+    fake.put("i", 33149, words32(-1800))                 # firmware that gives it signed (#989)
+    assert run(d.read()).power_w == -1800 and d.last_quota["battery_power"] == 1800 and run(d.probe())["power_w"] == -1800
+    fake.put("i", 33149, words32(1800))
     fake.put("i", 33133, [520, 35, 0, 0, 0, 0, 70, 0])
     a = run(d.read())
     assert a.power_w == 1800 and a.soh is None
@@ -459,6 +462,52 @@ def test_sungrow():
 
 
 # ---------------------------------------------------------------- SolaX
+def test_solax_gen5_and_gen6():
+    """#990: three or four solar inputs and two batteries, told by the inverter's serial."""
+    def one(serial, protocol=101):
+        d, fake, _ = make(SolaxDriver)
+        fake.put("h", 0x00, [int.from_bytes(serial.encode()[i:i + 2], "big") for i in range(0, 14, 2)])
+        fake.put("h", 0x82, [protocol])
+        fake.put("i", 0x0A, [1200, 800])
+        fake.put("i", 0x16, [(-600) & 0xFFFF, 0, 24, 0, 0, 0, 77])
+        fake.put("i", 0x2C, [300, 0, 40, 0, 50])
+        fake.put("i", 0x3C, [64])
+        fake.put("i", 0x124, [500, 0, 0, 0, 0, (-900) & 0xFFFF, 0, 0, 0, 55, 66, 0, 0, (-3) & 0xFFFF])
+        return d, fake
+    d, _ = one("H34T1000000000")                         # Gen4: the same registers are something else there
+    a = run(d.read())
+    assert (a.soc, a.power_w, a.pv_w, a.temp_c) == (77, -600, 2000, 24)
+    d, fake = one("H3BC2500000000")                      # an X3-Ultra
+    a = run(d.read())
+    assert (a.soc, a.power_w, a.pv_w, a.temp_c) == (64, -1500, 2500, -3) and d.last_quota["soc_1"] == 77
+    p = run(d.probe())
+    assert p["soc"] == 64 and p["power_w"] == -1500
+    fake.put("i", 0x3C, [0])                             # both together not given: the lower one
+    assert run(d.read()).soc == 55
+    fake.put("i", 0x16, [0, 0, 24, 0, 0, 0, 0])          # only the second port is in use
+    assert run(d.read()).soc == 55
+    fake.put("i", 0x12D, [0])                            # no second battery
+    fake.put("i", 0x16, [(-600) & 0xFFFF, 0, 24, 0, 0, 0, 77])
+    a = run(d.read())
+    assert (a.soc, a.power_w, a.pv_w, a.temp_c) == (77, -600, 2500, 24)
+    fake.fail[("i", 0x124)] = 2
+    assert run(d.read()).pv_w == 2000
+    for protocol, pv, soc in ((101, 2540, 64), (99, 2350, 66)):
+        d, fake = one("10K0800000000A", protocol)        # an X3-Hybrid-G4 Pro
+        a = run(d.read())
+        assert (a.pv_w, a.soc, a.power_w) == (pv, soc, -1500), protocol
+    fake.fail[("i", 0x2C)] = 2
+    assert run(d.read()).pv_w == 2500
+    d, fake = one("H3BC2500000000")
+    fake.fail[("h", 0x82)] = 2                           # its protocol not answered: read as an early one
+    assert run(d.read()).soc == 66
+    d, fake = one("H3BC2500000000")
+    fake.fail[("h", 0x00)] = 2
+    assert run(d.read()).pv_w == 2000
+    del fake.fail[("h", 0x00)]
+    assert run(d.read()).pv_w == 2500                    # answered the next time
+
+
 def test_solax():
     d, fake, _ = make(SolaxDriver)
     fake.put("i", 0x0A, [1200, 800])
