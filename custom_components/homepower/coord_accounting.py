@@ -253,8 +253,10 @@ class AccountingMixin:
             self.manager.pv_seen.add(OTHER_SOLAR)  # solar from another inverter is measured: the forecast can be compared with it
         self._account_meters(wall)
         # a battery not read for a moment is still there: the house and the solar are counted with the reading shown for it
-        # meanwhile, not without it (#1022)
-        seen = {**actuals, **self.shown_actuals()}
+        # meanwhile, not without it (#1022); the others with this cycle's reading, taken with the grid's: the one shown may be
+        # from after a command sent since
+        shown = self.shown_actuals()
+        seen = {did: a if a.online else shown.get(did, a) for did, a in actuals.items()}
         pv = self._solar_total(seen)       # the batteries' own panels and solar measured by a smart meter
         pv_in, _ = self.meter.add("pv", wall, pv)
         pv_used_in, _ = self.meter.add("pv_used", wall, self._solar_used_total(seen))     # (what the inverters passed on: no clipped solar)

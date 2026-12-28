@@ -5,9 +5,11 @@ import _home  # noqa: F401 - first: sets the import path
 import asyncio
 import random
 import time
+from dataclasses import replace
 
 import custom_components.homepower.coordinator as coordinator
 from custom_components.homepower.core.models import Actual
+from homeassistant.util import dt as dt_util
 
 
 async def main() -> None:
@@ -50,6 +52,13 @@ async def main() -> None:
         assert missed > 25, missed
         for k in keys:
             assert abs(got[k] / true[k] - 1) < 0.005, (k, got[k], true[k], missed)
+        # a command sent since the grid was read: the house is worked out from the readings that go with the grid's
+        st = coord._snap.devices["a"]
+        actuals = {did: s.actual for did, s in coord._snap.devices.items()}
+        st.actual = replace(st.actual, power_w=3000.0)
+        was, off = coord.meter.get("load_in"), off + 10
+        coord._account(dt_util.now(), time.time(), actuals, 200.0, None)
+        assert abs((coord.meter.get("load_in") - was) / (1800 * 10 / 3.6e6) - 1) < 0.05
     finally:
         time.time = real
     await h.stop()
