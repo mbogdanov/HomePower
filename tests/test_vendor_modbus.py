@@ -1,8 +1,10 @@
 """The vendor Modbus TCP drivers (#455, #458-#461, #463-#465, #467, #468) against a fake device: two register banks (holding
 and input), every write logged, and failures by address (an exception reply, or the link dropping)."""
 import asyncio
+from dataclasses import replace
 
 import pytest
+
 
 from core.models import Capabilities, Desired, DeviceConfig, Mode
 from core.reconcile import clamp, diff
@@ -756,6 +758,49 @@ def _ss(fake, fam="single", soc=50, hhmm=(10, 30)):
     fake.put("h", 22, [0x1A0C, (12 << 8) | hhmm[0], hhmm[1] << 8])
 
 
+@pytest.mark.parametrize("model", ["single", "three"])
+def test_sunsynk_reads_what_belongs_together_at_once(model):
+    # #1004: and one by one from an inverter that refuses the blocks, with the same result
+    def filled():
+        d, fake, _ = make(SunsynkDriver, conn={"model": model})
+        m = MAPS[model]
+        for k, w in (("soc", 55), ("power", 1200), ("volt", 5200), ("temp", 1250), ("grid", 300), ("ct", 310), ("load", 900)):
+            fake.put("h", m[k], [w])
+        fake.put("h", m["pv"][0], [100, 200, 30, 40])
+        fake.put("h", m["charged"], [500, 1])
+        fake.put("h", m["discharged"], [400, 1])
+        asked, was = [], fake.read_holding
+
+        async def noted(addr, count):
+            asked.append((addr, count))
+            return await was(addr, count)
+        fake.read_holding = noted
+        return d, fake, m, asked
+    d, fake, m, asked = filled()
+    a = run(d.read())
+    spans = m["spans"]
+    assert all(s in asked for s in spans) and (a.soc, a.power_w, a.pv_w, a.grid_w, a.load_w) == (55, -1200, 370, 310, 900)
+    e, fake2, _, asked2 = filled()
+    for start, count in spans:
+        was2 = fake2.read_holding
+
+        async def refuses(addr, count2, start=start, count=count, was2=was2):
+            if (addr, count2) == (start, count) and count > 1:
+                asked2.append((addr, count2))
+                raise ModbusError("refused", code=2)
+            return await was2(addr, count2)
+        fake2.read_holding = refuses
+    b = run(e.read())
+    assert replace(b, own_kwh=None) == replace(a, own_kwh=None) and b.own_kwh == a.own_kwh == ((65536 + 500) / 10, (65536 + 400) / 10)
+    asked2.clear()
+    run(e.read())
+    assert not [s for s in asked2 if s in spans and s[1] > 1]                       # not tried again at each reading
+    for addr in (m["ct"], m["pv"][0] + 2, m["pv"][0] + 3):
+        fake2.fail[("h", addr)] = 2                                                 # older firmware: no such registers
+    b = run(e.read())
+    assert b.online and b.pv_w == 300
+
+
 def test_the_sunsynk_registers_are_the_published_ones():
     """The other tests write where the map says, so a wrong address in it would pass them: kellerza/sunsynk's numbers."""
     pick = ("soc", "power", "volt", "temp", "grid", "ct", "load", "pv", "charged", "discharged", "time", "ppow", "pcap", "pflag", "load_limit", "timer", "grid_en", "grid_amps")
@@ -822,7 +867,8 @@ def test_sunsynk_reads_and_hands_back(fam):
     assert a.own_kwh == (123.4, 100) and a.mode is Mode.AUTO and d.last_quota["slot"] == 3
     fake.put("h", m["pv"][1] + 1, [70, 5])               # a model with four solar inputs (#992)
     assert run(d.read()).pv_w == 575 and run(d.probe())["pv_w"] == 575
-    fake.fail[("h", m["pv"][1] + 1)] = 2
+    d._apart.update(start for start, _ in m["spans"])        # (older firmware refuses the block, so each is asked for)
+    fake.fail[("h", m["pv"][1] + 1)] = fake.fail[("h", m["pv"][1] + 2)] = 2
     assert run(d.read()).pv_w == 500
     before = {k: v for k, v in fake.h.items()}
     run(d.apply(Desired(Mode.HOLD)))

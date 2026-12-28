@@ -51,10 +51,11 @@ from .vendor_modbus import VendorModbusDriver, pct, s16, text, u32
 MAPS: dict[str, dict[str, Any]] = {
     "single": {"soc": 184, "power": 190, "volt": 183, "temp": 182, "grid": 169, "ct": 172, "load": 178, "pv": (186, 187), "charged": 72,
                "discharged": 74, "time": 250, "ppow": 256, "pcap": 268, "pflag": 274, "sell": 0x40, "load_limit": 244,
-               "timer": 248, "grid_en": 232, "grid_amps": 230, "block": 230},
+               "timer": 248, "grid_en": 232, "grid_amps": 230, "block": 230, "spans": ((169, 23), (72, 4))},
     "three": {"soc": 588, "power": 590, "volt": 587, "temp": 586, "grid": 625, "ct": 619, "load": 653, "pv": (672, 673), "charged": 516,
               "discharged": 518, "time": 148, "ppow": 154, "pcap": 166, "pflag": 172, "sell": 0x20, "load_limit": 142,
-              "timer": 146, "grid_en": 130, "grid_amps": 128, "block": 128},
+              "timer": 146, "grid_en": 130, "grid_amps": 128, "block": 128,
+              "spans": ((586, 5), (619, 7), (653, 1), (672, 4), (516, 4))},
 }
 BLOCK = 50                                  # the settings block: grid charge current ... program 6 flags
 SINGLE_TYPES = {0x0002, 0x0003, 0x0004, 0x0103}
@@ -89,6 +90,7 @@ class SunsynkDriver(VendorModbusDriver):
     def __init__(self, *a: Any, **kw: Any) -> None:
         super().__init__(*a, **kw)
         self._large: bool | None = None     # single-phase, 15 kW or more: some of their firmware gives the grid in tens of watts
+        self._apart: set[int] = set()       # blocks this inverter refuses: read one by one
         self._ct = False                    # the external clamp has read something: there is one
         self._family: str | None = {"single": "single", "three": "three"}.get(str(self.conn.get("model") or ""))
 
@@ -115,17 +117,27 @@ class SunsynkDriver(VendorModbusDriver):
         return int(now[11:13]) * 100 + int(now[14:16])
 
     async def _flow(self) -> dict[str, Any]:
+        """The figures that belong together, in as few reads as it takes: read one by one they are from different moments,
+        and do not add up while something changes (#1004)."""
         m = self._m()
-
-        async def one(addr: int) -> list[int]:
-            return await self.holding(addr, 1)
-        more = await self.optional(self.holding, m["pv"][1] + 1, 2) or [0, 0]
-        return {"soc": pct(float((await one(m["soc"]))[0])), "battery_power": s16((await one(m["power"]))[0]),
-                "battery_voltage": (await one(m["volt"]))[0] / 100, "battery_temp": round((await one(m["temp"]))[0] / 10 - 100, 1),
-                "grid": s16((await one(m["grid"]))[0]), "grid_ct": s16((await self.optional(self.holding, m["ct"], 1) or [0])[0]), "load": s16((await one(m["load"]))[0]),
-                "pv1": (await one(m["pv"][0]))[0], "pv2": (await one(m["pv"][1]))[0], "pv3": more[0], "pv4": more[1],
-                "charged": u32(await self.holding(m["charged"], 2), 0, LO) / 10,
-                "discharged": u32(await self.holding(m["discharged"], 2), 0, LO) / 10}
+        pv = [m["pv"][0] + i for i in range(4)]
+        may_lack = {m["ct"], pv[2], pv[3]}
+        need = {*(m[k] for k in ("soc", "power", "volt", "temp", "grid", "load")), *pv, m["ct"],
+                *(m[k] + i for k in ("charged", "discharged") for i in (0, 1))}
+        v: dict[int, int] = {}
+        for start, count in m["spans"]:
+            block = None if start in self._apart else await self.optional(self.holding, start, count)
+            if block is not None:
+                v.update(zip(range(start, start + count), block))
+                continue
+            self._apart.add(start)
+            for a in sorted(need & set(range(start, start + count))):
+                v[a] = ((await self.optional(self.holding, a, 1) or [0]) if a in may_lack else await self.holding(a, 1))[0]
+        return {"soc": pct(float(v[m["soc"]])), "battery_power": s16(v[m["power"]]), "battery_voltage": v[m["volt"]] / 100,
+                "battery_temp": round(v[m["temp"]] / 10 - 100, 1), "grid": s16(v[m["grid"]]), "grid_ct": s16(v[m["ct"]]), "load": s16(v[m["load"]]),
+                "pv1": v[pv[0]], "pv2": v[pv[1]], "pv3": v[pv[2]], "pv4": v[pv[3]],
+                "charged": u32([v[m["charged"]], v[m["charged"] + 1]], 0, LO) / 10,
+                "discharged": u32([v[m["discharged"]], v[m["discharged"] + 1]], 0, LO) / 10}
 
     async def _read(self) -> Actual:
         await self._detect()
