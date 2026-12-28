@@ -1,5 +1,14 @@
 // The changes since the last main release, for the Help tab. Written by tools/changes.py: do not edit by hand.
 export default { since: "0.3.38", items: [
+  [1028, "The reminder to choose an X1's mode again stays after the X1 is removed", "fixed"],
+  [1027, "A battery replaced by one that reports no temperature can be charged at half power for no reason", "fixed"],
+  [1026, "A battery or meter removed and added again at once starts with energy it never moved", "fixed"],
+  [1025, "Sensors shown in GW, TW, BTU/h, TWh, calories or therms are misread as watts", "fixed"],
+  [1024, "Modbus errors are shown as Python errors or bare codes", "fixed"],
+  [1023, "Connection errors show Python internals (ssl:<ssl.SSLContext object at 0x...>)", "fixed"],
+  [1022, "Short dropouts lose a battery's energy, and more of it than they last", "fixed"],
+  [1021, "Sunsynk / Deye: some high-voltage and unknown inverters are treated as single-phase", "fixed"],
+  [1020, "A battery that does not answer slows down the readings and control of all the others", "fixed"],
   [1019, "EcoFlow: while its servers are failing, HomePower asks again every few seconds until told it asks too fast", "fixed"],
   [1018, "A goal's plan does not know the house limits in Settings, so it ends short or pays more", "fixed"],
   [1017, "A goal leaves a very small battery up to 5% short of its target", "fixed"],
