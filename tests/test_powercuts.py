@@ -166,6 +166,8 @@ def test_a_failed_look_is_told_in_plain_words():
     assert like("TooManyRedirects", "ClientResponseError") == "it keeps sending the request somewhere else"
     assert like("ClientPayloadError") == like("ContentEncodingError", "HttpProcessingError") == "the answer was cut short or damaged"
     assert like("ClientResponseError").startswith("the answer was not understood")
+    for tls in ("ssl:default", "ssl:<ssl.SSLContext object at 0x000001C23D1CCE90>", "ssl:False"):          # #1023
+        assert err_words(OSError(f"Cannot connect to host p1:443 {tls} [refused]")) == "Cannot connect to host p1:443 [refused]"
     assert err_words(TimeoutError()) == "no answer in time" and err_words(OSError("busy")) == "busy" and "(OSError)" in err_words(OSError())
     with pytest.raises(ValueError, match="something other than its list"):
         pc.parse("SSEN", [b"[" * 100_000])

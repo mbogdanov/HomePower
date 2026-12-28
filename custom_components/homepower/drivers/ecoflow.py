@@ -113,7 +113,7 @@ def _why_unreached(err: Exception) -> str:
         return "its answer could not be read"
     # (aiohttp's own errors too, whatever their name: no connection, the server hung up, a reply cut short)
     if isinstance(err, OSError) or any(str(c.__module__).startswith("aiohttp") for c in type(err).__mro__):
-        return f"no connection to EcoFlow's servers (check the internet connection){f': {err}' if str(err) else ''}"
+        return f"no connection to EcoFlow's servers (check the internet connection){f': {err_words(err)}' if str(err) else ''}"
     return err_words(err)
 
 

@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 import asyncio
+import re
 import logging
 import time
 
@@ -34,7 +35,7 @@ def err_words(err: BaseException) -> str:
     if "ClientResponseError" in kinds:          # (a refusal by its status is told by the callers, before this)
         return "the answer was not understood: something else may be at that address"
     if str(err):
-        return str(err)
+        return re.sub(r" ssl:(<[^>]*>|\w+)", "", str(err))        # ("... :443 ssl:<ssl.SSLContext object at 0x...> [reason]", #1023)
     return "no answer in time" if isinstance(err, (asyncio.TimeoutError, TimeoutError)) else f"the request failed ({type(err).__name__})"
 
 
