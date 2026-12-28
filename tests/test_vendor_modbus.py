@@ -943,6 +943,19 @@ def test_sunsynk_moves_with_the_slot_and_detects():
     fake3.put("h", 0, [0x0006])
     a = run(d3.read())
     assert not a.online and "high-voltage" in d3.last_error
+    # #1021: more high-voltage codes, and one nobody knows: refused, nothing written, not taken for a single-phase one
+    for kind, says in ((0x0007, "high-voltage"), (0x0008, "high-voltage"), (0x0600, "high-voltage"), (0x0104, "0x0104"), (0, "0x0000")):
+        d4, fake4, _ = make(SunsynkDriver)
+        _ss(fake4)
+        fake4.put("h", 0, [kind])
+        before = dict(fake4.h)
+        a = run(d4.read())
+        assert not a.online and says in d4.last_error, d4.last_error
+        with pytest.raises(ValueError):
+            run(d4.apply(Desired(Mode.HOLD)))
+        assert fake4.h == before
+        chosen, _f, _ = make(SunsynkDriver, fake4, conn={"model": "single"})      # chosen by hand: used
+        assert run(chosen.read()).online
     p = run(make(SunsynkDriver, fake)[0].probe())
     assert p["model"].endswith("(single-phase)") and p["serial"] is None and p["power_w"] == 500
     fake.put("h", 3, [0x4142, 0x4344, 0, 0, 0])

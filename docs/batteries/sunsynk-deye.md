@@ -2,7 +2,7 @@
 
 Profile `sunsynk_hybrid` · driver `sunsynk` · connection: **local Modbus TCP** through a gateway on the RS485 port (port 502, unit id 1).
 
-The register maps from kellerza/sunsynk (MIT) and Deye's Modbus document. Register 0 tells single- from three-phase; high-voltage three-phase models are refused.
+The register maps from kellerza/sunsynk (MIT) and Deye's Modbus document. Register 0 tells single- from three-phase; high-voltage three-phase models are refused, and so is a type HomePower does not know until you choose the model by hand.
 
 **Not verified on hardware by HomePower yet:** run Test control before relying on it. The register map / API is from the vendor's documentation and the integrations named below (read for the protocol only, no code taken).
 

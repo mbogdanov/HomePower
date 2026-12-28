@@ -27,7 +27,6 @@ COST_CLASSIFIERS = (f"{ELECTRICITY_USAGE}.cost", f"{GAS_USAGE}.cost")
 ELECTRICITY_EXPORT = "electricity.export"
 
 METER_POLL_S = 300              # the DCC data: asked for only in the half-hour windows (should_update)
-POWER_POLL_S = 60               # a Glow display's power through the API
 ACCOUNT_POLL_S = 60             # the displays' last-seen times
 LIVE_STALE_S = 600              # a power reading older than this is not the power now
 FEED_QUIET_S = 300              # the display's MQTT feed silent this long: its figures come from Hildebrand's API instead

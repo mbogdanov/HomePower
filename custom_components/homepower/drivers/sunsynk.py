@@ -59,9 +59,10 @@ MAPS: dict[str, dict[str, Any]] = {
               "spans": ((586, 5), (619, 7), (653, 1), (672, 4), (516, 4))},
 }
 BLOCK = 50                                  # the settings block: grid charge current ... program 6 flags
-SINGLE_TYPES = {0x0002, 0x0003, 0x0004, 0x0103}
+# register 0, as kellerza/sunsynk and davidrapan/ha-solarman know it (some firmware gives the two bytes the other way round)
+SINGLE_TYPES = {0x0002, 0x0003, 0x0004, 0x0103, 0x0200, 0x0300, 0x0400}
 THREE_TYPES = {0x0005, 0x0500}
-HV_TYPES = {0x0006, 0x0601, 0x0602}
+HV_TYPES = {0x0006, 0x0007, 0x0008, 0x0600, 0x0601, 0x0602, 0x0700, 0x0800}
 MAX_AMPS = 185
 LO = "little"
 
@@ -100,6 +101,9 @@ class SunsynkDriver(VendorModbusDriver):
             kind = (await self.holding(0, 1))[0]
             if kind in HV_TYPES:
                 raise ValueError("this is a high-voltage three-phase inverter: its register map is not supported yet")
+            if kind not in SINGLE_TYPES | THREE_TYPES:           # never a guess: its settings would be written at the wrong places (#1021)
+                raise ValueError(f"HomePower does not know this inverter's type (0x{kind:04X}), so it cannot tell which registers it has: "
+                                 "if it is a single-phase or a low-voltage three-phase hybrid, choose that as the Model in the battery's settings")
             self._family = "three" if kind in THREE_TYPES else "single"
         return self._family
 
