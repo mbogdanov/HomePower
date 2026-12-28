@@ -56,6 +56,16 @@ async def main():
         got = await mgr.import_all({"homepower_export": 1, "devices": [raw]}, h.entry)
         assert not held(second) and mgr.devices["a"]["connection"]["port"] == raw["connection"]["port"], got
         print("restored : handed back first")
+
+        # an expansion pack added (#1013): what was measured is of the smaller battery, and no loss of capacity
+        now, size = mgr.devices["a"], mgr.devices["a"]["capacity_wh"]
+        runs = [("2026-12-0%d" % n, float(size), kind) for n in range(1, 4) for kind in (1, -1)]
+        coord.capacity.est["a"] = list(runs)
+        await mgr.save_device({**now, "capacity_wh": round(size * 1.05)})
+        assert coord.capacity.est["a"] == runs                     # (set to match it better: kept)
+        await mgr.save_device({**now, "capacity_wh": size * 2})
+        assert "a" not in coord.capacity.est
+        print("bigger   : its capacity is measured again")
     finally:
         await h.stop()
 

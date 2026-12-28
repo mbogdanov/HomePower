@@ -354,7 +354,11 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             self.trend.days.pop(gone, None)
             self.capacity.forget(gone)
             self._forget_advice(gone)
+        was = {a.config.device_id: a.config.caps.capacity_wh for a in self.adapters}
         self.adapters, self.schedules, self.goals = adapters, schedules, goals
+        for a in adapters:
+            if was.get(a.config.device_id, a.config.caps.capacity_wh) != a.config.caps.capacity_wh:
+                self.capacity.resized(a.config.device_id, a.config.caps.capacity_wh)
         old = self._snap.devices
         self._snap.devices = {a.config.device_id: old.get(a.config.device_id) or self._new_status(a.config.device_id) for a in adapters}
         self.overrides = {k: v for k, v in self.overrides.items() if k in self._snap.devices}
