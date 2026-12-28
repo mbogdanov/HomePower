@@ -97,10 +97,45 @@ def test_a_battery_that_takes_no_power_setting_is_planned_when_the_limit_has_roo
 def test_a_battery_is_not_started_for_next_to_nothing():
     from core.models import Mode
     # the half-hour now is the second cheapest: the cheapest later one takes all but 1 % of the battery
-    prices = [0.10, 0.05] + [0.30] * 6
+    prices = [0.10, 0.30, 0.05] + [0.30] * 5
     w = world({}, socs=(74.0,), prices=prices)           # 2600 Wh / 0.92 = 2826: 2500 in the cheapest, 326 now
     assert planned(w).wants["d0"].mode is Mode.CHARGE
     w = world({}, socs=(76.0,), prices=prices)           # 2609: 109 Wh now, 1 % of it
     assert "d0" not in planned(w).wants or planned(w).wants["d0"].mode is not Mode.CHARGE
     w = world({}, socs=(76.0,), prices=prices, commanded=Mode.CHARGE)      # charging already: it goes on
     assert planned(w).wants["d0"].mode is Mode.CHARGE
+    # two minutes before the next half-hour, in which it goes on: no reason to wait
+    w = world({}, socs=(60.0,), prices=[0.10] * 8, now=NOW + timedelta(minutes=28))
+    assert planned(w).wants["d0"].mode is Mode.CHARGE
+
+
+def test_goals_of_their_own_share_the_house_limit():
+    # #1018: each planned as if the whole limit were its own, and the half-hours held twice what they could give
+    from dataclasses import replace
+
+    from core.goals import Goal
+    w = world({"charge_cap_w": 3000}, socs=(50.0, 60.0))
+    goals = [Goal("late", frozenset({"d1"}), 100, (NOW + 22 * HALF).time()), Goal("early", frozenset({"d0"}), 100, (NOW + 18 * HALF).time())]
+    for spread in (False, True):
+        r = planned(replace(w, goals=goals, settings=replace(w.settings, spread_charge=spread)))
+        assert all(power_at(r.allocs, s) <= 3000 for s in SLOTS) and not any("cannot fully" in n for n in r.notes), r.notes
+        assert {a.price for a in r.allocs if a.goal == "early"} == {0.07}                      # the one due first has its pick
+        assert sum(a.power_w for a in r.allocs if a.goal == "late") / 2 > 4200
+    both = planned(replace(w, goals=[Goal("a", frozenset({"d0"}), 80, (NOW + 18 * HALF).time()), Goal("b", frozenset({"d0"}), 100, (NOW + 22 * HALF).time())]))
+    assert max(power_at([a for a in both.allocs if a.goal == g], s) for g in "ab" for s in SLOTS) == 3000      # one battery's two goals are one charge
+
+
+def test_dear_half_hours_are_taken_after_the_cheap_ones_first_then_just_before_them():
+    # #1018: at one price the earliest came first, so what the night could not give was bought the evening before
+    def times(soc, spread):
+        allocs, unmet = plan_charge(NOW, SLOTS[-1].end, [Need("a", soc, 20000, 2000, 100)], SLOTS, None, spread=spread)
+        assert not unmet
+        return sorted((a.start - NOW) // HALF for a in allocs if a.price == 0.30)
+    for spread in (False, True):
+        assert times(70, spread) == []                                                       # 6.5 kWh: the cheap hours do
+    assert times(55, False) == [16, 17]                                                      # 9.8 kWh of 8
+    assert times(20, False) == [6, 7, *range(16, 24)]                                        # 17.4: all after, then the nearest before
+    assert set(times(55, True)) <= set(range(16, 24))
+    flat = [Slot(s.start, s.end, 0.2) for s in SLOTS]
+    allocs, _ = plan_charge(NOW, SLOTS[-1].end, [Need("a", 90, 20000, 2000, 100)], flat, None)
+    assert min(a.start for a in allocs) == NOW                                               # one price all day: as soon as possible

@@ -81,8 +81,9 @@ def test_a_battery_at_its_goal_is_kept_there_when_nothing_clearly_cheaper_comes_
     # cheaper hours to come, but the goal needs all of them: what is given now would be bought back now as well
     full = [Goal("g", frozenset(), 100, time(1))]
     ends = table(lambda t: .28 if t < T0 + timedelta(hours=2) else .07)
-    r = compute(world([dev(soc=60, cap=10000)], rates=ends, goals=full))
-    assert r.wants["a"].mode is Mode.CHARGE                    # 4 kWh needed, 3 to come in the cheap hour
+    w = world([dev(soc=60, cap=10000)], rates=ends, goals=full)      # 4 kWh needed, 3 to come in the cheap hour: the rest is
+    assert compute(w).reasons["a"] == GOAL                           # bought just before that, and nothing given away until then (#1018)
+    assert compute(replace(w, now=T0 + timedelta(minutes=95))).wants["a"].mode is Mode.CHARGE
     r = compute(world([dev(soc=72.6, cap=10000)], rates=ends, goals=full))
     assert r.reasons["a"] == GOAL and r.wants["a"].mode is Mode.HOLD, r
 

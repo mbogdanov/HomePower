@@ -481,7 +481,8 @@ before the deadline, re-planning every cycle as prices and the charge level chan
 - **Days** the deadline applies to, which batteries, and an optional cap on charging power.
 - **House limits:** the plan keeps to the total charge cap and the import limit in Settings (less what the house usually uses),
   so it takes more half-hours where they allow less power, and says so when there is not enough time. The battery with the
-  lower priority number is planned first.
+  lower priority number is planned first, and of several goals the one due first. What the cheap hours cannot give is bought
+  after them, if there is time before the deadline, or just before them: not hours earlier, at the same price.
 - **Charge from:** *grid* (cheapest half-hours), *solar only* (surplus, nothing from the grid), or *solar first, then the
   cheapest grid half-hours* for what is still missing. Between solar and grid slots the battery is left to its own control,
   so it can still power the house. At its goal, with nothing clearly cheaper coming before the goal is due, it is held:

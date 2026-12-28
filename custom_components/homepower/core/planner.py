@@ -8,7 +8,7 @@ from typing import Any
 from math import isfinite
 
 from .grid import split_power
-from .rates import Slot
+from .rates import Slot, cheapest_first
 
 MIN_POWER_W = 50
 MIN_REMAINING_WH = 25     # a need smaller than this is met: it is not worth a command, and in a short clipped slot it would become a huge power
@@ -53,12 +53,15 @@ def adjust_target_for_forecast(target: int, forecast_kwh: float | None, capacity
 
 def plan_charge(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot],
                 ceiling_w: int | None = None, efficiency: float = 0.92,
-                key: Callable[[Slot], tuple[Any, ...]] | None = None, spread: bool = False) -> tuple[list[Alloc], dict[str, float]]:
+                key: Callable[[Slot], tuple[Any, ...]] | None = None, spread: bool = False,
+                left: dict[datetime, int] | None = None) -> tuple[list[Alloc], dict[str, float]]:
     """Fill the cheapest slots first (or in the order `key` gives: core/carbon.rank blends in the grid's carbon). Returns
     (allocations, unmet energy in Wh per device).
 
     When the batteries share a house limit, the most efficient one takes the cheapest slots. If that leaves a battery short of its
     target that a fair split would have reached, the energy is shared out in proportion to what each still needs instead.
+
+    `left`: what other goals leave of the house limit in the half-hours they use (by its start), where that is less than `ceiling_w`.
 
     `spread` (Settings, #286): among half-hours at the same price a battery whose power can be set charges at the lowest
     power that still gets there (with SPREAD_MARGIN), over all of them, rather than flat out in the first few: the same cost,
@@ -66,19 +69,19 @@ def plan_charge(now: datetime, deadline: datetime, needs: list[Need], slots: lis
     if spread:
         # spread may never cost more or reach less than charging flat out (#301): under a house limit, batteries spread thin
         # over every cheap slot can leave no room there for a fixed-rate battery's whole power, which then charges dearer
-        flat = plan_charge(now, deadline, needs, slots, ceiling_w, efficiency, key)
-        even = _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key, spread=True)
+        flat = plan_charge(now, deadline, needs, slots, ceiling_w, efficiency, key, left=left)
+        even = _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key, spread=True, left=left)
         if (sum(even[1].values()) > sum(flat[1].values()) + MIN_REMAINING_WH
                 or _unit_price(even[0]) > _unit_price(flat[0]) * 1.001 + 1e-9):
             return flat
         return even
-    plan = _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key)
+    plan = _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key, left=left)
     if ceiling_w is not None and len(needs) > 1:
         rank = {n.device_id: n.priority for n in needs}
         # a shared house limit: also shared by need, and with the battery that has the least time to spare first. One that gets
         # further is better; else one that costs clearly less (a slow battery pushed out of the cheap hours pays the dear rate, #724)
-        for other in (_plan(now, deadline, needs, slots, ceiling_w, efficiency, share=True, key=key),
-                      _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key, tight=True)):
+        for other in (_plan(now, deadline, needs, slots, ceiling_w, efficiency, share=True, key=key, left=left),
+                      _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key, tight=True, left=left)):
             if any(short > plan[1].get(k, 0.0) + MIN_REMAINING_WH and any(r > rank[k] for r in rank.values()) for k, short in other[1].items()):
                 continue            # it would leave a battery shorter that the user put before another
             gain = sum(plan[1].values()) - sum(other[1].values())
@@ -101,7 +104,7 @@ def _unit_price(allocs: list[Alloc]) -> float:
 
 def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot], ceiling_w: int | None,
           efficiency: float, share: bool, key: Callable[[Slot], tuple[Any, ...]] | None = None,
-          spread: bool = False, tight: bool = False) -> tuple[list[Alloc], dict[str, float]]:
+          spread: bool = False, tight: bool = False, left: dict[datetime, int] | None = None) -> tuple[list[Alloc], dict[str, float]]:
     eff = {n.device_id: n.efficiency or efficiency for n in needs}
     remaining = {n.device_id: max(0.0, (n.target_soc - n.soc) / 100 * n.capacity_wh) / eff[n.device_id] for n in needs}
     maxw = {n.device_id: n.max_charge_w for n in needs}
@@ -110,12 +113,12 @@ def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot
     fixed = {n.device_id for n in needs if n.fixed_rate}
     usable = [c for s in slots if (c := s.clipped(now, deadline))]
     allocs: list[Alloc] = []
-    order = sorted(usable, key=key or (lambda s: (s.price, s.start)))
+    order = sorted(usable, key=key or cheapest_first(usable))
     if spread and not share:
-        return _spread(order, remaining, maxw, fixed, eff, ceiling_w, least, first)
+        return _spread(order, remaining, maxw, fixed, eff, ceiling_w, least, first, left or {})
     for slot in order:
         hours = (slot.end - slot.start).total_seconds() / 3600        # > 0: clipped() drops an empty slot
-        budget = ceiling_w if ceiling_w is not None else sum(maxw.values())
+        budget = min(ceiling_w if ceiling_w is not None else sum(maxw.values()), (left or {}).get(slot.start, sum(maxw.values())))
         if share:
             # fixed-rate batteries first (whole slots, most efficient first), then the rest share what is left in proportion to need
             for did in sorted((k for k in remaining if k in fixed), key=lambda k: (-eff[k], -remaining[k])):
@@ -155,13 +158,15 @@ def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot
 
 
 def _spread(order: list[Slot], remaining: dict[str, float], maxw: dict[str, int], fixed: set[str], eff: dict[str, float],
-            ceiling_w: int | None, least: dict[str, float], first: dict[str, int]) -> tuple[list[Alloc], dict[str, float]]:
+            ceiling_w: int | None, least: dict[str, float], first: dict[str, int], left: dict[datetime, int]) -> tuple[list[Alloc], dict[str, float]]:
     """_plan with spread charging (#286): the slots in tiers of one price, cheapest tier first. In each tier a battery whose
     power can be set takes what it still needs over the whole tier at one even power; a fixed-rate battery takes whole slots
     as before. What the house limit kept back is then topped up in the same tier, flat out, before a dearer tier is used."""
     tiers: list[list[Slot]] = []
+    low = order[0].start if order else datetime.min
     for sl in order:
-        if tiers and abs(tiers[-1][0].price - sl.price) < 1e-9:
+        # (a tier is filled evenly: not one from both before the cheap hours and after them, see cheapest_first)
+        if tiers and abs(tiers[-1][0].price - sl.price) < 1e-9 and (tiers[-1][0].start < low) == (sl.start < low):
             tiers[-1].append(sl)
         else:
             tiers.append([sl])
@@ -174,7 +179,7 @@ def _spread(order: list[Slot], remaining: dict[str, float], maxw: dict[str, int]
         for even_pass in (True, False):
             for sl in sorted(tier, key=lambda x: x.start):
                 hours = (sl.end - sl.start).total_seconds() / 3600
-                budget = (ceiling_w if ceiling_w is not None else sum(maxw.values())) - used[sl.start]
+                budget = min(ceiling_w if ceiling_w is not None else sum(maxw.values()), left.get(sl.start, sum(maxw.values()))) - used[sl.start]
                 for did in rank:
                     if remaining[did] < least[did] or budget <= 0:
                         continue

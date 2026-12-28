@@ -251,12 +251,9 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
         res.notes.append("goals need price data: set a rates entity or a fixed tariff")
     if w.settings.carbon_weight > 0 and w.carbon_at is None:
         res.notes.append("lowest-carbon charging is on but there is no carbon forecast yet: goals use the cheapest half-hours")
-    for g in w.goals:
-        if not g.enabled or (w.rates is None and g.source == "grid"):
-            continue
-        deadline = next_deadline(g, w.now)
-        if deadline is None:
-            continue
+    # (the one due first is planned first: what it takes of the house limit is not there for the next, #1018)
+    due = [(t, g) for g in w.goals if g.enabled and not (w.rates is None and g.source == "grid") and (t := next_deadline(g, w.now)) is not None]
+    for deadline, g in sorted(due, key=lambda x: x[0]):
         devs = [d for d in w.devices if g.covers(d.config.device_id) and (d.controllable or show_watched) and d.actual.online and d.actual.soc is not None
                 and Mode.CHARGE in d.config.caps.supported_modes and d.config.caps.max_charge_w > 0]
         if not devs:
@@ -312,8 +309,10 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
                     continue
             else:
                 weight = w.settings.carbon_weight if w.carbon_at is not None else 0.0
-                allocs, unmet = plan_charge(w.now, deadline, needs, slots, _house_ceiling(w, g, devs, deadline), key=rank(slots, w.carbon_at, weight),
-                                            spread=w.settings.spread_charge)
+                house = _house_ceiling(w, devs, deadline)
+                together = min((x for x in (g.max_power_w, house) if x is not None), default=None)
+                allocs, unmet = plan_charge(w.now, deadline, needs, slots, together, key=rank(slots, w.carbon_at, weight),
+                                            spread=w.settings.spread_charge, left=_booked(house, res.allocs, devs) if house is not None else None)
                 allocs = [replace(a, goal=g.id) for a in allocs]
                 if weight > 0:
                     res.notes.append(f"goal '{g.id}': half-hours chosen by price and the grid's carbon ({round(100 * weight)}% carbon)")
@@ -368,18 +367,19 @@ def charging_now(d: DevIn) -> bool:
 
 
 def _crumb(allocs: list[Alloc], d: DevIn, now: datetime) -> bool:
-    """What the plan has for this battery in the half-hour under way is next to nothing, and it has more later: not worth starting
-    it. The charge level is read in whole per cent, and each step of it moved a few minutes' charging in and out of the plan (#1018)."""
+    """What the plan has for this battery in the half-hour under way is next to nothing, and its next comes only after a
+    break: not worth starting it. The charge level is read in whole per cent, and each step of it moved a few minutes' charging in and out of the plan (#1018)."""
     mine = [a for a in allocs if a.device_id == d.config.device_id]
     here = sum(a.power_w * (a.end - max(a.start, now)).total_seconds() / 3600 for a in mine if a.start <= now < a.end)
-    return here < SOC_MARGIN / 100 * d.config.caps.capacity_wh and any(a.start > now for a in mine)
+    ends = max((a.end for a in mine if a.start <= now < a.end), default=now)
+    return here < SOC_MARGIN / 100 * d.config.caps.capacity_wh and any(a.start > ends for a in mine) and not any(a.start == ends for a in mine)
 
 
-def _house_ceiling(w: World, g: Goal, devs: list[DevIn], deadline: datetime) -> int | None:
-    """The most a goal's batteries can take together: its own limit, and what Settings leaves them (the total charge cap, and the
-    import limit less the house's usual use until then). Planned without those, a goal put all its energy in the few cheapest
+def _house_ceiling(w: World, devs: list[DevIn], deadline: datetime) -> int | None:
+    """The most the batteries can take together by the limits in Settings: the total charge cap, and the import limit less the
+    house's usual use until then. Planned without those, a goal put all its energy in the few cheapest
     half-hours, the limit cut it there, and the rest was bought dearer or not at all (#1018)."""
-    tops = [x for x in (g.max_power_w, w.settings.charge_cap_w or None) if x is not None]
+    tops = [w.settings.charge_cap_w] if w.settings.charge_cap_w else []
     if w.settings.import_limit_w:
         hours = max(0.5, (deadline - w.now).total_seconds() / 3600)
         use = w.usage_wh(w.now, hours) if w.usage_wh else None
@@ -388,6 +388,16 @@ def _house_ceiling(w: World, g: Goal, devs: list[DevIn], deadline: datetime) -> 
         whole = [d.config.caps.max_charge_w for d in devs if not d.config.caps.power_control and d.config.caps.max_charge_w <= w.settings.import_limit_w]
         tops.append(int(max(room, MIN_POWER_W, *whole)))
     return min(tops) if tops else None
+
+
+def _booked(house_w: int, allocs: list[Alloc], devs: list[DevIn]) -> dict[datetime, int]:
+    """What is left of the house limit in each half-hour that earlier goals charge other batteries in."""
+    mine = {d.config.device_id for d in devs}
+    took: dict[datetime, dict[str, int]] = {}
+    for a in allocs:
+        if a.device_id not in mine:
+            took.setdefault(a.start, {})[a.device_id] = max(took.get(a.start, {}).get(a.device_id, 0), a.power_w)
+    return {start: max(0, house_w - sum(by.values())) for start, by in took.items()}
 
 
 def compute(w: World) -> Result:

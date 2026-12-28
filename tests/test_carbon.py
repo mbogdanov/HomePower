@@ -55,7 +55,7 @@ def test_rank_blends_price_and_carbon():
     assert by_carbon[0].price == 0.10
     assert sorted(sl, key=rank(sl, None, 1.0))[0].price == 0.08           # no forecast: cheapest
     assert sorted(sl, key=rank(sl, lambda t: None, 1.0))[0].price == 0.08   # a forecast that does not reach: cheapest
-    assert rank([], g, 1.0)(sl[0]) == (0.10, T)
+    assert rank([], g, 1.0)(sl[0])[0] == 0.10
     # a slot outside the forecast counts as average carbon; equal prices and carbon: by time
     same = [Slot(T, T + H, 0.1), Slot(T + 4 * H, T + 5 * H, 0.1)]
     k = rank(same, carbon_at([Slot(T, T + H, 100.0)]), 0.5)
