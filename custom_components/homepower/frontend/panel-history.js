@@ -4,8 +4,9 @@
 export default (U) => {
   const { SERIES, esc, fmtW, _t, en } = U;
   // the units a sensor of HomePower's may be set to show, in W and in kWh
-  const UNITS = { power: { mW: 0.001, W: 1, kW: 1e3, MW: 1e6 },
-    energy: { mWh: 1e-6, Wh: 0.001, kWh: 1, MWh: 1e3, GWh: 1e6, J: 1 / 3.6e6, kJ: 1 / 3600, MJ: 1 / 3.6, GJ: 1e3 / 3.6 } };
+  const UNITS = { power: { mW: 0.001, W: 1, kW: 1e3, MW: 1e6, GW: 1e9, TW: 1e12, "BTU/h": 0.29307107 },
+    energy: { mWh: 1e-6, Wh: 0.001, kWh: 1, MWh: 1e3, GWh: 1e6, J: 1 / 3.6e6, kJ: 1 / 3600, MJ: 1 / 3.6, GJ: 1e3 / 3.6, TWh: 1e9,
+      cal: 4.184 / 3.6e6, kcal: 4.184 / 3600, Mcal: 4.184 / 3.6, Gcal: 4184 / 3.6, thm: 29.307107 } };
   const ranges = () => [[6, "6h"], [24, "24h"], [72, _t("history.3_days")], [168, _t("history.7_days")]];      // (in the language in use)
   return {
   // What each figure's popup shows. Returns null when there is nothing recorded to draw (the sensor is missing).
