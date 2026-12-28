@@ -6,7 +6,7 @@ Port 502, unit id 247 (FoxESS's default on the LAN port). The register map diffe
   h1       H1 G1 / G2, AC1, KH (LAN)      31024   31022 (i16, W)                  44002 (i16, W)
   h3       H3 (not the Kuara H3)          31038   31036 (i16, W)                  44002-03 (i32, W)
 
-  Both: 44000 remote enable (1 on, 0 off), 44001 its timeout (s: the inverter goes back to its own work mode when it runs
+  Both: between those two the battery's temperature (31023 / 31037, i16, 0.1 degC, #991), 44000 remote enable (1 on, 0 off), 44001 its timeout (s: the inverter goes back to its own work mode when it runs
   out). The active power is the inverter's AC side: + gives power out, - takes it in (charging).
 
 Remote control is written timeout and power first, enable last; HomePower asks for a 5-minute timeout and sends it again every
@@ -37,6 +37,7 @@ class FoxEssDriver(VendorModbusDriver):
                   "chosen? Remote control needs current inverter firmware.")
     QUOTA_NAMES = {
         "soc": ("Battery SoC", "%", "live"), "battery_power": ("Battery discharge (+) / charge (-) power", "W", "live"),
+        "temp": ("Battery temp", "°C", "live"),
         "remote_enable": ("Remote control", "", "live"), "remote_timeout": ("Remote control timeout", "s", "live"),
         "remote_power": ("Remote control active power (+ out)", "W", "live")}
 
@@ -45,15 +46,15 @@ class FoxEssDriver(VendorModbusDriver):
         f = str(self.conn.get("model") or "h1")
         return f if f in FAMILIES else "h1"
 
-    async def _flow(self) -> tuple[float | None, int]:
+    async def _flow(self) -> tuple[float | None, int, float]:
         base = 31022 if self.family == "h1" else 31036
-        r = await self.holding(base, 3)                    # battery power, (voltage / current), SOC
-        return pct(float(r[2])), s16(r[0])
+        r = await self.holding(base, 3)                    # battery power, its temperature, SOC
+        return pct(float(r[2])), s16(r[0]), s16(r[1]) / 10
 
     async def _read(self) -> Actual:
-        soc, bat = await self._flow()
+        soc, bat, temp = await self._flow()
         rc = await self.optional(self.holding, ENABLE, 4 if self.family == "h3" else 3)
-        q: dict[str, Any] = {"soc": soc, "battery_power": bat}
+        q: dict[str, Any] = {"soc": soc, "battery_power": bat, "temp": temp}
         mode: Mode | None = None
         set_w: int | None = None
         if rc is not None:
@@ -64,10 +65,10 @@ class FoxEssDriver(VendorModbusDriver):
             else:
                 mode, set_w = (Mode.HOLD, 0) if ap == 0 else ((Mode.DISCHARGE if ap > 0 else Mode.CHARGE), abs(ap))
         self.last_quota = q
-        return Actual(online=True, soc=soc, power_w=-float(bat), mode=mode, set_power_w=set_w)
+        return Actual(online=True, soc=soc, power_w=-float(bat), mode=mode, set_power_w=set_w, temp_c=temp)
 
     async def _probe(self) -> dict[str, Any]:
-        soc, bat = await self._flow()
+        soc, bat, _ = await self._flow()
         return {"soc": soc, "power_w": -bat, "model": f"FoxESS {FAMILIES[self.family]}"}
 
     async def _command(self, desired: Desired) -> None:

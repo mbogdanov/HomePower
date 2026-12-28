@@ -12,6 +12,7 @@ FoxESS's Modbus protocol for H1 / H3, as the foxess_modbus integration defines i
 |---|---|---|---|
 | `soc` | 31024 (H1) / 31038 (H3), % | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
 | `power_w` | 31022 / 31036 (s16, W, + discharging) | Turned round. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
+| `temp_c` | 31023 / 31037 (0.1 °C) | — | Battery temperature (cold-weather checks, health trend). |
 
 The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.
 

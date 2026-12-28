@@ -535,6 +535,9 @@ def test_foxess(model):
     base = 31036 if model == "h3" else 31022
     fake.put("h", base, [(-900) & 0xFFFF, 0, 48])
     a = run(d.read())
+    assert a.temp_c == d.last_quota["temp"]
+    fake.put("h", base + 1, [(-25) & 0xFFFF])            # (#991: what charging in the cold goes by)
+    assert run(d.read()).temp_c == -2.5
     assert a.soc == 48 and a.power_w == 900 and a.mode is Mode.AUTO
     run(d.apply(Desired(Mode.CHARGE, 1500)))
     want = [(-1500) & 0xFFFF] if model != "h3" else words32(-1500)
