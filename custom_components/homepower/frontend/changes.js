@@ -1,5 +1,6 @@
 // The changes since the last main release, for the Help tab. Written by tools/changes.py: do not edit by hand.
 export default { since: "0.3.38", items: [
+  [1019, "EcoFlow: while its servers are failing, HomePower asks again every few seconds until told it asks too fast", "fixed"],
   [1018, "A goal's plan does not know the house limits in Settings, so it ends short or pays more", "fixed"],
   [1017, "A goal leaves a very small battery up to 5% short of its target", "fixed"],
   [1016, "A small battery that picks its own charge rate is judged not to charge, and is then left out of the plan", "fixed"],
