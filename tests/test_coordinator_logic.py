@@ -859,6 +859,25 @@ def test_one_battery_whose_alerts_fail_does_not_silence_the_others(monkeypatch):
     assert set(c._logged_failures) == {"alerts bad"}                           # only the faulty battery failed
 
 
+def test_a_hybrid_inverter_s_own_meter_is_the_house_s_once_it_reads_something():
+    # #1000: "usual for this model" for inverters installed with a meter at the supply; one without it reads 0 for ever
+    c = bare()
+    caps = Capabilities(5000, 3000, 3000, 10)
+
+    def bat(did, driver, **extra):
+        return types.SimpleNamespace(config=DeviceConfig(did, did, driver, caps, extra={"driver": driver, **extra}))
+    c.adapters = [bat("h", "huawei"), bat("s", "solis"), bat("yes", "sungrow", grid_meter="yes"), bat("no", "solax", grid_meter="no"),
+                  bat("big", "sunsynk")]
+
+    def ids(w):
+        acts = {a.config.device_id: Actual(online=True, grid_w=w) for a in c.adapters}
+        acts["big"] = Actual(online=True, grid_w=w, grid_metered=False)
+        return [d for d, _ in c._house_batteries(acts, True)]
+    assert ids(0.0) == ["yes"] and ids(None) == ["yes"]
+    assert ids(-250.0) == ["yes", "h"]
+    assert ids(0.0) == ["yes", "h"]                          # 0 is a reading of it now
+
+
 def test_solar_a_battery_only_measures_is_not_its_own_panels():
     # a Sessy's clamps on the house's inverter (#996): taken for its own panels until then, and remembered
     c = bare()

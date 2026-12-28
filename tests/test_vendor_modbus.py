@@ -790,6 +790,35 @@ def test_sunsynk_reads_and_hands_back(fam):
     assert all(fake.h.get(k, 0) == before.get(k, 0) for k in range(m["block"], m["block"] + 50)) and saved[-1] is None
 
 
+@pytest.mark.parametrize("fam", ["single", "three"])
+def test_sunsynk_grid_is_the_clamp_at_the_supply(fam):
+    """#999: loads wired before the inverter do not go through its grid port."""
+    d, fake, _ = make(SunsynkDriver)
+    _ss(fake, fam)
+    m = MAPS[fam]
+    assert run(d.read()).grid_w == 300                       # no clamp: it reads 0
+    fake.put("h", m["ct"], [(-150) & 0xFFFF])
+    assert run(d.read()).grid_w == -150 and run(d.probe())["grid_w"] == -150
+    fake.put("h", m["ct"], [0])
+    assert run(d.read()).grid_w == 0                         # 0 is a reading now
+    d, fake, _ = make(SunsynkDriver)
+    _ss(fake, fam)
+    fake.put("h", m["load_limit"], [2])                      # "zero export to CT"
+    assert run(d.read()).grid_w == 0
+    fake.fail[("h", m["ct"])] = 2
+    d, _, _ = make(SunsynkDriver, fake)
+    fake.put("h", m["load_limit"], [1])
+    assert run(d.read()).grid_w == 300 and run(d.read()).grid_metered is None
+
+
+def test_a_large_single_phase_sunsynk_is_not_the_house_s_meter_unasked():
+    for rated, said in ((80_000, None), (160_000, False)):
+        d, fake, _ = make(SunsynkDriver)
+        _ss(fake)
+        fake.put("h", 16, words32(rated, "little"))
+        assert run(d.read()).grid_metered is said
+
+
 def test_sunsynk_moves_with_the_slot_and_detects():
     d, fake, saved = make(SunsynkDriver)
     _ss(fake)

@@ -37,6 +37,10 @@ LOAD_LOST_S = 600        # a busy load whose sensor drops out still counts as bu
 _GRID_TAB = {"sensor": "settings", "meter": "meters", "battery": "inverters", "cloud": "inverters", "glow": "ihd", "ihd": "ihd"}
 
 
+# inverters whose own meter or clamp sits at the grid connection, where one was installed (#1000)
+SUPPLY_METERED = {"huawei", "sungrow", "solax", "sigenergy", "sunsynk", "victron", "tesla_powerwall"}
+
+
 def _named_meters(order: list[Any]) -> set[str]:
     """The smart meters the grid order names on their own, in use or left out ("meter:<id>", "-meter:<id>", #634)."""
     return {str(x).lstrip("-")[len("meter:"):] for x in order if str(x).lstrip("-").startswith("meter:")}
@@ -319,9 +323,15 @@ class InputsMixin:
         self.grid_silent_tab = tabs[0] if tabs else ""
         return list(dict.fromkeys(out))
 
+    @property
+    def _grid_alive(self) -> set[str]:
+        """The batteries whose grid figure has been anything but 0 since the start."""
+        alive: set[str] = self.__dict__.setdefault("_grid_seen", set())
+        return alive
+
     def _house_batteries(self, actuals: dict[str, Actual], local: bool) -> list[tuple[str, Actual]]:
         """The batteries whose grid reading may stand for the whole house, those you said measure it first (then the ones
-        that usually do, in the order of the battery list). An X1 whose own grid meter is not answering is left out unless
+        that usually do, in the order of the battery list). A hybrid inverter's counts once it has read something. An X1 whose own grid meter is not answering is left out unless
         you said so: without its meter its grid figure is no meter reading."""
         cfgs = {x.config.device_id: x.config for x in getattr(self, "adapters", [])}
         out = []
@@ -332,6 +342,10 @@ class InputsMixin:
             said = cfg.extra.get("grid_meter", "auto")
             if said == "auto" and a.grid_metered is False:
                 continue
+            if a.grid_w:
+                self._grid_alive.add(did)
+            if said == "auto" and cfg.extra.get("driver") in SUPPLY_METERED and did not in self._grid_alive:
+                continue                     # installed without a meter: its grid figure is 0 for ever
             out.append((said != "yes", did, a))
         out.sort(key=lambda x: x[0])         # stable: the battery order stands within each group
         return [(did, a) for _rank, did, a in out]
@@ -339,12 +353,12 @@ class InputsMixin:
     @staticmethod
     def _measures_house(cfg: DeviceConfig) -> bool:
         """Does this battery's grid figure cover the whole house? What the user said; else what is usual for the model
-        (an X1 sits at the grid connection; plug-in batteries only see their own socket; EcoFlow's cloud figure is kept
+        (an X1 and most hybrid inverters sit at the grid connection; plug-in batteries only see their own socket; EcoFlow's cloud figure is kept
         as a last resort)."""
         said: object = cfg.extra.get("grid_meter", "auto")
         if said != "auto":
             return said == "yes"
-        return bool(cfg.extra.get("house_meter")) or cfg.extra.get("driver") in ("ecoflow_stream", "ecoflow_modbus")
+        return bool(cfg.extra.get("house_meter")) or cfg.extra.get("driver") in {"ecoflow_stream", "ecoflow_modbus"} | SUPPLY_METERED
 
     def _entity_age(self, entity_id: str) -> float | None:
         st = self.hass.states.get(entity_id) if entity_id else None

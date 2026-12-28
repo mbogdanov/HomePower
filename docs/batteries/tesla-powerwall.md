@@ -12,7 +12,7 @@ Tesla's gateway no longer takes settings locally: the Tesla Fleet / Teslemetry i
 |---|---|---|---|
 | `soc` | Percentage charged sensor | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
 | `power_w` | Battery power sensor (W or kW, + discharging) | kW → W, turned round. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
-| `grid_w, pv_w` | Grid and solar power sensors (optional) | kW → W. | Grid figure when the battery is the grid meter. |
+| `grid_w, pv_w` | Grid and solar power sensors (optional) | kW → W. | The house's grid figure (once it has read anything but 0), unless a meter or sensor is chosen, or "measures the whole house" is No. |
 | `mode` | What HomePower set (kept across a restart) | — | Compared with what HomePower wants, to decide whether to send again. |
 
 The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.

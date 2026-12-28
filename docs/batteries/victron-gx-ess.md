@@ -12,7 +12,7 @@ Victron's CCGX Modbus TCP register list (the dbus-modbustcp attribute list).
 |---|---|---|---|
 | `soc` | 843 (%) | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
 | `power_w` | 842 (s16, W, + charging) | — | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
-| `grid_w` | 820–822 (s16, W per phase) | Summed. | Grid figure when the battery is the grid meter. |
+| `grid_w` | 820–822 (s16, W per phase) | Summed. | The house's grid figure (once it has read anything but 0), unless a meter or sensor is chosen, or "measures the whole house" is No. |
 | `load_w` | 817–819 (W per phase) | Summed. | House load when no other meter gives it. |
 | `pv_w` | 850 (DC: the MPPTs) | — | `… solar power` sensor, solar used. |
 | `pv_ext_w` | 808–810 (on the AC output) + 811–813 (on the grid side) | — | Solar from another inverter: the external solar sensor, the house's solar and use. Not used while a smart meter measures solar. |

@@ -69,7 +69,7 @@ export default {
  "batteries.not_used": "(not used)",
  "batteries.nothing_found_check_modbus_tcp_is": "Nothing found. Check Modbus TCP is switched on in the Anker app, or type the battery's IP address below.",
  "batteries.offline": " - offline",
- "batteries.only_a_battery_that_measures_the": "Only a battery that measures the whole house can supply HomePower's grid reading. Plug-in batteries usually measure only themselves. An Anker X1 usually measures the house (while its own grid meter answers): choose No if yours is on another building's supply or a circuit of its own.",
+ "batteries.only_a_battery_that_measures_the": "Only a battery that measures the whole house can supply HomePower's grid reading. Plug-in batteries usually measure only themselves. An Anker X1 usually measures the house (while its own grid meter answers), and so does a hybrid inverter with its own meter or clamp at the supply (Huawei, Sungrow, SolaX, Sigenergy, Sunsynk / Deye, Victron, Powerwall): choose No if yours is on another building's supply or a circuit of its own.",
  "batteries.only_if_test_control_charges_when": "Only if Test control charges when it should discharge.",
  "batteries.optional": " (optional)",
  "batteries.other": "Other",

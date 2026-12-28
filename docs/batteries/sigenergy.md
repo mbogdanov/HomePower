@@ -15,7 +15,7 @@ documentation and the integration named above (read for the protocol only, no co
 |---|---|---|---|
 | `soc` | 30014 (0.1 %) | Outside 0–100 → none. | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
 | `power_w` | 30037 (s32, W, + charging) | — | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
-| `grid_w` | 30005 (s32, W, + import) | — | Grid figure when the battery is the grid meter. |
+| `grid_w` | 30005 (s32, W, + import) | — | The house's grid figure (once it has read anything but 0), unless a meter or sensor is chosen, or "measures the whole house" is No. |
 | `pv_w` | 30035 (s32, W) | — | `… solar power` sensor, solar used. |
 | `pv_ext_w` | 30194 (s32, W) | Below 0 (its own use at night) counts as 0. | Solar from another maker's inverter: the house's solar and use. |
 | `soh` | 30087 (0.1 %) | 0 or above 100 → none. | `… state of health` sensor. |
