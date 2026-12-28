@@ -286,10 +286,14 @@ def test_huawei():
     assert run(d.read()).grid_w is None
     # two LUNA2000 stacks: the two together, not the first alone (#755)
     fake.put("h", 37760, [430, 0, 2, 0, 0, *words32(-4000)])
-    fake.put("h", 37780, [*words32(30000), *words32(20000)])
+    fake.put("h", 37780, [*words32(41930912), *words32(2085396)])          # (as a real one reads, #988)
+    fake.put("h", 37753, [*words32(17655), *words32(10000)])
     a = run(d.read())
     assert a.soc == 43 and a.power_w == -4000 and a.own_kwh == (300, 200) and a.status == "running"
     assert run(d.probe())["power_w"] == -4000
+    fake.fail[("h", 37753)] = 2                          # the second not answered: the total, where that is
+    fake.put("h", 37780, [*words32(30000), *words32(20000)])
+    assert run(d.read()).own_kwh == (300, 200)
     fake.fail[("h", 37780)] = 2
     assert run(d.read()).own_kwh == (123.45, 100.0)
     fake.fail[("h", 37760)] = 2

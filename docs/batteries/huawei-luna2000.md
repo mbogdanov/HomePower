@@ -15,7 +15,7 @@ Huawei's SUN2000 Modbus interface definitions, as the huawei-solar library (wlcr
 | `pv_w` | 32064 (s32, W) | Inverter DC input. | `… solar power` sensor, solar used. |
 | `grid_w` | 37113 (s32, W, + export) | Turned round (+ import). | Grid figure when the battery is the grid meter. |
 | `temp_c` | 37022 (0.1 °C) | — | Battery temperature (cold-weather checks, health trend). |
-| `own_kwh` | 37780 / 37782 (0.01 kWh, both units), else 37066 / 37068 | Both needed. | Cycles and the energy check (Insights). |
+| `own_kwh` | 37066 / 37068 (0.01 kWh) and the second unit's 37753 / 37755, added up | Both needed. 37780 / 37782 only where the second unit's are not answered. | Cycles and the energy check (Insights). |
 | `mode, set_power_w` | 47100 forcible mode, 47247 / 47249 powers | — | Compared with what HomePower wants, to decide whether to send again. |
 
 The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.
