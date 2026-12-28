@@ -54,6 +54,12 @@ def pct(v: float | None) -> float | None:
     return v if v is not None and 0 <= v <= 100 else None
 
 
+def coldest(low: float | None, high: float | None) -> float | None:
+    """The temperature that decides about charging in the cold: the coldest cell's (#986). A battery without that register answers
+    0 (or nothing), and one above the hottest is no reading either: the hottest then, as the only one there is."""
+    return high if low is None or low == 0 or (high is not None and low > high) else low
+
+
 class VendorModbusDriver:
     PORT = 502
     UNIT = 1

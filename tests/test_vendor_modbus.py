@@ -235,8 +235,11 @@ def test_alphaess():
     p = run(d.probe())
     assert p["serial"] == "ALPH" and p["capacity_wh"] == 10100 and p["max_charge_w"] == 5000
     b[0x1B] = 0
-    fake.put("h", 0x0100, b)
-    assert run(d.read()).soh is None
+    for low, temp in ((0, 21.5), ((-15) & 0xFFFF, -1.5), (180, 18.0), (300, 21.5)):      # the coldest cell decides (#986)
+        b[0x0D] = low
+        fake.put("h", 0x0100, b)
+        a = run(d.read())
+        assert (a.temp_c, a.inner_temp_c) == (temp, 21.5) and a.soh is None
     fake.fail[("h", 0x0743)] = 2
     assert run(d.probe())["serial"] is None
 
@@ -324,6 +327,13 @@ def test_marstek(model):
     assert run(d.read()).mode is Mode.HOLD
     run(d.apply(Desired(Mode.AUTO)))
     assert fake.writes[-2:] == [(42010, [0]), (42000, [0x55BB])]
+    # as a real Venus reads: its electronics 6 degrees above its coldest cell (#986)
+    one = 1 if model == "e_v12" else 10
+    fake.put("h", 35010, [4 * one, (-1 * one) & 0xFFFF])
+    a = run(d.read())
+    assert (a.temp_c, a.inner_temp_c) == (-1, 31.2) and d.last_quota["max_cell_temp"] == 4
+    fake.fail[("h", 35010)] = 2                          # a version without them: the only one there is
+    assert run(d.read()).temp_c == 31.2
     fake.fail[("h", 35000)] = 2
     assert run(d.read()).temp_c is None
     fake.put("h", 31000, [0x5645, 0])
@@ -348,9 +358,9 @@ def test_solis():
     fake.put("i", 33133, [520, (-35) & 0xFFFF, 1, 0, 0, 0, 70, 97])
     fake.put("i", 33149, words32(1800))
     fake.put("i", 33079, words32(-2000))
-    fake.put("i", 34351, [405])
+    fake.put("i", 34350, [385, 405])
     a = run(d.read())
-    assert a.soc == 70 and a.power_w == -1800 and a.soh == 97 and a.temp_c == 40.5 and a.mode is Mode.AUTO
+    assert a.soc == 70 and a.power_w == -1800 and a.soh == 97 and a.temp_c == 38.5 and a.inner_temp_c == 40.5 and a.mode is Mode.AUTO
     assert d.last_quota["direction"] == "discharging" and d.last_quota["active_power"] == -2000
     fake.put("i", 33133, [520, 35, 0, 0, 0, 0, 70, 0])
     a = run(d.read())
@@ -366,7 +376,7 @@ def test_solis():
     assert a.mode is Mode.DISCHARGE and a.set_power_w == 1000
     run(d.apply(Desired(Mode.AUTO)))
     assert fake.writes[-1] == (43135, [0])
-    fake.fail[("i", 34351)] = 2
+    fake.fail[("i", 34350)] = 2
     assert run(d.read()).temp_c is None
     p = run(d.probe())
     assert p["model"] == "Solis hybrid" and p["power_w"] is None
@@ -412,9 +422,27 @@ def test_sungrow():
     d4, _, _ = make(SungrowDriver, fake)
     run(d4.apply(Desired(Mode.AUTO)))
     assert len(fake.writes) == n and fake.h[13049] == 3
-    fake.fail[("i", 5213)] = 2
+    fake.fail[("i", 5213)] = 2                           # some SH-RS: the power without a direction, and the flow's bits (#987)
+    for flow, raw, w in ((0x02, 1400, 1400), (0x05, 1400, -1400), (0x00, 0, 0), (0x01, 1400, None), (0x06, 1400, None), (0x02, 0xFFFF, None)):
+        fake.put("i", 13000, [flow])
+        fake.put("i", 13021, [raw])
+        a = run(d.read())
+        assert a.power_w == w and d.last_quota.get("battery_power") == (None if w is None else -w), (flow, raw)
+    fake.fail[("i", 13000)] = 2
+    assert run(d.read()).power_w is None
+    # what its management allows now: 7 A in and 39 A out of a cold pack at 274.3 V, in whole hundreds of watts
+    assert a.avail_charge_w is None and a.avail_discharge_w is None
+    fake.put("i", 13019, [2743])
+    fake.put("i", 5634, [7, 39])
     a = run(d.read())
-    assert a.power_w is None
+    assert (a.avail_charge_w, a.avail_discharge_w) == (1900, 10600) and d.last_quota["bms_max_charge"] == 7
+    for volts, amps in ((2743, [0, 0xFFFF]), (0xFFFF, [7, 39]), (0, [7, 39])):
+        fake.put("i", 13019, [volts])
+        fake.put("i", 5634, amps)
+        a = run(d.read())
+        assert a.avail_charge_w is None and a.avail_discharge_w is None
+    fake.fail[("i", 5634)] = 2
+    assert run(d.read()).avail_charge_w is None
     fake.put("i", 13022, [555, 0, 231])
     assert run(d.read()).soh is None
     fake.put("i", 4989, [0x5341, 0])

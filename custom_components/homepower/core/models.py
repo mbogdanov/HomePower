@@ -88,7 +88,7 @@ class Actual:
     pack_v: tuple[Any, ...] = ()              # X1: raw voltage reading of each battery pack (for the health trend)
     packs: tuple[Pack, ...] = ()              # X1: each battery pack, as it reports it (read every few minutes)
     rated_kwh: float | None = None  # Anker: the battery's rated capacity as it reports it, expansion batteries included (10250)
-    inner_temp_c: float | None = None  # X1: its inverter's internal temperature (the health trend's "running hot" check)
+    inner_temp_c: float | None = None  # the health trend's "running hot" check: an X1's inverter's, others' hottest cell or electronics
     gone: bool = False              # not read, and known to be off the network (not just a refused or unanswered request)
     own_kwh: tuple[float, float] | None = None   # the battery's own lifetime (charged, discharged) kWh, where it reports them
     soh: float | None = None        # the state of health (%) the battery reports, where it does (X1, EcoFlow)

@@ -5,7 +5,7 @@ battery out of Zonneplan's own trading. Port 502, unit id 1.
 
   Input registers (FC04): 33133 battery voltage (0.1 V), 33134 battery current (0.1 A), 33135 its direction (0 charging,
   1 discharging), 33139 SOC (%), 33140 SOH (%), 33149-50 battery power (u32, W, a magnitude: the sign is 33135's),
-  33079-80 the inverter's active power (i32, W), 34351 battery's hottest cell (i16, 0.1 degC)
+  33079-80 the inverter's active power (i32, W), 34350 / 34351 the battery's coldest / hottest cell (i16, 0.1 degC)
   Holding registers: 43135 remote-control force mode (0 none, 1 charge, 2 discharge), 43136 force charge power and 43129
   force discharge power (10 W a step), 43282 its timeout (minutes, 1-30)
 
@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core.models import Actual, Desired, Mode
-from .vendor_modbus import VendorModbusDriver, pct, s16, s32, u32
+from .vendor_modbus import VendorModbusDriver, coldest, pct, s16, s32, u32
 
 FORCE_NONE, FORCE_CHARGE, FORCE_DISCHARGE = 0, 1, 2
 STEP_W = 10
@@ -38,6 +38,7 @@ class SolisDriver(VendorModbusDriver):
         "direction": ("Battery current direction", "", "live"), "soc": ("Battery SOC", "%", "live"),
         "soh": ("Battery SOH", "%", "live"), "battery_power": ("Battery power", "W", "live"),
         "active_power": ("Active power", "W", "live"), "internal_temp": ("Battery max cell temperature", "°C", "live"),
+        "min_cell_temp": ("Battery min cell temperature", "°C", "live"),
         "force_mode": ("RC force mode", "", "live"), "set_charge": ("Force charge power", "W", "live"),
         "set_discharge": ("Force discharge power", "W", "live")}
 
@@ -45,7 +46,7 @@ class SolisDriver(VendorModbusDriver):
         b = await self.inputs(33133, 8)                 # 33133-33140
         p = await self.inputs(33149, 2)
         act = await self.optional(self.inputs, 33079, 2)
-        temp = await self.optional(self.inputs, 34351, 1)
+        temp = await self.optional(self.inputs, 34350, 2)
         force = (await self.holding(43135, 2))          # 43135 force mode, 43136 charge power
         dis = (await self.holding(43129, 1))[0]
         direction = b[2]
@@ -59,7 +60,7 @@ class SolisDriver(VendorModbusDriver):
         if act is not None:
             q["active_power"] = s32(act)
         if temp is not None:
-            q["internal_temp"] = s16(temp[0]) / 10
+            q["min_cell_temp"], q["internal_temp"] = s16(temp[0]) / 10, s16(temp[1]) / 10
         if force[0] == FORCE_CHARGE:
             mode, set_w = Mode.CHARGE, q["set_charge"]
         elif force[0] == FORCE_DISCHARGE:
@@ -67,7 +68,8 @@ class SolisDriver(VendorModbusDriver):
         else:
             mode, set_w = Mode.AUTO, None
         self.last_quota = q
-        return Actual(online=True, soc=soc, power_w=power, mode=mode, set_power_w=set_w, temp_c=q.get("internal_temp"),
+        return Actual(online=True, soc=soc, power_w=power, mode=mode, set_power_w=set_w, inner_temp_c=q.get("internal_temp"),
+                      temp_c=coldest(q.get("min_cell_temp"), q.get("internal_temp")),
                       soh=float(soh) if 0 < soh <= 100 else None)
 
     async def _probe(self) -> dict[str, Any]:

@@ -68,6 +68,17 @@ def test_inverters_with_a_reserve_register(cls, addr, raw, sent, lo):
     assert run(d.reserve()) is None
 
 
+def test_sungrow_reserve_counts_only_in_backup_mode():
+    """#987: a forced discharge goes through the reserve while the inverter's backup mode is off."""
+    d, fake, _ = make(SungrowDriver)
+    fake.put("h", 13099, [20])
+    for mode, said in ((0xAA, False), (0x55, True), (0, False)):
+        fake.put("h", 13074, [mode])
+        assert bool(run(d.reserve()).note) is said and run(d.reserve()).level == 20
+    fake.fail[("h", 13074)] = 2
+    assert run(d.reserve()).note == ""
+
+
 def test_an_inverter_with_none():
     assert run(make(SolaxDriver)[0].reserve()) is None
 

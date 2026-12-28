@@ -4,7 +4,7 @@
   * It takes a single Modbus client (a second is refused) and refuses connections for a while after rapid reconnects: the
     connection is kept open (see VendorModbusDriver).
 
-  0x0100-0x012D battery: 0x0102 SOC (0.1 %), 0x0110 hottest cell (0.1 degC), 0x0119 capacity (0.1 kWh), 0x011B SOH
+  0x0100-0x012D battery: 0x0102 SOC (0.1 %), 0x010D / 0x0110 coldest / hottest cell (0.1 degC), 0x0119 capacity (0.1 kWh), 0x011B SOH
                 (0.1 %), 0x0120 / 0x0122 lifetime charged / discharged (u32, 0.1 kWh), 0x0126 battery power (W, + out),
                 0x012C / 0x012D the battery's own max charge / discharge power now (W)
   0x040C-0D     the inverter's AC power (i32, W, + out)
@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core.models import Actual, Desired, Mode
-from .vendor_modbus import VendorModbusDriver, pct, s16, s32, text, u32
+from .vendor_modbus import VendorModbusDriver, coldest, pct, s16, s32, text, u32
 
 BATTERY, BATTERY_LEN = 0x0100, 46
 INVERTER, INVERTER_LEN = 0x0400, 29
@@ -52,7 +52,7 @@ class AlphaEssDriver(VendorModbusDriver):
     QUOTA_NAMES = {
         "soc": ("Battery SOC", "%", "live"), "soh": ("Battery SOH", "%", "live"),
         "battery_power": ("Battery power (+ discharging)", "W", "live"), "ac_power": ("AC power (+ out)", "W", "live"),
-        "max_cell_temp": ("Max cell temperature", "°C", "live"), "capacity": ("Battery capacity", "kWh", "info"),
+        "max_cell_temp": ("Max cell temperature", "°C", "live"), "min_cell_temp": ("Min cell temperature", "°C", "live"), "capacity": ("Battery capacity", "kWh", "info"),
         "charged": ("Total charge energy", "kWh", "live"), "discharged": ("Total discharge energy", "kWh", "live"),
         "bms_max_charge": ("BMS max charge power", "W", "live"), "bms_max_discharge": ("BMS max discharge power", "W", "live"),
         "dispatch_start": ("Dispatch start", "", "live"), "dispatch_power": ("Dispatch power (+ discharging)", "W", "live"),
@@ -64,7 +64,7 @@ class AlphaEssDriver(VendorModbusDriver):
         d = await self.optional(self.holding, DISPATCH, 11)
         soc, soh = pct(b[0x02] / 10), b[0x1B] / 10
         bat, ac = s16(b[0x26]), s32(inv, 0x0C)
-        q: dict[str, Any] = {"soc": soc, "soh": soh, "battery_power": bat, "ac_power": ac, "max_cell_temp": s16(b[0x10]) / 10,
+        q: dict[str, Any] = {"soc": soc, "soh": soh, "battery_power": bat, "ac_power": ac, "max_cell_temp": s16(b[0x10]) / 10, "min_cell_temp": s16(b[0x0D]) / 10,
                              "capacity": b[0x19] / 10, "charged": u32(b, 0x20) / 10, "discharged": u32(b, 0x22) / 10,
                              "bms_max_charge": b[0x2C], "bms_max_discharge": b[0x2D]}
         mode: Mode | None = None
@@ -77,7 +77,8 @@ class AlphaEssDriver(VendorModbusDriver):
             else:
                 mode, set_w = (Mode.HOLD, 0) if abs(wire) < 5 else ((Mode.DISCHARGE if wire > 0 else Mode.CHARGE), abs(wire))
         self.last_quota = q
-        return Actual(online=True, soc=soc, power_w=-bat, ac_w=ac, mode=mode, set_power_w=set_w, temp_c=q["max_cell_temp"],
+        return Actual(online=True, soc=soc, power_w=-bat, ac_w=ac, mode=mode, set_power_w=set_w, inner_temp_c=q["max_cell_temp"],
+                      temp_c=coldest(q["min_cell_temp"], q["max_cell_temp"]),
                       soh=soh if 0 < soh <= 100 else None, own_kwh=(q["charged"], q["discharged"]),
                       avail_charge_w=b[0x2C], avail_discharge_w=b[0x2D])
 

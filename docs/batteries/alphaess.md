@@ -13,7 +13,7 @@ AlphaESS's own Modbus register list (holding registers, FC03 / FC16), as the alp
 | `soc` | 0x0102 (0.1 %) | Outside 0–100 → none. | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
 | `power_w` | 0x0126 (s16, W, + discharging) | Turned round (+ charging). | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
 | `ac_w` | 0x040C–0x040D (s32, W) | + into the house. | The house figure (`core/models.battery_ac_w`). |
-| `temp_c` | 0x0110 | — | Battery temperature (cold-weather checks, health trend). |
+| `temp_c` | 0x010D (0.1 °C), its coldest cell | The hottest (0x0110) where that reads 0. | Battery temperature (cold-weather checks, health trend). |
 | `soh` | 0x011B (0.1 %) | — | `… state of health` sensor. |
 | `own_kwh` | 0x0120 / 0x0122 (u32, 0.1 kWh) | Both needed. | Cycles and the energy check (Insights). |
 | `mode, set_power_w` | dispatch block 0x0880–0x088A | Dispatch on: its power and direction. | Compared with what HomePower wants, to decide whether to send again. |
