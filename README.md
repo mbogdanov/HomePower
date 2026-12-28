@@ -348,6 +348,11 @@ When a battery stops answering, its last readings are shown as **stale**, and af
 by default) it is shown **offline** and its sensors become unavailable. A battery the network reports as not there at all is
 shown offline straight away. Its readings come back as soon as it answers again; nothing has to be reloaded.
 
+A battery that has stopped answering does not hold up the others: each round waits at most 2 seconds for it, and its answer is
+used when it comes. Energy is counted across a gap of up to 5 minutes in the readings of a battery, a meter, a socket or the
+grid, from the reading before it to the one after it. The energy of a longer gap is left out, as nobody measured it (a socket's
+own rule is under [Sockets](#sockets-1)).
+
 ## How HomePower decides
 
 Every 10 seconds HomePower reads all batteries, decides what each should do, sends a command only where the battery is not
@@ -885,7 +890,7 @@ A smart meter's part set to **A circuit** (see [Smart meters](#smart-meters)) is
 with the others, marked as that meter's, located under the meter's name, and changed or removed by editing the meter
 (**Edit its meter**). Everything below applies to it, except that it is always powered from the house.
 
-- **The sensor** can be power (W or kW) or an energy counter (Wh or kWh: its power is worked out as the counter moves).
+- **The sensor** can be power (W, kW or any other unit of power Home Assistant offers) or an energy counter (Wh, kWh, MJ and so on: its power is worked out as the counter moves).
   Tick **Reverse** for one that reads negative while drawing power; the form shows what the sensor reads as you pick it.
   A sensor already used for the grid reading, a smart meter or a battery cannot be a socket too, and a socket's sensor
   cannot then be picked for any of those (it would be counted twice).
