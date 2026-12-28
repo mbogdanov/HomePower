@@ -2,6 +2,7 @@
 import asyncio
 import sys
 import types
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Generic, TypeVar
 
@@ -1500,3 +1501,15 @@ def test_a_cold_battery_asked_to_heat_itself_is_watched():
     st.actual = None
     c._watch_heating("a", st, True, 9000.0)                                      # no reading: nothing to judge
     assert len(said) == 1
+
+
+def test_two_batteries_on_one_solar_inverter_count_it_once():
+    # #1005
+    c = bare()
+    c.manager.pv_seen = set()
+    c.meters, c.meter_readings = [], {}
+
+    def seen(driver):
+        c.adapters = [types.SimpleNamespace(config=replace(eco_cfg(), device_id=d, extra={"driver": driver})) for d in ("a", "b")]
+        return c._ext_solar({d: Actual(online=True, pv_ext_w=w) for d, w in (("a", 1500.0), ("b", 1480.0))})
+    assert seen("anker_modbus") == 1500 and seen("sessy") == 2980

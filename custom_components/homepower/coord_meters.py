@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import asyncio
 import time as _time
 
-from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, counted, ext_solar, solar_only
+from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, counted, ext_solar, seen_solar, solar_only
 from .core.models import Actual
 from .core.sanity import REVERSED_MIN_W, cannot_export
 from .coord_base import _LOGGER, OFFLINE_ALERT_AFTER_S, OTHER_SOLAR, _cancelling
@@ -108,7 +108,8 @@ class CoordMetersMixin:
     def _ext_solar(self, actuals: dict[str, Actual]) -> float | None:
         """Solar from another inverter (not a battery's own panels): what the smart meters measure, else what the
         batteries say their own meter measures (Anker, Sigenergy). Kept out of the batteries' own solar: it never charges a battery directly."""
-        bat = [a.pv_ext_w for a in actuals.values() if a.online and a.pv_ext_w is not None]
+        makes = {a.config.device_id: str(a.config.extra.get("driver") or "") for a in getattr(self, "adapters", [])}
+        bat = seen_solar([(makes.get(did, ""), a.pv_ext_w) for did, a in actuals.items() if a.online and a.pv_ext_w is not None])
         if not any(v >= SOLAR_FLOOR_W for v in bat) and OTHER_SOLAR not in self.manager.pv_seen:
             bat = []          # every Anker battery reports 0 there when nothing is paired: that is no solar system, not "0 W of solar"
         w, self.solar_ext_source = ext_solar([(m, self.meter_readings.get(m["meter_id"])) for m, _src in self.meters], bat)

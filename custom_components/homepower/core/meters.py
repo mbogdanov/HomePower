@@ -535,6 +535,14 @@ def shelly_channels(sensors: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def seen_solar(by_make: list[tuple[str, float]]) -> list[float]:
+    """What the batteries' own meters say of another inverter's solar, as one figure: in one house they see the same solar,
+    so the largest counts (#1005). Only Sessys each have a clamp of their own, as a rule on a phase of its own: added up."""
+    sessy = [w for make, w in by_make if make == "sessy"]
+    each = [w for make, w in by_make if make != "sessy"] + ([sum(sessy)] if sessy else [])
+    return [max(each)] if each else []
+
+
 def ext_solar(meters: list[tuple[dict[str, Any], MeterReading | None]], battery_ext: list[float]) -> tuple[float | None, str]:
     """Solar measured outside the batteries, and where it comes from: the meters that measure solar, else what the batteries
     report their paired meter measures (Anker's 3rd party PV power), never both (the same solar, measured twice)."""

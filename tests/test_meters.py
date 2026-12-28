@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from core.meters import (MeterReading, channel_watts, combine, decode_anker_meter, ext_solar, measures, meter_from_dict,
+from core.meters import (MeterReading, channel_watts, combine, decode_anker_meter, ext_solar, measures, meter_from_dict, seen_solar,
                          shelly_channels)
 from core.serde import ValidationError
 from hp.drivers.anker import AnkerModbusDriver
@@ -135,6 +135,14 @@ def test_solar_from_another_inverter_is_counted_once():
     assert ext_solar([(m_solar, MeterReading(online=False))], [1750.0]) == (None, "")  # the meter measures it but is offline
     assert ext_solar([(m_grid, ok)], [1750.0]) == (1750.0, "the batteries' paired meter")
     assert ext_solar([], []) == (None, "")
+
+
+def test_the_same_solar_seen_by_two_batteries_counts_once():
+    # #1005
+    assert seen_solar([]) == [] and seen_solar([("anker_modbus", 0.0)]) == [0.0]
+    assert seen_solar([("anker_modbus", 1750.0), ("anker_modbus", 1742.0), ("solis", 1760.0)]) == [1760.0]
+    assert seen_solar([("sessy", 600.0), ("sessy", 610.0)]) == [1210.0]                  # a clamp each, on two phases
+    assert seen_solar([("sessy", 600.0), ("anker_modbus", 1800.0), ("sessy", 610.0)]) == [1800.0]
 
 
 def test_solarbank_reports_third_party_pv_apart_from_its_own_panels():
