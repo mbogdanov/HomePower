@@ -29,7 +29,10 @@ class GeoAuthError(GeoError):
 def _num(v: Any) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    f = float(v)
+    try:
+        f = float(v)
+    except OverflowError:                # (a whole number too large for one, #1011)
+        return None
     return f if f == f and abs(f) != float("inf") else None
 
 def _list(v: Any) -> list[Any]:

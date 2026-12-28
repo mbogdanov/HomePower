@@ -75,7 +75,7 @@ def scaled(value: Any, divisor: float, digits: int) -> float | None:
         return None
     try:
         return round(float(value) / divisor, digits)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -95,7 +95,7 @@ def _number(value: Any) -> float | None:
         return None
     try:
         f = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if f == f and abs(f) != float("inf") else None
 

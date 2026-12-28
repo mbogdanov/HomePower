@@ -481,7 +481,7 @@ class EcoFlowStreamDriver:
                 if v != v or a != a or abs(v) == float("inf") or abs(a) == float("inf"):
                     raise ValueError
                 seen = True
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 v, a = 0.0, 0.0
             out.append((max(0.0, v), max(0.0, a)))
         return tuple(out + [(0.0, 0.0)] * 4) if seen else ()
