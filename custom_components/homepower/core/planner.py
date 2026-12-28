@@ -12,6 +12,7 @@ from .rates import Slot
 
 MIN_POWER_W = 50
 MIN_REMAINING_WH = 25     # a need smaller than this is met: it is not worth a command, and in a short clipped slot it would become a huge power
+LEAST_SHARE = 0.01        # ... or smaller than this share of a small battery: 25 Wh is 5 % of a 500 Wh one, which stopped that far short (#1017)
 CHEAPER = 0.01            # another way of sharing the house limit is taken only when it costs at least this share less
 SPREAD_MARGIN = 1.1       # spread charging (#286) plans for this much more than is needed, so it ends a little before its half-hours do
 
@@ -25,6 +26,7 @@ class Need:
     target_soc: float
     fixed_rate: bool = False   # the battery picks its own charge rate (cannot be set): it is either charging flat out or not
     efficiency: float | None = None   # this battery's charging efficiency (None = use the default)
+    priority: int = 0          # the lower number is served first under a shared limit
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,10 +74,13 @@ def plan_charge(now: datetime, deadline: datetime, needs: list[Need], slots: lis
         return even
     plan = _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key)
     if ceiling_w is not None and len(needs) > 1:
+        rank = {n.device_id: n.priority for n in needs}
         # a shared house limit: also shared by need, and with the battery that has the least time to spare first. One that gets
         # further is better; else one that costs clearly less (a slow battery pushed out of the cheap hours pays the dear rate, #724)
         for other in (_plan(now, deadline, needs, slots, ceiling_w, efficiency, share=True, key=key),
                       _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key, tight=True)):
+            if any(short > plan[1].get(k, 0.0) + MIN_REMAINING_WH and any(r > rank[k] for r in rank.values()) for k, short in other[1].items()):
+                continue            # it would leave a battery shorter that the user put before another
             gain = sum(plan[1].values()) - sum(other[1].values())
             if gain > MIN_REMAINING_WH or (gain >= -MIN_REMAINING_WH and (now_costs := _cost(plan[0], key)) - _cost(other[0], key) > CHEAPER * abs(now_costs)):
                 plan = other
@@ -100,24 +105,26 @@ def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot
     eff = {n.device_id: n.efficiency or efficiency for n in needs}
     remaining = {n.device_id: max(0.0, (n.target_soc - n.soc) / 100 * n.capacity_wh) / eff[n.device_id] for n in needs}
     maxw = {n.device_id: n.max_charge_w for n in needs}
+    least = {n.device_id: min(MIN_REMAINING_WH, LEAST_SHARE * n.capacity_wh) for n in needs}
+    first = {n.device_id: n.priority for n in needs}
     fixed = {n.device_id for n in needs if n.fixed_rate}
     usable = [c for s in slots if (c := s.clipped(now, deadline))]
     allocs: list[Alloc] = []
     order = sorted(usable, key=key or (lambda s: (s.price, s.start)))
     if spread and not share:
-        return _spread(order, remaining, maxw, fixed, eff, ceiling_w)
+        return _spread(order, remaining, maxw, fixed, eff, ceiling_w, least, first)
     for slot in order:
         hours = (slot.end - slot.start).total_seconds() / 3600        # > 0: clipped() drops an empty slot
         budget = ceiling_w if ceiling_w is not None else sum(maxw.values())
         if share:
             # fixed-rate batteries first (whole slots, most efficient first), then the rest share what is left in proportion to need
             for did in sorted((k for k in remaining if k in fixed), key=lambda k: (-eff[k], -remaining[k])):
-                if remaining[did] < MIN_REMAINING_WH or budget <= 0 or maxw[did] > budget or maxw[did] < MIN_POWER_W:
+                if remaining[did] < least[did] or budget <= 0 or maxw[did] > budget or maxw[did] < MIN_POWER_W:
                     continue
                 allocs.append(Alloc(did, slot.start, slot.end, int(maxw[did]), slot.price))
                 remaining[did] -= maxw[did] * hours
                 budget -= int(maxw[did])
-            want = {d: min(maxw[d], remaining[d] / hours) for d in remaining if d not in fixed and remaining[d] >= MIN_REMAINING_WH}
+            want = {d: min(maxw[d], remaining[d] / hours) for d in remaining if d not in fixed and remaining[d] >= least[d]}
             if want and budget > 0:
                 grant = {d: int(p) for d, p in want.items()} if sum(want.values()) <= budget else \
                     split_power(budget, [(d, remaining[d], want[d]) for d in want])
@@ -128,8 +135,8 @@ def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot
             continue
         # when the house limit cannot feed everyone at once, the most efficient battery gets the cheapest slots (tight: the one
         # that needs the longest at its own power)
-        for did in sorted(remaining, key=lambda k: (-remaining[k] / max(maxw[k], 1) if tight else 0.0, -eff[k], -remaining[k])):
-            if remaining[did] < MIN_REMAINING_WH or budget <= 0:
+        for did in sorted(remaining, key=lambda k: (first[k], -remaining[k] / max(maxw[k], 1) if tight else 0.0, -eff[k], -remaining[k])):
+            if remaining[did] < least[did] or budget <= 0:
                 continue
             if did in fixed:
                 # A battery that cannot be told a power charges at its own full rate for as long as it is on: give it whole
@@ -138,7 +145,7 @@ def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot
                     continue
                 p = int(maxw[did])
             else:
-                p = int(min(maxw[did], remaining[did] / hours, budget))
+                p = int(min(maxw[did], max(remaining[did] / hours, MIN_POWER_W if least[did] < MIN_REMAINING_WH else 0), budget))
             if p < MIN_POWER_W:
                 continue
             allocs.append(Alloc(did, slot.start, slot.end, p, slot.price))
@@ -148,7 +155,7 @@ def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot
 
 
 def _spread(order: list[Slot], remaining: dict[str, float], maxw: dict[str, int], fixed: set[str], eff: dict[str, float],
-            ceiling_w: int | None) -> tuple[list[Alloc], dict[str, float]]:
+            ceiling_w: int | None, least: dict[str, float], first: dict[str, int]) -> tuple[list[Alloc], dict[str, float]]:
     """_plan with spread charging (#286): the slots in tiers of one price, cheapest tier first. In each tier a battery whose
     power can be set takes what it still needs over the whole tier at one even power; a fixed-rate battery takes whole slots
     as before. What the house limit kept back is then topped up in the same tier, flat out, before a dearer tier is used."""
@@ -159,7 +166,7 @@ def _spread(order: list[Slot], remaining: dict[str, float], maxw: dict[str, int]
         else:
             tiers.append([sl])
     allocs: list[Alloc] = []
-    rank = sorted(remaining, key=lambda k: (-eff[k], -remaining[k]))
+    rank = sorted(remaining, key=lambda k: (first[k], -eff[k], -remaining[k]))
     for tier in tiers:
         hours_all = sum((sl.end - sl.start).total_seconds() for sl in tier) / 3600
         even = {d: remaining[d] * SPREAD_MARGIN / hours_all for d in remaining if d not in fixed}
@@ -169,7 +176,7 @@ def _spread(order: list[Slot], remaining: dict[str, float], maxw: dict[str, int]
                 hours = (sl.end - sl.start).total_seconds() / 3600
                 budget = (ceiling_w if ceiling_w is not None else sum(maxw.values())) - used[sl.start]
                 for did in rank:
-                    if remaining[did] < MIN_REMAINING_WH or budget <= 0:
+                    if remaining[did] < least[did] or budget <= 0:
                         continue
                     if did in fixed:
                         if not even_pass or maxw[did] > budget or maxw[did] < MIN_POWER_W:
@@ -178,7 +185,7 @@ def _spread(order: list[Slot], remaining: dict[str, float], maxw: dict[str, int]
                     else:
                         have = sum(a.power_w for a in allocs if a.device_id == did and a.start == sl.start)
                         cap = min(maxw[did], even[did]) if even_pass else maxw[did]
-                        p = int(min(cap - have, remaining[did] / hours, budget))
+                        p = int(min(cap - have, max(remaining[did] / hours, MIN_POWER_W if least[did] < MIN_REMAINING_WH else 0), budget))
                     if p < MIN_POWER_W:
                         continue
                     allocs.append(Alloc(did, sl.start, sl.end, p, sl.price))

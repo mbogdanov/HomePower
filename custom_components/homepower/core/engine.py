@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from typing import Callable, cast
 
 from .carbon import rank
-from .dayplan import ROUND_TRIP, DayPlan
+from .dayplan import DEFAULT_LOAD_W, ROUND_TRIP, DayPlan
 from .events import GOAL_ID as EVENT_GOAL_ID
 from .goals import Goal, next_deadline
 from .insights import auto_target_soc
@@ -25,7 +25,7 @@ from .limits import apply_totals, charge_ceiling, soc_guard
 from .models import Actual, Capabilities, Desired, DeviceConfig, Mode
 from .report import hold_for_dearer
 from .weather import boost_points
-from .planner import MIN_REMAINING_WH, Alloc, Need, adjust_target_for_forecast, plan_charge, power_now
+from .planner import MIN_POWER_W, MIN_REMAINING_WH, Alloc, Need, adjust_target_for_forecast, plan_charge, power_now
 from .rates import RateTable, Slot
 from .reconcile import clamp
 from .schedule import ScheduleEntry, resolve_entry
@@ -299,11 +299,10 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
                 # little from it, it would be topped up again and again (one command each time), usually at the dearest rate.
                 # A battery we told to charge carries on to the target even if it does not report its mode.
                 short = tgt(d) - _soc(d)
-                charging = d.actual.mode is Mode.CHARGE or d.commanded is Mode.CHARGE
-                return float(tgt(d)) if not charging and 0 < short < GOAL_TOLERANCE_PTS else _soc(d)
+                return float(tgt(d)) if not charging_now(d) and 0 < short < GOAL_TOLERANCE_PTS else _soc(d)
 
             needs = [Need(d.config.device_id, soc_for_plan(d), d.config.caps.capacity_wh, d.config.caps.max_charge_w, tgt(d),
-                          not d.config.caps.power_control, w.efficiency.get(d.config.device_id)) for d in devs]
+                          not d.config.caps.power_control, w.efficiency.get(d.config.device_id), d.config.priority) for d in devs]
             # By the published prices alone, though last night's say a cheap night is to come (#912, tried and measured on 214 days of
             # real Agile prices): waiting for it cost 1 to 3 % more, the battery filled at midday's cheap hour carries the dear evening.
             slots = w.rates.slots_between(w.now, deadline)
@@ -313,7 +312,7 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
                     continue
             else:
                 weight = w.settings.carbon_weight if w.carbon_at is not None else 0.0
-                allocs, unmet = plan_charge(w.now, deadline, needs, slots, g.max_power_w, key=rank(slots, w.carbon_at, weight),
+                allocs, unmet = plan_charge(w.now, deadline, needs, slots, _house_ceiling(w, g, devs, deadline), key=rank(slots, w.carbon_at, weight),
                                             spread=w.settings.spread_charge)
                 allocs = [replace(a, goal=g.id) for a in allocs]
                 if weight > 0:
@@ -342,6 +341,8 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
         for d in devs:
             did = d.config.device_id
             p = power_now(allocs, did, w.now)
+            if p > 0 and not charging_now(d) and _crumb(allocs, d, w.now):
+                p = 0
             # What it charges at already does, while it is enough and not much more: worked out again from a level read in whole per
             # cent, the power went up and down some fifteen times a night (#923). Faster within a half-hour costs the same.
             cur = _set_to(Mode.CHARGE, d)
@@ -359,6 +360,34 @@ def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str], ke
                 # not started for the last point either: its own control takes that in, and it would start and stop all afternoon (#821)
                 out[did] = (Desired(Mode.CHARGE, g.max_power_w, target_soc=top), f"goal '{g.id}'", "solar")
     return out
+
+
+def charging_now(d: DevIn) -> bool:
+    """It charges, or was told to (not every battery reports its mode)."""
+    return d.actual.mode is Mode.CHARGE or d.commanded is Mode.CHARGE
+
+
+def _crumb(allocs: list[Alloc], d: DevIn, now: datetime) -> bool:
+    """What the plan has for this battery in the half-hour under way is next to nothing, and it has more later: not worth starting
+    it. The charge level is read in whole per cent, and each step of it moved a few minutes' charging in and out of the plan (#1018)."""
+    mine = [a for a in allocs if a.device_id == d.config.device_id]
+    here = sum(a.power_w * (a.end - max(a.start, now)).total_seconds() / 3600 for a in mine if a.start <= now < a.end)
+    return here < SOC_MARGIN / 100 * d.config.caps.capacity_wh and any(a.start > now for a in mine)
+
+
+def _house_ceiling(w: World, g: Goal, devs: list[DevIn], deadline: datetime) -> int | None:
+    """The most a goal's batteries can take together: its own limit, and what Settings leaves them (the total charge cap, and the
+    import limit less the house's usual use until then). Planned without those, a goal put all its energy in the few cheapest
+    half-hours, the limit cut it there, and the rest was bought dearer or not at all (#1018)."""
+    tops = [x for x in (g.max_power_w, w.settings.charge_cap_w or None) if x is not None]
+    if w.settings.import_limit_w:
+        hours = max(0.5, (deadline - w.now).total_seconds() / 3600)
+        use = w.usage_wh(w.now, hours) if w.usage_wh else None
+        room = w.settings.import_limit_w - (DEFAULT_LOAD_W if use is None else use / hours)
+        # one that charges flat out or not at all is planned if the limit has room for it at all: the house's use is only a guess
+        whole = [d.config.caps.max_charge_w for d in devs if not d.config.caps.power_control and d.config.caps.max_charge_w <= w.settings.import_limit_w]
+        tops.append(int(max(room, MIN_POWER_W, *whole)))
+    return min(tops) if tops else None
 
 
 def compute(w: World) -> Result:

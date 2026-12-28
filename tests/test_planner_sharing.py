@@ -34,3 +34,73 @@ def test_another_order_than_price_is_kept_to():
     needs = [Need("quick", 20, 4000, 3000, 100, efficiency=0.95), Need("slow", 60, 4600, 1000, 100, efficiency=0.92)]
     allocs, unmet = plan_charge(NOW, SLOTS[-1].end, needs, SLOTS, 3000, key=green)
     assert not unmet and all(power_at(allocs, s) <= 3000 for s in SLOTS) and all(a.start < NOW + 6 * HALF for a in allocs)
+
+
+# ------------------------------------------------------------------ what a goal's plan knows of the house limits
+
+def test_a_small_battery_gets_to_its_target():
+    # #1017: 25 Wh is 5 % of it, and was taken for nothing
+    for spread in (False, True):
+        for soc, starts in ((95.5, True), (98.5, True), (99.5, False)):
+            allocs, unmet = plan_charge(NOW, SLOTS[-1].end, [Need("tiny", soc, 500, 250, 100)], SLOTS, None, spread=spread)
+            assert bool(allocs) is starts and not unmet and all(a.power_w >= 50 for a in allocs), (soc, allocs)
+    assert not plan_charge(NOW, SLOTS[-1].end, [Need("big", 99.8, 10000, 3000, 100)], SLOTS, None)[0]      # (as before)
+
+
+def test_the_battery_with_the_lower_number_comes_first_under_a_shared_limit():
+    needs = [Need("second", 50, 5000, 2500, 100, efficiency=0.95, priority=1), Need("first", 50, 5000, 2500, 100, efficiency=0.85)]
+    allocs, unmet = plan_charge(NOW, SLOTS[-1].end, needs, SLOTS, 2500)
+    assert not unmet and min(allocs, key=lambda a: a.start).device_id == "first"
+    # no time for both: sharing by need would leave the first one short as well, for the sake of the second
+    allocs, unmet = plan_charge(NOW, SLOTS[2].end, needs, SLOTS, 2500)
+    assert set(unmet) == {"second"}, unmet
+
+
+def world(limits, socs=(20.0,), caps=(10000, 5000), prices=None, now=NOW, goal_w=None, commanded=None, control=True, usage=None, priority=(0, 0, 0)):
+    from core.engine import DevIn, Settings, World
+    from core.goals import Goal
+    from core.models import Actual, Capabilities, DeviceConfig, Mode
+    from core.rates import RateTable
+    slots = SLOTS if prices is None else [Slot(NOW + i * HALF, NOW + (i + 1) * HALF, p) for i, p in enumerate(prices)]
+    devs = [DevIn(DeviceConfig(f"d{i}", f"d{i}", "x", Capabilities(caps[0], caps[1], caps[1], 10, frozenset(Mode), power_control=control), priority=priority[i]),
+                  Actual(online=True, soc=s, power_w=0.0, mode=commanded or Mode.AUTO), commanded=commanded) for i, s in enumerate(socs)]
+    return World(now=now, devices=devs, settings=Settings(**limits), rates=RateTable(slots=slots), grid_w=300.0, usage_wh=usage,
+                 goals=[Goal("g", frozenset(), 100, slots[-1].end.time(), max_power_w=goal_w)])
+
+
+def planned(w):
+    from core.engine import compute
+    return compute(w)
+
+
+def test_a_goal_is_planned_within_the_house_limits():
+    # #1018: at 5 kW it would need two hours; held to 2 kW it needs over four, and must be told so from the start
+    free = planned(world({}))
+    assert len({a.start for a in free.allocs}) == 4 and max(a.power_w for a in free.allocs) == 5000
+    for limits, usage, most in (({"charge_cap_w": 2000}, None, 2000), ({"import_limit_w": 2400}, None, 2000),
+                                ({"import_limit_w": 2500}, lambda _t, h: 500 * h, 2000), ({"import_limit_w": 9000, "charge_cap_w": 1500}, None, 1500)):
+        r = planned(world(limits, usage=usage))
+        assert max(a.power_w for a in r.allocs) == most, limits
+        assert sum(a.power_w for a in r.allocs) / 2 > 8000 and not any("cannot fully" in n for n in r.notes), limits
+    assert max(a.power_w for a in planned(world({"charge_cap_w": 2000}, goal_w=1000)).allocs) == 1000       # the goal's own limit is less
+    r = planned(world({"charge_cap_w": 500}))
+    assert any("cannot fully reach 100%" in n for n in r.notes)                                             # and it says when there is no time
+
+
+def test_a_battery_that_takes_no_power_setting_is_planned_when_the_limit_has_room_for_it():
+    # the house's use is only a guess: whether there is room is seen when it starts
+    r = planned(world({"import_limit_w": 5200}, control=False))
+    assert r.allocs and all(a.power_w == 5000 for a in r.allocs)
+    assert not planned(world({"import_limit_w": 4000}, control=False)).allocs                               # never room for it
+
+
+def test_a_battery_is_not_started_for_next_to_nothing():
+    from core.models import Mode
+    # the half-hour now is the second cheapest: the cheapest later one takes all but 1 % of the battery
+    prices = [0.10, 0.05] + [0.30] * 6
+    w = world({}, socs=(74.0,), prices=prices)           # 2600 Wh / 0.92 = 2826: 2500 in the cheapest, 326 now
+    assert planned(w).wants["d0"].mode is Mode.CHARGE
+    w = world({}, socs=(76.0,), prices=prices)           # 2609: 109 Wh now, 1 % of it
+    assert "d0" not in planned(w).wants or planned(w).wants["d0"].mode is not Mode.CHARGE
+    w = world({}, socs=(76.0,), prices=prices, commanded=Mode.CHARGE)      # charging already: it goes on
+    assert planned(w).wants["d0"].mode is Mode.CHARGE
