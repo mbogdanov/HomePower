@@ -42,6 +42,7 @@ def test_answers_read():
 
 def test_a_reading_the_display_sent_long_ago_is_not_the_power_now(monkeypatch):
     # #978: geo goes on answering with the last reading after the display has stopped sending
+    pytest.importorskip("homeassistant.core")        # (or the stand-in test_coordinator_logic.py leaves)
     from hp import ihd_geo as I
 
     clock = {"mono": 1000.0, "wall": 1_800_000_000.0}

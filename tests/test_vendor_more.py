@@ -591,6 +591,7 @@ def test_zendure_ha_after_a_restart_and_with_only_the_required_entities():
 def test_zendure_ha_2_is_read_but_not_steered(monkeypatch):
     """Zendure-HA 2 has no AC mode select: the battery is still read, a command says why it cannot be given, and the power
     manager is found under its new unique id (#932)."""
+    pytest.importorskip("homeassistant.core")        # (or the stand-in test_coordinator_logic.py leaves)
     import sys
     import types
     from hp.drivers.zendure_ha import ZendureHaDriver, ZendureHaError
@@ -632,6 +633,7 @@ def test_zendure_ha_2_is_read_but_not_steered(monkeypatch):
 
 def test_zendure_ha_finds_its_power_manager(monkeypatch):
     """Zendure-HA's Operation select is found in the entity registry; without one (or the registry), nothing is checked."""
+    pytest.importorskip("homeassistant.core")        # (or the stand-in test_coordinator_logic.py leaves)
     import sys
     import types
     er = types.ModuleType("homeassistant.helpers.entity_registry")

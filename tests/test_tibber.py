@@ -113,6 +113,7 @@ def test_a_frames_checksum_and_escapes():
 
 def test_an_old_or_damaged_frame_is_not_the_reading_now(monkeypatch):
     # #979: the bridge serves the last frame for ever once the Pulse is flat, and a frame can come damaged
+    pytest.importorskip("homeassistant.core")        # (or the stand-in test_coordinator_logic.py leaves)
     from hp import ihd_tibber as I
 
     clock = [1000.0]
