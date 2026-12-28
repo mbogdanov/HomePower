@@ -101,5 +101,19 @@ const tile_now = (el, name) => ([...el.shadowRoot.querySelectorAll(".tile")].map
   const want = ["61|-340|true", "61|null|true", "61|null|true", "61|340|true", "61|-340|true", "61|-340|true", "null|null|false"];
   check(JSON.stringify(got) === JSON.stringify(want), `a battery read through entities: its power (${got.join(" ")})`);
 }
+// a home with no battery yet (#982): what is read already is shown over the button; the Plan tab says why it has no chart
+{
+  const none = { ...clone(payload.get), devices: [], schedules: [], goals: [] };
+  const draw = (live, tab = "overview") => { el.data = none; el.live = live; none.live = live; el.tab = tab; el._lastHtml = null; el._render(); return text().replace(/\s+/g, " "); };
+  const some = draw({ devices: {}, grid_w: -640, solar_ext_w: 1234, solar_ext_source: "EZ1 <b>", house_w: 594, price_now: 0.2795, currency: "£" });
+  check(/Grid ?640 W ?Exporting/i.test(some) && /Solar now ?1\.23 kW ?EZ1 <b>/i.test(some) && /House use now ?594 W/i.test(some) && some.includes("0.28") && some.includes("Add battery"),
+    `no batteries: grid, solar, house and price shown (${some.slice(0, 160)})`);
+  const night = draw({ devices: {}, solar_ext_w: -3 });
+  check(/Solar now ?0 W/i.test(night) && !/House use now|Price now/.test(night), "no batteries: panels' own draw at night is no solar");
+  draw({ devices: {} });
+  check(!el.shadowRoot.querySelector(".tile") && text().includes("No batteries yet"), "no batteries, nothing read: only the invitation");
+  el._preview = { devices: {}, conflicts: [], plan: [] };
+  check(draw({ devices: {} }, "plan").includes("Add a battery to see what it will do.") && !el.shadowRoot.querySelector(".tl"), "no batteries: the Plan tab has no empty chart");
+}
 console.log(failures ? "FAIL" : "ok  ", "link states drawn everywhere");
 process.exit(failures ? 1 : 0);

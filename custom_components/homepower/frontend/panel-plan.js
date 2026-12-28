@@ -492,7 +492,9 @@ export default (U) => {
       <div><button class="btn sm" data-act="edit-goal" data-id="${esc(g.id)}">${_t("plan.edit")}</button></div></div>`).join("");
     const pv = this._preview;
     let timeline = `<div class="sub" style="color:var(--secondary-text-color)">${_t("plan.loading")}</div>`;
-    if (pv) {
+    if (!this.data.devices.length) {                  // (no chart of nothing, #982)
+      timeline = `<div class="sub" style="color:var(--secondary-text-color)">${_t("plan.no_batteries_yet")}</div>`;
+    } else if (pv) {
       const t0 = Date.now(), span = 24 * 3600e3;
       const rows = this.data.devices.map((d) => {
         const plan = this._planSegs(d, pv);

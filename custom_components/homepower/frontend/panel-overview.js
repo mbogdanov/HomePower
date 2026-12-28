@@ -94,10 +94,33 @@ export default (U) => {
     return { name: v("sc-name").trim(), backup: r.getElementById("sc-backup").checked, away: r.getElementById("sc-away").checked, paused: r.getElementById("sc-paused").checked, settings };
   },
 
+  _tile(l, v, sub, c, icon, ic, hk) {
+    return `<div class="card tile"${hk ? this._histAttr(hk) : ""}><ha-icon icon="${icon}" style="color:${ic || c || U.INK.auto}"></ha-icon><div class="lbl">${l}</div><div class="val" ${c ? `style="color:${c}"` : ""}>${v}</div><div class="sub">${sub}</div></div>`;
+  },
+
+  _gridTile() {
+    const grid = this._gridW();
+    return this._tile(_t("overview.grid"), grid == null ? "–" : fmtW(Math.abs(grid)), grid == null ? ((this.live.grid_silent || []).length ? _t("overview.nothing_from_just_now", { p0: this.live.grid_silent.map(esc).join(", ") }) : _t("overview.no_grid_reading_settings_grid_meter")) : Math.abs(grid) < 20 ? _t("overview.balanced") : grid > 0 ? _t("overview.importing") : _t("overview.exporting"), grid == null ? "" : grid > 20 ? U.INK.err : grid < -20 ? U.INK.charge : "", "mdi:transmission-tower", "", "grid");
+  },
+
+  _priceTile() {
+    return this.live.price_now != null ? this._tile(_t("overview.price_now"), `${U.fmtPrice(esc(this.live.currency || "£"), this.live.price_now)}<small>${_t("overview.kwh")}</small>`, this._dearSub(), this.live.dear && this.live.dear.now ? U.INK.err : "", "mdi:tag-outline", "", "price") : "";
+  },
+
+  // A home with a meter or panels but no battery yet: what is already read, over the button to add one (#982).
+  _noBatteryTiles() {
+    const lv = this.live, w = (v) => fmtW(Math.max(0, v)), out = [];
+    if (this._gridW() != null) out.push(this._gridTile());
+    if (lv.solar_ext_w != null) out.push(this._tile(_t("overview.solar_now"), w(lv.solar_ext_w), esc(lv.solar_ext_source || ""), "", "mdi:solar-power", "var(--hp-solar)"));
+    if (lv.house_w != null) out.push(this._tile(_t("overview.house_now"), w(lv.house_w), "", "", "mdi:home"));
+    const more = this._solarTile((...a) => this._tile(...a)) + this._priceTile();
+    return out.length || more ? `<div class="grid g-tiles g-over" style="margin-bottom:16px">${out.join("")}${more}</div>` : "";
+  },
+
   _overview() {
     const ds = this.data.devices;
     if (!ds.length) {
-      return `<div class="card empty"><ha-icon icon="mdi:home-battery-outline"></ha-icon><h3>${_t("overview.no_batteries_yet")}</h3>
+      return `${this._alertsBanner()}${this._noBatteryTiles()}<div class="card empty"><ha-icon icon="mdi:home-battery-outline"></ha-icon><h3>${_t("overview.no_batteries_yet")}</h3>
         ${_t("overview.add_your_first_battery_to_start")}
         <button class="btn pri" data-act="add-battery"><ha-icon icon="mdi:plus"></ha-icon>${_t("overview.add_battery")}</button></div>`;
     }
@@ -110,19 +133,18 @@ export default (U) => {
       if (r.online) online++;
       return r;
     });
-    const grid = this._gridW();
     const s = this.data.settings || {};
     const netTxt = Math.abs(net) < 20 ? _t("overview.idle") : net > 0 ? _t("overview.charging") : _t("overview.discharging");
-    const tile = (l, v, sub, c, icon, ic, hk) => `<div class="card tile"${hk ? this._histAttr(hk) : ""}><ha-icon icon="${icon}" style="color:${ic || c || U.INK.auto}"></ha-icon><div class="lbl">${l}</div><div class="val" ${c ? `style="color:${c}"` : ""}>${v}</div><div class="sub">${sub}</div></div>`;
+    const tile = (...a) => this._tile(...a);
     const level = cap ? Math.round((stored / cap) * 100) : 0;
     const tiles = `<div class="grid g-tiles g-over">
       ${!powered ? tile(_t("overview.battery_flow"), "–", _t("overview.no_battery_reading"), "", "mdi:flash") : ""}${powered ? tile(_t("overview.battery_flow"), fmtW(Math.abs(net)), netTxt + (s.total_charge_limit_w && net > 0 ? ` · ${_t("overview.cap", { p0: fmtW(s.total_charge_limit_w) })}` : "") + (s.total_discharge_limit_w && net < 0 ? ` · ${_t("overview.cap", { p0: fmtW(s.total_discharge_limit_w) })}` : "") + (powered < ds.length ? ` · ${_t("overview.n_not_reading", { n: ds.length - powered })}` : ""), net > 20 ? U.INK.charge : net < -20 ? U.INK.discharge : "", "mdi:lightning-bolt", "", "flow") : ""}
       ${!socs ? tile(_t("overview.stored_energy"), "–", _t("overview.no_battery_reading"), "", "mdi:battery-unknown") : tile(_t("overview.stored_energy"), fmtKwh(stored), _t("overview.of", { level, p0: fmtKwh(cap) }) + (socs < ds.length ? ` · ${_t("overview.n_not_reading", { n: ds.length - socs })}` : ""), "", this._levelIcon(level), level < 20 ? U.INK.err : level < 50 ? U.INK.warn : U.INK.ok, "stored")}
-      ${tile(_t("overview.grid"), grid == null ? "–" : fmtW(Math.abs(grid)), grid == null ? ((this.live.grid_silent || []).length ? _t("overview.nothing_from_just_now", { p0: this.live.grid_silent.map(esc).join(", ") }) : _t("overview.no_grid_reading_settings_grid_meter")) : Math.abs(grid) < 20 ? _t("overview.balanced") : grid > 0 ? _t("overview.importing") : _t("overview.exporting"), grid == null ? "" : grid > 20 ? U.INK.err : grid < -20 ? U.INK.charge : "", "mdi:transmission-tower", "", "grid")}
+      ${this._gridTile()}
       ${tile(_t("overview.batteries_online"), `${online} / ${ds.length}`, _t("overview.reading_directly_from_the_batteries"), "", "mdi:server", online < ds.length ? U.INK.warn : U.INK.ok)}
       ${this.live.savings ? tile(_t("overview.saved_today"), U.fmtMoney(esc(this.live.currency || "£"), this.live.savings.today), _t("overview.this_month_estimate", { p0: "", p1: U.fmtMoney(esc(this.live.currency || "£"), this.live.savings.month) }), Math.round((+this.live.savings.today || 0) * 100) >= 0 ? U.INK.charge : U.INK.err, "mdi:piggy-bank-outline", "", "savings") : ""}
       ${this._solarTile(tile)}
-      ${this.live.price_now != null ? tile(_t("overview.price_now"), `${U.fmtPrice(esc(this.live.currency || "£"), this.live.price_now)}<small>${_t("overview.kwh")}</small>`, this._dearSub(), this.live.dear && this.live.dear.now ? U.INK.err : "", "mdi:tag-outline", "", "price") : ""}
+      ${this._priceTile()}
     </div>`;
     const cards = ds.map((d, i) => this._batCard(d, rd[i], i)).join("");
     return `${this._alertsBanner()}${this._setupCard(false)}${this._tariffBanner()}${this._hwReportBanner()}${this._homeBattery()}${this._readinessCard()}${tiles}
