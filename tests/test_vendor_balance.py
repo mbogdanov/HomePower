@@ -57,7 +57,8 @@ def huawei(pv, bat, ext, grid, house):
 
 
 def solis(pv, bat, ext, grid, house):
-    return regs(SolisDriver, [("i", 33133, [520, 0, 0 if bat >= 0 else 1, 0, 0, 0, 60, 97]), ("i", 33149, words32(abs(bat))), ("i", 33057, words32(pv))])
+    return regs(SolisDriver, [("i", 33133, [520, 0, 0 if bat >= 0 else 1, 0, 0, 0, 60, 97]), ("i", 33149, words32(abs(bat))), ("i", 33057, words32(pv)),
+                              ("i", 33300, [0x0300, 0, 2300, *[0] * 11, *words32(ext)])])
 
 
 def solaredge(pv, bat, ext, grid, house):
@@ -105,7 +106,7 @@ def sessy(pv, bat, ext, grid, house):
 
 
 # (make, has panels of its own, says what another inverter makes)
-MAKES = [(alpha, True, True), (fox, True, False), (huawei, True, False), (solis, True, False), (solaredge, True, False), (sigenergy, True, True),
+MAKES = [(alpha, True, True), (fox, True, False), (huawei, True, False), (solis, True, True), (solaredge, True, False), (sigenergy, True, True),
          (solax, True, False), (sungrow, True, False), (sunsynk, True, False), (victron, True, True), (sessy, False, True)]
 
 

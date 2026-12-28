@@ -763,6 +763,25 @@ def test_the_sunsynk_registers_are_the_published_ones():
     assert [MAPS["three"][k] for k in pick] == [588, 590, 587, 586, 625, 619, 653, (672, 673), 516, 518, 148, 154, 166, 172, 142, 146, 130, 128]
 
 
+def test_solis_meter_two_on_a_solar_inverter():
+    # #1002
+    d, fake, _ = make(SolisDriver)
+    fake.put("i", 33133, [520, 0, 1, 0, 0, 0, 60, 97])
+    block = [0x0300, 0x0100, 2340, 33, 2349, 35, 2347, 89, *words32(35), *words32(44), *words32(41), *words32(1220)]
+    fake.put("i", 33300, block)
+    assert run(d.read()).pv_ext_w == 1220 and d.last_quota["pv_meter"] == 1220
+    fake.put("i", 33314, [0xFFFF, 0xFFF6])                   # night: 10 W of standby use is not solar
+    assert run(d.read()).pv_ext_w == 0
+    fake.put("i", 33314, words32(1220))
+    for addr, other in ((33300, 0x0200), (33300, 0x0100), (33302, 0)):        # it measures the load; one meter; nothing on it
+        fake.put("i", 33300, block)
+        fake.put("i", addr, [other])
+        assert run(d.read()).pv_ext_w is None and "pv_meter" not in d.last_quota
+    fake.fail[("i", 33300)] = 2
+    a = run(d.read())
+    assert a.online and a.pv_ext_w is None
+
+
 def test_slot_now():
     times = [0, 600, 1000, 1600, 2000, 2300]
     assert slot_now(times, 1030) == 2 and slot_now(times, 2330) == 5 and slot_now(times, 0) == 0

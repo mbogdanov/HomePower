@@ -7,7 +7,8 @@ battery out of Zonneplan's own trading. Port 502, unit id 1.
   1 discharging), 33139 SOC (%), 33140 SOH (%), 33149-50 battery power (i32, W: a
   magnitude on some firmware, signed on others, so the direction is always 33135's, #989),
   33057-58 the inverter's solar power (u32, W, #997); a second battery: 34278 its SOC, 34368-69 its power (W), 34291 its direction,
-  34275 its voltage (#998);
+  34275 its voltage (#998); 33300 the meters' arrangement (high byte: 1 grid, 2 load, 3 grid and a solar inverter), 33302 meter 2's
+  voltage (0.1 V), 33314-15 its power (i32, W, + producing): another inverter's solar (#1002);
   33079-80 the inverter's active power (i32, W), 34350 / 34351 the battery's coldest / hottest cell (i16, 0.1 degC)
   Holding registers: 43135 remote-control force mode (0 none, 1 charge, 2 discharge), 43136 force charge power and 43129
   force discharge power (10 W a step), 43282 its timeout (minutes, 1-30)
@@ -28,6 +29,7 @@ from .vendor_modbus import VendorModbusDriver, coldest, pct, s16, s32, u32
 
 FORCE_NONE, FORCE_CHARGE, FORCE_DISCHARGE = 0, 1, 2
 STEP_W = 10
+GRID_AND_PV = 3
 TIMEOUT_MIN = 5
 TOP_W = 60000                       # above any Solis hybrid (they go to 50 kW); the battery's own limits come first
 
@@ -42,7 +44,7 @@ class SolisDriver(VendorModbusDriver):
         "soh": ("Battery SOH", "%", "live"), "battery_power": ("Battery power", "W", "live"),
         "active_power": ("Active power", "W", "live"), "internal_temp": ("Battery max cell temperature", "°C", "live"),
         "min_cell_temp": ("Battery min cell temperature", "°C", "live"),
-        "pv": ("Total PV power", "W", "live"), "soc_1": ("Battery SOC", "%", "live"), "soc_2": ("Battery 2 SOC", "%", "live"),
+        "pv": ("Total PV power", "W", "live"), "pv_meter": ("Meter 2 power (a solar inverter)", "W", "live"), "soc_1": ("Battery SOC", "%", "live"), "soc_2": ("Battery 2 SOC", "%", "live"),
         "battery_2_power": ("Battery 2 power (+ charging)", "W", "live"),
         "force_mode": ("RC force mode", "", "live"), "set_charge": ("Force charge power", "W", "live"),
         "set_discharge": ("Force discharge power", "W", "live")}
@@ -56,6 +58,13 @@ class SolisDriver(VendorModbusDriver):
         if p is None or a[16] not in (0, 1):
             return soc, None
         return soc, float(abs(s32(p)) * (1 if a[16] == 0 else -1))
+
+    async def _other_solar(self) -> float | None:
+        """What a solar inverter on the Solis's second meter makes (W); None when it is not set up with one."""
+        m = await self.optional(self.inputs, 33300, 16)
+        if m is None or m[0] >> 8 != GRID_AND_PV or not m[2]:
+            return None
+        return float(max(0, s32(m[14:16])))                             # (at night its own standby use, a few W the other way)
 
     async def _read(self) -> Actual:
         b = await self.inputs(33133, 8)                 # 33133-33140
@@ -75,6 +84,9 @@ class SolisDriver(VendorModbusDriver):
         pv = await self.optional(self.inputs, 33057, 2)
         if pv is not None:
             q["pv"] = u32(pv)
+        ext = await self._other_solar()
+        if ext is not None:
+            q["pv_meter"] = ext
         two = await self._second()
         if two is not None:
             q.update(soc_1=soc, soc_2=two[0], battery_2_power=two[1])
@@ -91,7 +103,7 @@ class SolisDriver(VendorModbusDriver):
         else:
             mode, set_w = Mode.AUTO, None
         self.last_quota = q
-        return Actual(online=True, soc=soc, power_w=power, pv_w=None if pv is None else float(u32(pv)), mode=mode, set_power_w=set_w, inner_temp_c=q.get("internal_temp"),
+        return Actual(online=True, soc=soc, power_w=power, pv_w=None if pv is None else float(u32(pv)), pv_ext_w=ext, mode=mode, set_power_w=set_w, inner_temp_c=q.get("internal_temp"),
                       temp_c=coldest(q.get("min_cell_temp"), q.get("internal_temp")),
                       soh=float(soh) if 0 < soh <= 100 else None)
 
