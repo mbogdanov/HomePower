@@ -12,7 +12,7 @@ three-phase models use a third map and are refused.
   182           586           battery temperature (0.1 degC, + 100 offset)
   169           625           grid power (i16, W, + import)
   178           653           load power (i16, W)
-  186, 187      672, 673      PV1, PV2 power (W)
+  186-189       672-675       PV1 to PV4 power (W; the last two on larger models, #992)
   72-73, 74-75  516-17, 518-19 lifetime battery charge / discharge (low word first, 0.1 kWh)
   250-255       148-153       program 1-6 start time (HHMM)
   256-261       154-159       program 1-6 power (W: the most the battery gives in that slot)
@@ -79,7 +79,7 @@ class SunsynkDriver(VendorModbusDriver):
         "soc": ("Battery SOC", "%", "live"), "battery_power": ("Battery power (+ discharging)", "W", "live"),
         "battery_voltage": ("Battery voltage", "V", "live"), "battery_temp": ("Battery temperature", "°C", "live"),
         "grid": ("Grid power (+ import)", "W", "live"), "load": ("Load power", "W", "live"), "pv1": ("PV1 power", "W", "live"),
-        "pv2": ("PV2 power", "W", "live"), "charged": ("Total battery charge", "kWh", "live"),
+        "pv2": ("PV2 power", "W", "live"), "pv3": ("PV3 power", "W", "live"), "pv4": ("PV4 power", "W", "live"), "charged": ("Total battery charge", "kWh", "live"),
         "discharged": ("Total battery discharge", "kWh", "live"), "slot": ("Program in force", "", "live"),
         "load_limit": ("Load limit", "", "live"), "use_timer": ("Use timer", "", "live")}
 
@@ -114,10 +114,11 @@ class SunsynkDriver(VendorModbusDriver):
 
         async def one(addr: int) -> list[int]:
             return await self.holding(addr, 1)
+        more = await self.optional(self.holding, m["pv"][1] + 1, 2) or [0, 0]
         return {"soc": pct(float((await one(m["soc"]))[0])), "battery_power": s16((await one(m["power"]))[0]),
                 "battery_voltage": (await one(m["volt"]))[0] / 100, "battery_temp": round((await one(m["temp"]))[0] / 10 - 100, 1),
                 "grid": s16((await one(m["grid"]))[0]), "load": s16((await one(m["load"]))[0]),
-                "pv1": (await one(m["pv"][0]))[0], "pv2": (await one(m["pv"][1]))[0],
+                "pv1": (await one(m["pv"][0]))[0], "pv2": (await one(m["pv"][1]))[0], "pv3": more[0], "pv4": more[1],
                 "charged": u32(await self.holding(m["charged"], 2), 0, LO) / 10,
                 "discharged": u32(await self.holding(m["discharged"], 2), 0, LO) / 10}
 
@@ -142,14 +143,14 @@ class SunsynkDriver(VendorModbusDriver):
                 # and reading Auto makes the controller send its command again for the slot in force
                 await self._command(Desired(Mode.AUTO))
         return Actual(online=True, soc=q["soc"], power_w=-float(q["battery_power"]), grid_w=float(q["grid"]),
-                      pv_w=float(q["pv1"] + q["pv2"]), load_w=float(q["load"]), mode=mode, set_power_w=set_w,
+                      pv_w=float(q["pv1"] + q["pv2"] + q["pv3"] + q["pv4"]), load_w=float(q["load"]), mode=mode, set_power_w=set_w,
                       temp_c=q["battery_temp"], own_kwh=(q["charged"], q["discharged"]))
 
     async def _probe(self) -> dict[str, Any]:
         fam = await self._detect()
         q = await self._flow()
         sn = await self.optional(self.holding, 3, 5)
-        return {"soc": q["soc"], "power_w": -q["battery_power"], "grid_w": q["grid"], "pv_w": q["pv1"] + q["pv2"],
+        return {"soc": q["soc"], "power_w": -q["battery_power"], "grid_w": q["grid"], "pv_w": q["pv1"] + q["pv2"] + q["pv3"] + q["pv4"],
                 "load_w": q["load"], "model": "Sunsynk / Deye hybrid (" + ("single-phase" if fam == "single" else "three-phase") + ")",
                 "serial": text(sn) if sn else None}
 

@@ -763,6 +763,10 @@ def test_sunsynk_reads_and_hands_back(fam):
     a = run(d.read())
     assert a.soc == 50 and a.power_w == 500 and a.grid_w == 300 and a.load_w == 900 and a.pv_w == 500 and a.temp_c == 25
     assert a.own_kwh == (123.4, 100) and a.mode is Mode.AUTO and d.last_quota["slot"] == 3
+    fake.put("h", m["pv"][1] + 1, [70, 5])               # a model with four solar inputs (#992)
+    assert run(d.read()).pv_w == 575 and run(d.probe())["pv_w"] == 575
+    fake.fail[("h", m["pv"][1] + 1)] = 2
+    assert run(d.read()).pv_w == 500
     before = {k: v for k, v in fake.h.items()}
     run(d.apply(Desired(Mode.HOLD)))
     assert fake.h[m["pcap"] + 2] == 50 and fake.h[m["timer"]] & 1 and saved[-1]["held"] == {"slot": 2, "mode": "hold", "watts": 0}
