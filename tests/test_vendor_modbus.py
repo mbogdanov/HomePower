@@ -590,7 +590,7 @@ def test_victron():
     fake.put("h", 2902, [1])
     vebus.fail[("h", 23)] = 2                         # no output power from this Multi: every load taken as being on it
     a = run(d.read())
-    assert a.soc == 66 and a.power_w == -300 and a.grid_w == -50 and a.pv_w == 500 and a.load_w == 1200 and a.mode is Mode.AUTO
+    assert a.soc == 66 and a.power_w == -300 and a.grid_w == -50 and (a.pv_w, a.pv_ext_w) == (200, 300) and a.load_w == 1200 and a.mode is Mode.AUTO
     run(d.apply(Desired(Mode.CHARGE, 1500)))
     assert saved[-1] == {"ess_mode": 1}
     assert vebus.writes == [(37, [733]), (40, [733]), (41, [733])] and fake.writes[-1] == (2902, [3])
@@ -635,7 +635,8 @@ def test_victron_leaves_what_is_on_the_grid_side_out_of_the_setpoint():
     fake.put("h", 850, [200])
     fake.put("h", 2902, [1])
     vebus.put("h", 23, [30, 0, 0])
-    assert run(d.read()).pv_w == 1200 and d.last_quota["pv_grid"] == 1000
+    a = run(d.read())
+    assert (a.pv_w, a.pv_ext_w) == (200, 1000) and d.last_quota["pv_grid"] == 1000
     run(d.apply(Desired(Mode.CHARGE, 2000)))
     assert vebus.writes[-1] == (37, [2100])           # 2000 + 300 - 200
     vebus.put("h", 23, [(-40) & 0xFFFF, 0, 0])        # solar on the output gives 400 W more than its loads take

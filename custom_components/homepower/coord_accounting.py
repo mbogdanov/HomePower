@@ -229,6 +229,16 @@ class AccountingMixin:
         totals["grid_out"] += rises[1]
         return rises[0], rises[1]
 
+    def _note_panels(self, actuals: dict[str, Actual]) -> None:
+        """Which batteries have panels of their own, and which see another inverter's solar."""
+        for did, act in actuals.items():
+            if act.online and (act.pv_w or 0) > 50 and did not in self.manager.pv_seen:
+                self.manager.pv_seen.add(did)      # this battery has panels: remembered for 'solar: auto'
+            elif act.online and act.pv_w is None and act.pv_ext_w is not None:
+                self.manager.pv_seen.discard(did)  # (a Sessy's: what was taken for its own panels until #996)
+            if act.online and (act.pv_ext_w or 0) > 50 and f"~ext:{did}" not in self.manager.pv_seen:
+                self.manager.pv_seen.add(f"~ext:{did}")   # its paired meter sees another inverter's solar (room for solar, at night too)
+
     def _account(self, now: datetime, wall: float, actuals: dict[str, Actual], grid: float | None, rates: RateTable | None) -> None:
         """Energy counters and the savings ledger (an estimate: see core/energy.py)."""
         self._paid_per_kwh = {}
@@ -238,11 +248,7 @@ class AccountingMixin:
         self._counts = self._meter_counts()
         g_in, g_out = self._grid_counted(*self.meter.add("grid", wall, grid))
         g_in, g_out = self._grid_from_glow(g_in, g_out)
-        for did, act in actuals.items():
-            if act.online and (act.pv_w or 0) > 50 and did not in self.manager.pv_seen:
-                self.manager.pv_seen.add(did)      # this battery has panels: remembered for 'solar: auto'
-            if act.online and (act.pv_ext_w or 0) > 50 and f"~ext:{did}" not in self.manager.pv_seen:
-                self.manager.pv_seen.add(f"~ext:{did}")   # its paired meter sees another inverter's solar (room for solar, at night too)
+        self._note_panels(actuals)
         if (getattr(self, "solar_ext_w", None) or 0) > 50 and OTHER_SOLAR not in self.manager.pv_seen:
             self.manager.pv_seen.add(OTHER_SOLAR)  # solar from another inverter is measured: the forecast can be compared with it
         self._account_meters(wall)

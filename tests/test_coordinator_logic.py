@@ -859,6 +859,15 @@ def test_one_battery_whose_alerts_fail_does_not_silence_the_others(monkeypatch):
     assert set(c._logged_failures) == {"alerts bad"}                           # only the faulty battery failed
 
 
+def test_solar_a_battery_only_measures_is_not_its_own_panels():
+    # a Sessy's clamps on the house's inverter (#996): taken for its own panels until then, and remembered
+    c = bare()
+    c.manager.pv_seen = {"sessy", "anker"}
+    c._note_panels({"sessy": Actual(online=True, pv_ext_w=0.0), "anker": Actual(online=True, pv_w=0.0, pv_ext_w=900.0),
+                    "off": Actual(online=False, pv_w=500.0), "own": Actual(online=True, pv_w=51.0)})
+    assert c.manager.pv_seen == {"anker", "~ext:anker", "own"}
+
+
 def test_batteries_are_handed_back_all_at_once_at_shutdown():
     import time as _t
     c = bare()

@@ -262,7 +262,7 @@ def test_sessy():
     s, saved = FakeSessy(), []
     d = SessyDriver(cfg("sessy", {"username": "abc", "password": "pw"}), s, on_orig=saved.append)
     a = run(d.read())
-    assert a.soc == 42 and a.power_w == 500 and a.pv_w == 150 and a.firmware == "1.6.0" and a.own_kwh == (12, 10)
+    assert a.soc == 42 and a.power_w == 500 and a.pv_w is None and a.pv_ext_w == 150 and a.firmware == "1.6.0" and a.own_kwh == (12, 10)
     assert a.mode is Mode.AUTO and s.asked[0][4]["Authorization"] == "Basic YWJjOnB3"
     run(d.apply(Desired(Mode.CHARGE, 3000)))
     assert saved[-1] == {"strategy": "POWER_STRATEGY_NOM"} and s.strategy == "POWER_STRATEGY_API" and s.setpoint == -2200
@@ -291,7 +291,7 @@ def test_sessy():
         run(d.probe())
     s.fail["/api/v1/power/status"] = Resp(200, {"sessy": {"state_of_charge": 2, "power": None}})
     a = run(d.read())
-    assert a.soc is None and a.power_w is None and a.pv_w is None
+    assert a.soc is None and a.power_w is None and a.pv_ext_w is None
     p = run(d.probe())
     assert p["power_w"] is None
 
