@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 import asyncio
+import json
 import re
 import logging
 import time
@@ -32,7 +33,8 @@ def err_words(err: BaseException) -> str:
         return "it keeps sending the request somewhere else"
     if kinds & {"ClientPayloadError", "HttpProcessingError"}:
         return "the answer was cut short or damaged"
-    if "ClientResponseError" in kinds:          # (a refusal by its status is told by the callers, before this)
+    if "ClientResponseError" in kinds or isinstance(err, (json.JSONDecodeError, UnicodeDecodeError)):     # (a web page, say)
+        # (a refusal by its status is told by the callers, before this)
         return "the answer was not understood: something else may be at that address"
     if str(err):
         return re.sub(r" ssl:(<[^>]*>|\w+)", "", str(err))        # ("... :443 ssl:<ssl.SSLContext object at 0x...> [reason]", #1023)
