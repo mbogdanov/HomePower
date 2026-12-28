@@ -187,6 +187,15 @@ def test_ecoflow_cloud_helpers_and_the_http_call(monkeypatch):
             s.reply = reply
             with pytest.raises(EcoFlowError, match=words):
                 await api.quota("SN1")
+        # an error status with a web page for a body: the status says what it is (#1009)
+        class Page(Reply):
+            async def json(self, content_type=None):
+                raise ValueError("<html>")
+        for status, words, code in ((429, "too many requests", "429"), (502, "not working just now .HTTP 502", ""), (200, "could not be read", ""), (404, "unexpected", "")):
+            s.reply = Page(status, None)
+            with pytest.raises(EcoFlowError, match=words) as ei:
+                await api.quota("SN1")
+            assert getattr(ei.value, "code", "") == code
         # why it was not reached, in plain words, never an exception's repr (#543)
         ClientPayloadError = type("ClientPayloadError", (Exception,), {"__module__": "aiohttp.client_exceptions"})
         ServerDisconnectedError = type("ServerDisconnectedError", (ClientPayloadError,), {"__str__": lambda self: "Server disconnected"})

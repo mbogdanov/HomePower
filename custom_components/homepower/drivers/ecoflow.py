@@ -153,9 +153,16 @@ class EcoFlowApi:
             async with self._s.request(method, self._base + path, params=params if body is None else None,
                                        json=body, headers=self._headers(signed), timeout=ClientTimeout(total=15)) as resp:
                 status = resp.status
-                data = await resp.json(content_type=None)
+                try:
+                    data = await resp.json(content_type=None)
+                except ValueError:
+                    if status < 400:
+                        raise
+                    data = None                  # (a web page with an error status: the status says it, #1009)
         except Exception as err:  # noqa: BLE001 - network / JSON problems all mean "can't reach"
             raise EcoFlowError(f"cannot reach EcoFlow: {_why_unreached(err)}") from err
+        if status >= 500 and not isinstance(data, dict):
+            raise EcoFlowError(f"EcoFlow is not working just now (HTTP {status})")
         if status == 429:
             limited = EcoFlowError("EcoFlow error 429: too many requests (rate limit)")
             limited.code = "429"
