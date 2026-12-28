@@ -286,11 +286,11 @@ class HomePowerPanel extends HTMLElement {
     return `<span class="chip bad">${_t("panel.offline")}</span>${U.helpLink("offline")}`;
   }
 
-  // A power entity in W: a kW sensor read as it stands would show 1000 times too small (the server scales it the same way).
+  // A power entity in W, whatever unit it is shown in: a kW sensor read as it stands would show 1000 times too small (the server scales it the same way).
   _watts(eid) {
     const v = this._num(eid);
-    const unit = v == null ? "" : String((this._hass.states[eid].attributes || {}).unit_of_measurement || "").trim().toLowerCase();
-    return unit === "kw" ? v * 1000 : v;
+    const unit = v == null ? "" : String((this._hass.states[eid].attributes || {}).unit_of_measurement || "").trim();
+    return v == null ? v : v * (U.UNITS.power[unit] ?? (/^kw$/i.test(unit) ? 1000 : 1));
   }
 
   _reading(d) {

@@ -1,3 +1,4 @@
+import pytest
 from datetime import datetime, time, timedelta, timezone
 
 from core.meter import MeterReader
@@ -99,3 +100,24 @@ def test_an_energy_in_any_unit_home_assistant_offers():
         assert abs(m.read("p", str(v), unit, 0) - 1500) < 1e-3, unit         # (#1025)
     m.read("g", "3600", "MJ", 0)
     assert abs(m.read("g", "3603.6", "MJ", 3600) - 1000) < 1e-6          # 1 kWh in an hour
+
+
+def test_the_page_and_the_readers_know_the_same_units():
+    """#1025: the unit table of the panel (panel-util.js) is the one of core/meter.py, and a battery's entities are read by it."""
+    import re
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from core.meter import _ENERGY_KWH, POWER_W, unit_key
+    from hp.adapters.ha_entities import HaEntityAdapter
+    js = (Path(__file__).parents[1] / "custom_components/homepower/frontend/panel-util.js").read_text(encoding="utf8")
+    block = js[js.index("const UNITS"):js.index("const SERIES")]
+    for name, table in (("power", POWER_W), ("energy", _ENERGY_KWH)):
+        rows = [x.split(":") for x in re.search(name + r": \{([^}]*)\}", block)[1].split(",")]
+        assert {unit_key(u.strip().strip('"')): eval(v) for u, v in rows} == pytest.approx(table), name       # noqa: S307 - plain arithmetic of our own file
+
+    class Ent(HaEntityAdapter):
+        def __init__(self, unit):
+            self.ent = {"set_power": "number.p"}
+            self.hass = SimpleNamespace(states=SimpleNamespace(get=lambda _e: SimpleNamespace(attributes={"unit_of_measurement": unit})))
+    assert [Ent(u)._scale("set_power") for u in ("W", "kW", "MW", "mW", None)] == [1.0, 1000.0, 1e6, 0.001, 1.0]

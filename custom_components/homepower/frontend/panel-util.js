@@ -31,6 +31,10 @@ const setTexts = (en, local, langs) => {
 };
 // Text kept in English on purpose: written for HomePower's maintainer (an issue report sent to GitHub).
 const en = (s) => s;
+// every unit Home Assistant lets a power or an energy sensor be shown in, in W and in kWh (core/meter.py has the same, #1025)
+const UNITS = { power: { mW: 0.001, W: 1, kW: 1e3, MW: 1e6, GW: 1e9, TW: 1e12, "BTU/h": 0.29307107 },
+  energy: { mWh: 1e-6, Wh: 0.001, kWh: 1, MWh: 1e3, GWh: 1e6, J: 1 / 3.6e6, kJ: 1 / 3600, MJ: 1 / 3.6, GJ: 1e3 / 3.6, TWh: 1e9,
+    cal: 4.184 / 3.6e6, kcal: 4.184 / 3600, Mcal: 4.184 / 3.6, Gcal: 4184 / 3.6, thm: 29.307107 } };
 const SERIES = ["#4c8bf5", "#e8710a", "#9334e6", "#12a4af", "#d93f6b", "#7a8b1f"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtW = (w) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${(w / 1000).toFixed(2)} kW` : `${Math.round(w)} W`);
@@ -321,4 +325,4 @@ const loc = () => LOC;
 const csvBlob = (csv) => new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
 const csvCell = (c) => { let s = String(c ?? ""); if (/^[=+\-@\t\r]/.test(s) && !isFinite(Number(s))) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 
-export { MODES, SERIES, DAYS, esc, csvBlob, csvCell, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtPrice, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+export { MODES, SERIES, UNITS, DAYS, esc, csvBlob, csvCell, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtPrice, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };

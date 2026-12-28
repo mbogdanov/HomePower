@@ -26,6 +26,7 @@ from typing import Any
 import logging
 import math
 
+from ..core.meter import watts_per
 from ..core.models import Actual, Desired, DeviceConfig, Mode
 from ..core.reserve import IN_USE, Reserve, percent
 from ..core.strategies import BAD, num
@@ -70,9 +71,7 @@ class PowerwallDriver:
     def _watts(self, key: str) -> float | None:
         st = self._state(key)
         v = num(st.state) if st is not None else None
-        if v is not None and str(st.attributes.get("unit_of_measurement") or "").strip().lower() == "kw":
-            v *= 1000
-        return v
+        return v if v is None or st is None else v * watts_per(st.attributes.get("unit_of_measurement"))
 
     def remember(self, value: dict[str, Any] | None) -> None:
         self.orig = dict(value) if value else None

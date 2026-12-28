@@ -12,7 +12,7 @@ import time as _time
 
 from homeassistant.util import dt as dt_util
 
-from .core.meter import POWER_W, unit_key
+from .core.meter import unit_key, watts_per
 from .core.meters import MeterReading
 from .core.models import Actual, battery_ac_w, battery_pv_used
 from .const import DOMAIN
@@ -142,7 +142,7 @@ class InputsMixin:
                 pass
             elif r.get("above_w") is not None:
                 # the threshold is in watts: a charger reporting 7.2 kW must count as 7200 W, or the rule never fires
-                scale = POWER_W.get(unit_key(st.attributes.get("unit_of_measurement")), 1.0)
+                scale = watts_per(st.attributes.get("unit_of_measurement"))
                 try:
                     # (busy until it is clearly below: one that draws about that much would switch the batteries each cycle, #843)
                     active = _real(st.state) * scale > r["above_w"] * (LOAD_LEAVE if key in was else 1.0)

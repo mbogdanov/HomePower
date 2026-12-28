@@ -17,6 +17,11 @@ def unit_key(unit: Any) -> str:
     return u.lower()
 
 
+def watts_per(unit: Any) -> float:
+    """How many watts one of a power entity's units is; with no unit, or one that is not a power, it is taken as W."""
+    return POWER_W.get(unit_key(unit), 1.0)
+
+
 def in_kwh(value: float, unit: Any) -> float:
     """An energy reading in kWh; with no unit, or one that is not an energy, it is taken as kWh already."""
     return value * _ENERGY_KWH.get(unit_key(unit), 1.0)
@@ -63,7 +68,7 @@ class MeterReader:
         if u in _ENERGY_KWH:
             return self._counter(key, v * _ENERGY_KWH[u], now_s)
         self._c.pop(key, None)
-        return possible(v * POWER_W.get(u, 1.0))  # no unit: assume watts, as before
+        return possible(v * watts_per(unit))  # no unit: assume watts, as before
 
     def window(self, key: str, now_s: float) -> tuple[float, float] | None:
         """For a counter whose last power is held: (how long ago it last moved, over how long that power is the average), else
