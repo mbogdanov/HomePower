@@ -22,10 +22,12 @@ NAME = "Tibber Pulse"
 
 class TibberPulse:
     def __init__(self, hass: HomeAssistant, conf: dict[str, Any], session: Any = None) -> None:
-        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        if session is None:
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+            session = async_get_clientsession(hass)
         self.hass, self.conf = hass, conf
-        self.client = TibberBridgeClient(session or async_get_clientsession(hass), str(conf["host"]), str(conf["password"]),
+        self.client = TibberBridgeClient(session, str(conf["host"]), str(conf["password"]),
                                          int(conf.get("node") or 1))
         self.reading: tb.TibberReading | None = None
         self.at: float | None = None

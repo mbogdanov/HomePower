@@ -15,6 +15,7 @@ def _stub_homeassistant():
     mods = {n: types.ModuleType(n) for n in ("homeassistant", "homeassistant.core", "homeassistant.helpers",
                                              "homeassistant.helpers.update_coordinator", "homeassistant.util", "homeassistant.util.dt")}
     mods["homeassistant.core"].HomeAssistant = object
+    mods["homeassistant.core"].callback = lambda f: f
 
     class DataUpdateCoordinator(Generic[T]):
         def __init__(self, *a, **k):

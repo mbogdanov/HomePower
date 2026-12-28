@@ -22,10 +22,12 @@ NAME = "geo display"
 
 class GeoAccount:
     def __init__(self, hass: HomeAssistant, conf: dict[str, Any], session: Any = None) -> None:
-        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        if session is None:
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+            session = async_get_clientsession(hass)
         self.hass, self.conf = hass, conf
-        self.client = GeoClient(session or async_get_clientsession(hass), str(conf["username"]), str(conf["password"]))
+        self.client = GeoClient(session, str(conf["username"]), str(conf["password"]))
         self.reading: geo.GeoReading | None = None
         self.at: float | None = None
         self.error = ""
