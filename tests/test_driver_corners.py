@@ -2,6 +2,7 @@
 import asyncio
 import errno
 import struct
+import time
 
 import pytest
 
@@ -423,4 +424,36 @@ def test_a_busy_device_or_a_lost_frame_behind_a_gateway_is_asked_once_more():
                 got = err.code
             assert got == want and len(asked) == (1 if code == 2 else 2), (code, times, got, len(asked))
             await c.close(); srv.close()
+    asyncio.run(go())
+
+
+def test_an_inverter_that_is_off_behind_a_gateway_does_not_hold_up_the_others():
+    # #1006: they share the line. Off, it is asked once and briefly, with the long wait again every tenth time
+    async def go():
+        answers, asked = {1}, []
+
+        def reply(tid, unit, pdu):
+            asked.append(unit)
+            return _frame(tid, unit, bytes([3, 2, 0, 7])) if unit in answers else b""
+        srv, port = await _server(reply)
+        on, off = (ModbusTcpClient("127.0.0.1", port, unit=u, timeout=0.1, patience=0.4) for u in (1, 2))
+
+        async def lost():
+            t = time.monotonic()
+            with pytest.raises(ModbusError):
+                await off.read_holding(1, 1)
+            return time.monotonic() - t
+        try:
+            assert await on.read_holding(1, 1) == [7]
+            took = [await lost() for _ in range(11)]
+            assert took[0] > 0.45 and max(took[1:10]) < 0.35 and took[10] > 0.35, took
+            assert await on.read_holding(1, 1) == [7]
+            answers.add(2)
+            assert await off.read_holding(1, 1) == [7] and off._silent == 0
+            answers.discard(2)
+            await on.close()                                      # alone on the line: waited for as ever
+            await lost()
+            assert await lost() > 0.35
+        finally:
+            await on.close(); await off.close(); srv.close()
     asyncio.run(go())

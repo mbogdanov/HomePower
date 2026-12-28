@@ -1231,7 +1231,7 @@ def test_a_sunsynk_block_lost_on_the_bus_once_is_read_whole_again():
     d, fake, _ = make(SunsynkDriver, conn={"model": "single"})
     _ss(fake)
     start = MAPS["single"]["spans"][0][0]
-    for code, kept in ((11, set()), (6, set()), (2, {start})):
+    for code, kept in ((11, set()), (6, set()), (None, set()), (2, {start})):          # (None: the link dropped)
         fake.fail[("h", start)] = code
         run(d.read())
         fake.fail.clear()

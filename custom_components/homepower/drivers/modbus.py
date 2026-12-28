@@ -103,6 +103,7 @@ def to_text_low_first(regs: list[int]) -> str:
 
 CLOSE_WAIT_S = 3.0
 PASSING = (6, 11)    # Modbus exceptions that are no refusal: the device is busy; behind a gateway, it did not answer this once
+LONG_EVERY = 10      # one gone quiet on a line others use too gets the long wait at one request in this many
 AGAIN_S = 0.3        # ... and how long after one it is asked again
 STALE_SKIPS = 4      # late replies to earlier requests passed over before ours (#640)
 
@@ -156,6 +157,7 @@ class ModbusTcpClient:
         # slow reply might still be on its way: a battery busy with its own cloud connection can take several seconds to answer.
         self.patience = patience if patience is not None else 2 * timeout
         self._slow = False                  # the last reply took longer than the short wait
+        self._silent = 0                    # requests in a row it has not answered
         self.reply_s: float | None = None   # how long the last reply took
         self._link = _link(host, port) if shared else _Link()
         self._closes = 0                    # how many times it was closed: a connection that opens after a close is let go
@@ -219,6 +221,8 @@ class ModbusTcpClient:
             reason = "closed"
             body: bytes | None = None
             closes = self._closes
+            # one that is off behind a gateway holds up all the others there: asked once, briefly, while it stays quiet (#1006)
+            brief = len(link.users) > 1 and self._silent % LONG_EVERY != 0
             for _ in range(2):  # one transparent reconnect
                 patient, phase = False, "connect"
                 try:
@@ -233,7 +237,7 @@ class ModbusTcpClient:
                             await asyncio.sleep(self.settle)
                     # An old connection that has gone quiet may simply be dead, so it gets the short wait and then a fresh one. A fresh
                     # connection, or a battery that has been slow to answer, gets the long wait: its request is not sent again meanwhile.
-                    wait = self.patience if (fresh or self._slow) else self.timeout
+                    wait = self.patience if (fresh or self._slow) and not brief else self.timeout
                     patient, phase = wait > self.timeout, "reply"
                     link.tid = (link.tid + 1) & 0xFFFF
                     reader, writer = self._r, self._w      # (a close meanwhile lets go of both: the request then ends, below)
@@ -257,7 +261,7 @@ class ModbusTcpClient:
                     else:
                         raise _OutOfStep("transaction id mismatch")
                     self.reply_s = time.monotonic() - sent
-                    self._slow = self.reply_s > self.timeout
+                    self._slow, self._silent = self.reply_s > self.timeout, 0
                     break
                 except asyncio.CancelledError:
                     # Cut off mid-request (a read stopped by its time limit, an unload): its reply may still come, or be half
@@ -281,9 +285,10 @@ class ModbusTcpClient:
                     else:
                         reason = "closed"
                     await self._drop()
-                    if patient and isinstance(err, asyncio.TimeoutError):
+                    if (patient or brief) and isinstance(err, asyncio.TimeoutError):
                         break      # it had the long wait on a fresh connection: asking again would only double the wait
             if body is None:
+                self._silent += reason == "no_reply"
                 raise ModbusError(f"{self.host}:{self.port} unreachable: {last!r}", reason=reason)
         if body[0] & 0x80:
             code = body[1] if len(body) > 1 else 0
