@@ -113,6 +113,7 @@ def test_a_zero_after_a_reading_near_freezing_is_real():
     assert not z.real("a", 1.0) and z.real("a", 0.0) and z.real("a", 0.0) and not z.real("a", None) and z.real("a", 0.0)
     assert not z.real("b", 0.0)                                     # each battery for itself
     assert not z.real("a", -5.0) and z.real("a", 0.0)
+    assert not z.real("a", -12.0) and not z.real("a", 0.0)
     assert not z.real("a", 21.0) and not z.real("a", 0.0)           # from 21 °C to 0 at once: the reading was lost
     act = Actual(online=True, temp_c=0.0, temp_zero=True)
     assert cold_limit(CH, act, CAPS)[0].power_w == 1000 and "cold (0 °C)" in heat_note(act)

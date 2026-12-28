@@ -383,6 +383,9 @@ def test_solis():
     assert a.mode is Mode.DISCHARGE and a.set_power_w == 1000
     run(d.apply(Desired(Mode.AUTO)))
     assert fake.writes[-1] == (43135, [0])
+    fake.put("i", 34350, [(-15) & 0xFFFF, (-5) & 0xFFFF])
+    a = run(d.read())
+    assert a.temp_c == -1.5 and a.inner_temp_c == -0.5
     fake.fail[("i", 34350)] = 2
     assert run(d.read()).temp_c is None
     p = run(d.probe())
@@ -666,6 +669,8 @@ def test_solaredge_two_batteries_are_one():
     assert p["capacity_wh"] == 15000 and p["max_charge_w"] == 7500 and p["max_discharge_w"] == 7500 and p["power_w"] == -1500
     a = run(d.read())
     assert a.soc == 50 and a.power_w == -1500 and a.own_kwh == (300, 240)       # (40 % of 10 kWh + 70 % of 5 kWh) / 15
+    fake.put("h", 57718 + 256, [0] * 4)                  # charged but not discharged yet: it does count
+    assert run(d.read()).own_kwh is not None
     fake.put("h", 57718 + 256, [0] * 8)                  # the second never counts its energy: not a total of both (#985)
     assert run(d.read()).own_kwh is None
     fake.fail[("h", 57708 + 256)] = 2                    # the second not answering for a moment
