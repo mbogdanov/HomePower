@@ -756,6 +756,13 @@ def _ss(fake, fam="single", soc=50, hhmm=(10, 30)):
     fake.put("h", 22, [0x1A0C, (12 << 8) | hhmm[0], hhmm[1] << 8])
 
 
+def test_the_sunsynk_registers_are_the_published_ones():
+    """The other tests write where the map says, so a wrong address in it would pass them: kellerza/sunsynk's numbers."""
+    pick = ("soc", "power", "volt", "temp", "grid", "ct", "load", "pv", "charged", "discharged", "time", "ppow", "pcap", "pflag", "load_limit", "timer", "grid_en", "grid_amps")
+    assert [MAPS["single"][k] for k in pick] == [184, 190, 183, 182, 169, 172, 178, (186, 187), 72, 74, 250, 256, 268, 274, 244, 248, 232, 230]
+    assert [MAPS["three"][k] for k in pick] == [588, 590, 587, 586, 625, 619, 653, (672, 673), 516, 518, 148, 154, 166, 172, 142, 146, 130, 128]
+
+
 def test_slot_now():
     times = [0, 600, 1000, 1600, 2000, 2300]
     assert slot_now(times, 1030) == 2 and slot_now(times, 2330) == 5 and slot_now(times, 0) == 0
@@ -1024,6 +1031,9 @@ def test_solis_solar_and_second_battery():
     fake.put("i", 33135, [7])
     assert run(d.read()).power_w is None
     fake.put("i", 33135, [1])
+    fake.put("i", 34275, [0])                                # a level but no voltage: no battery there
+    assert run(d.read()).power_w == -2300
+    fake.put("i", 34275, [5100])
     fake.put("i", 34278, [0])                                # no battery on the second port
     assert run(d.read()).power_w == -2300
     fake.fail[("i", 34275)] = fake.fail[("i", 33057)] = 2
@@ -1082,6 +1092,9 @@ def test_solax_and_foxess_follow_the_sun():
     fake.put("i", 0x46, words32(400, "little"))                  # a meter: the house takes 600 of the 1000
     run(d.apply(Desired(Mode.HOLD)))
     assert fake.writes[-1][1][2:4] == words32(-600, "little") and run(d.read()).mode is Mode.HOLD
+    fake.put("i", 0x46, [0, 0])                                  # 0 is a reading of it now: the house takes the 1000
+    run(d.apply(Desired(Mode.HOLD)))
+    assert fake.writes[-1][1][2:4] == words32(-1000, "little")
     fake.put("i", 0x0A, [0, 0])
     run(d.apply(Desired(Mode.HOLD)))
     assert fake.writes[-1][1][2:4] == [0, 0] and d.REFRESH_S == 60
