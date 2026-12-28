@@ -852,7 +852,8 @@ async def appliances(h):
 
 async def main():
     h = await _home.Home().start(batteries=("a",))
-    await h.mgr.save_device({**h.mgr.devices["a"], "device_id": "b", "name": "B", "control_enabled": False})
+    await h.mgr.save_device({**h.mgr.devices["a"], "device_id": "b", "name": "B", "control_enabled": False,
+                             "connection": {**h.mgr.devices["a"]["connection"], "unit_id": 2}})
     await idle_check(h)
     await tariff_guess(h)
     await shadow(h)

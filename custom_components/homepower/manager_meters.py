@@ -58,6 +58,12 @@ class MetersMixin:
                for o in self.meters.values()):
             raise ValidationError("that X1's meter is already here")
 
+    def _check_meter_not_twice(self, m: dict[str, Any]) -> None:
+        from .core.meters import same_meter
+
+        if m["meter_id"] not in self.meters and (name := same_meter(m, self.meters)) is not None:
+            raise ValidationError(f"HomePower already reads this as {name}: added twice, it would be counted twice")
+
     @staticmethod
     def _same_address(a: dict[str, Any], b: dict[str, Any]) -> bool:
         ca, cb = a.get("connection") or {}, b.get("connection") or {}
@@ -106,6 +112,7 @@ class MetersMixin:
         if new and m["meter_id"] in self.meters:
             raise ValidationError("A meter with that name already exists. Give this one a different name.")
         self._check_x1_meter(m)
+        self._check_meter_not_twice(m)
         had = {c.get("entity") for c in (self.meters.get(m["meter_id"]) or {}).get("channels", [])}     # only a newly picked one
         old = self.meters.get(m["meter_id"])
         if old is not None and old != m and self.coordinator is not None:

@@ -19,6 +19,7 @@ from .adapters.ha_entities import HaEntityAdapter
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .coordinator import HomePowerCoordinator
 from .core.alerts import silenceable
+from .core.found import same_battery
 from .core.insights import DEFAULT_SCENES, SceneError, clean_scene
 from .core.meters import meter_from_dict, solar_only
 from .core.sockets import socket_from_dict
@@ -703,6 +704,13 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
     def _check_new_device(self, raw: dict[str, Any]) -> None:
         check_new_device(raw, self.devices)
 
+    def _check_not_twice(self, d: dict[str, Any]) -> None:
+        """A battery being added is not one HomePower already has under another name (#1007). One already saved may be edited
+        as it is: two that swapped addresses are put right one after the other."""
+        if d["device_id"] not in self.devices and (name := same_battery(d, self.devices)) is not None:
+            raise ValidationError(f"this is the battery HomePower already has as {name}: added twice, it would be counted twice "
+                                  f"(if {name} has a new address, change that first)")
+
     def _with_saved_serial(self, raw: dict[str, Any]) -> dict[str, Any]:
         """The panel's form has no serial field, so an edit would drop the one discovery saved. It is kept while the battery stays
         at the same address; pointed at another address, it may be another battery, so the old serial is not carried over."""
@@ -728,6 +736,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
         d = device_to_dict(device_from_dict(await self._autofill(self._with_saved_secret(raw))))
         had = set(((self.devices.get(d["device_id"]) or {}).get("entities") or {}).values())     # only a newly picked one
         self.check_not_a_socket([e for e in (d.get("entities") or {}).values() if e not in had], "a battery's sensor")
+        self._check_not_twice(d)
         old = self.devices.get(d["device_id"])
         revoked = bool(old and old.get("control_enabled", True) and not d["control_enabled"])
         with self._leaving(d["device_id"]) if revoked else nullcontext():

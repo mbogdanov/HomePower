@@ -48,6 +48,8 @@ class BackupMixin:
         _drop_circuits: Any
         _apply: Any
         _check_new_device: Any
+        _check_not_twice: Any
+        _check_meter_not_twice: Any
         _hand_back: Any
         _meter_with_saved_secret: Any
         coordinator: HomePowerCoordinator | None
@@ -179,6 +181,7 @@ class BackupMixin:
                 old = self.devices.get(d["device_id"])
                 had = set((old or {}).get("entities", {}).values())         # a socket's sensor would be counted twice: as when saved
                 self.check_not_a_socket([e for e in (d.get("entities") or {}).values() if e not in had], "a battery's sensor")
+                self._check_not_twice(d)
                 if old and old.get("control_enabled", True) and not d["control_enabled"]:
                     await self._hand_back(d["device_id"])        # control is being revoked by the restore: do not leave it forced
                 self.devices[d["device_id"]] = d
@@ -191,6 +194,7 @@ class BackupMixin:
                 m = meter_from_dict(self._meter_with_saved_secret(raw))      # (its password is not in the file: the stored one, #714)
                 if check := getattr(self, "_check_x1_meter", None):
                     check(m)                               # an X1's meter: only an X1 that is here, one meter per X1
+                self._check_meter_not_twice(m)
                 had = {c.get("entity") for c in (self.meters.get(m["meter_id"]) or {}).get("channels", [])}
                 self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had],
                                         "a solar inverter's reading" if solar_only(m) else "a smart meter's reading")

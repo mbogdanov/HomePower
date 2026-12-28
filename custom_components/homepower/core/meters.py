@@ -700,6 +700,23 @@ def not_added(found: list[dict[str, Any]], meters: list[dict[str, Any]]) -> list
     return out
 
 
+def same_meter(new: dict[str, Any], meters: dict[str, dict[str, Any]]) -> str | None:
+    """The name of the meter HomePower already has that this new one is again, or None: what it measures would be counted
+    twice (#1007). A meter at an address: that address, port and unit id; one of Home Assistant sensors: a sensor that both
+    say measures the same thing."""
+    def at(m: dict[str, Any]) -> tuple[Any, ...] | None:
+        c = m.get("connection") or {}
+        host = str(c.get("host") or "").strip().lower()
+        return (KINDS[m["kind"]]["driver"], host, c.get("port"), c.get("unit_id")) if host and m.get("kind") in KINDS else None
+
+    def what(m: dict[str, Any]) -> set[tuple[Any, Any]]:
+        return {(c["entity"], c.get("role")) for c in m.get("channels") or [] if c.get("entity") and c.get("role") in ("grid", "solar", "house")}
+    for mid, m in meters.items():
+        if mid != new.get("meter_id") and ((at(new) is not None and at(new) == at(m)) or what(new) & what(m)):
+            return str(m.get("name") or mid)
+    return None
+
+
 def merge_found(found: list[dict[str, Any]], other: list[dict[str, Any]], meters: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The meters to offer: those found by HomePower itself (`found`) and those in other integrations (`other`, an Anker one
     with the "host" Anker's integration reads it at), less the ones HomePower reads already. One meter, two ways in: an Anker
