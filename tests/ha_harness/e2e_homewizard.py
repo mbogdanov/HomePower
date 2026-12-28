@@ -117,7 +117,7 @@ async def main():
 
     # ---- nothing yet; refused: no address, the Local API off, a device that is not a P1 meter, nothing there
     assert (await call("homepower/ihd"))[1]["homewizard"] == []
-    assert "IP address" in (await call("homepower/ihd/homewizard/save", host="http://p1a/"))[2]
+    assert "IP address" in (await call("homepower/ihd/homewizard/save", host="p1a/status"))[2]
     assert "Local API is off" in (await call("homepower/ihd/homewizard/save", host="p1-off"))[2]
     assert "Energy Socket: only the Wi-Fi P1 meter" in (await call("homepower/ihd/homewizard/save", host="socket"))[2]
     assert "could not reach nowhere" in (await call("homepower/ihd/homewizard/save", host="nowhere"))[2]
@@ -125,7 +125,7 @@ async def main():
     print("refused  : a URL, the Local API off, an Energy Socket, nothing there")
 
     # ---- added over its Local API (v1): read at once, then every few seconds
-    r = await call("homepower/ihd/homewizard/save", host="p1a", name="  ")
+    r = await call("homepower/ihd/homewizard/save", host="http://p1a/", name="  ")
     assert r[0] == "ok", r
     assert mgr.ihd_conf["homewizard"] == [{"serial": "3c39e7aabbcc", "host": "p1a", "name": "P1 Meter", "token": "",
                                            "product_name": "P1 Meter", "firmware": "6.00"}], mgr.ihd_conf

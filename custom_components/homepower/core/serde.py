@@ -8,6 +8,7 @@ from datetime import date, time
 from collections.abc import Container
 from typing import Any
 
+from .address import PORT_APART, impossible, tidy, with_port
 from .models import Capabilities, Desired, DeviceConfig, Mode
 from .modbus_map import MapError, has_control, parse_map
 from .profiles import DRIVERS, PROFILE_BY_ID
@@ -72,15 +73,25 @@ def _time(s: Any, name: str) -> time:
         raise ValidationError(f"{name} must be HH:MM") from e
 
 
+def _host(raw: Any, label: str) -> str:
+    """The address of a device read over Modbus: whatever could be one (a name in any alphabet), as it was pasted or typed."""
+    host = tidy(str(raw or ""))
+    if not host:
+        raise ValidationError(f"{label} is required")
+    if with_port(host):
+        raise ValidationError(f"{label} {PORT_APART}")
+    if impossible(host) or len(host) > 253:
+        raise ValidationError(f"{label} must be an IP address or a host name")
+    return host
+
+
 def _connection(driver: str, raw: Any, profile: dict[str, Any] | None = None) -> dict[str, Any]:
     raw = raw or {}
     if not isinstance(raw, dict):
         raise ValidationError("the connection settings are not valid")
     profile = profile or {}
     if driver == "modbus_generic":
-        host = str(raw.get("host") or "").strip()
-        if not host:
-            raise ValidationError("the device's IP address is required")
+        host = _host(raw.get("host"), "the device's IP address")
         try:
             parsed = parse_map(raw.get("map") or profile.get("preset_map"))
         except MapError as err:
@@ -89,9 +100,7 @@ def _connection(driver: str, raw: Any, profile: dict[str, Any] | None = None) ->
                 "unit_id": _int(raw.get("unit_id"), "unit id", 0, 255, int(profile.get("default_unit", 1))),
                 "map": raw.get("map") or profile.get("preset_map"), "_parsed": parsed}
     if driver in ("anker_modbus", "ecoflow_modbus"):
-        host = str(raw.get("host") or "").strip()
-        if not host:
-            raise ValidationError("the battery's IP address is required")
+        host = _host(raw.get("host"), "the battery's IP address")
         out = {"host": host, "port": _int(raw.get("port"), "port", 1, 65535, 502),
                "unit_id": _int(raw.get("unit_id"), "unit id", 0, 255, 1)}
         if driver == "ecoflow_modbus" and _flag(raw.get("reverse_sign"), "reverse sign", False):
@@ -165,6 +174,8 @@ def _fields(fields: list[dict[str, Any]], raw: dict[str, Any], profile: dict[str
                 continue
             if len(text) > 253:
                 raise ValidationError(f"{label} is too long")
+            if k.endswith("host") and with_port(text := tidy(text)):
+                raise ValidationError(f"{label} {PORT_APART}")
             if k.endswith("host") and not _HOST.fullmatch(text):
                 raise ValidationError(f"{label} must be an IP address or a host name (letters, digits, dots and dashes)")
             if kind == "text" and not k.endswith("host") and not _TEXT.fullmatch(text):
