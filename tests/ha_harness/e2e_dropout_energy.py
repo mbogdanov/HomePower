@@ -25,8 +25,11 @@ async def main() -> None:
                 return Actual(online=True, soc=50.0, power_w=now_w[did], pv_w=300.0 if did == "b" else None, temp_c=20.0)
             a.read = read
         coord._grid_w = lambda *_a, **_k: 200.0
+        coord.sockets = [{"socket_id": "s", "parent": "b", "name": "S"}]             # 100 W on the port of the one that drops out
+        coord.socket_readings = {"s": {"w": 100.0}}
+        coord._read_sockets = lambda *_a, **_k: None
         await coord.async_refresh()
-        keys = ("bat:a_out", "bat:b_out", "load_in", "pv_in")
+        keys = ("bat:a_out", "bat:b_out", "load_in", "pv_in", "pv_used_in", "ports_in")
         start, true, left, missed = {k: coord.meter.get(k) for k in keys}, dict.fromkeys(keys, 0.0), 0, 0
         for i in range(400):
             if left <= 0:
@@ -40,7 +43,9 @@ async def main() -> None:
             true["bat:a_out"] += 500 * kwh
             true["bat:b_out"] += 900 * kwh
             true["pv_in"] += 300 * kwh
-            true["load_in"] += (200 + 500 + 900 + 300) * kwh
+            true["pv_used_in"] += 300 * kwh
+            true["ports_in"] += 100 * kwh
+            true["load_in"] += (200 + 500 + 900 + 300 - 100) * kwh
         got = {k: coord.meter.get(k) - start[k] for k in keys}
         assert missed > 25, missed
         for k in keys:

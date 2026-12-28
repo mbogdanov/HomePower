@@ -78,6 +78,15 @@ def test_offline_when_unreachable():
     f.dead = True
     assert run(d.read()).online is False and d.last_error
 
+    async def closed(*_a):
+        raise ModbusError("10.0.0.9:502 unreachable: IncompleteReadError('0 bytes read')", reason="closed")
+    d, f = driver()
+    run(d.read())
+    f.read_holding = f.read_input = closed               # in plain words, not Python's (#1024)
+    assert not run(d.read()).online and d.last_error == "the battery closed the connection"
+    with pytest.raises(ModbusError, match="^the battery closed the connection. Is Modbus TCP switched on"):
+        run(d.probe())
+
 
 def test_charge_sets_target_before_taking_control():
     d, f = driver()

@@ -1301,12 +1301,28 @@ def test_a_battery_that_does_not_answer_holds_up_the_others_only_once(monkeypatc
 
         await cycle(off, after=0.1), await cycle()
         assert "e" in c._reading
-        assert (await cycle(on, after=0.01, cycle=False)).online                     # after a command: a reading of its own
+        assert (await cycle(on, after=0.1, cycle=False)).online                      # after a command: a reading of its own, waited for
         assert a.asked == 6 and a.ended == 6 and not c._reading
+        await cycle(off, after=0.01)
+        assert "e" not in c._slow_fail                                               # it failed at once: that holds nobody up
+
+        await cycle(off, after=0.1), await cycle()
+        b = Slow(eco_cfg(), None)                                                    # set up anew meanwhile: its old read is not taken
+        task = asyncio.ensure_future(c._read(b, cycle=True))
+        await asyncio.sleep(0.01)
+        b.answer.set_result(on)
+        assert (await task).online and b.asked == 1 and a.ended == a.asked
+
+        task = asyncio.ensure_future(c._read(b, cycle=True))                         # the update itself is stopped: so is the read
+        await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.wait({task})
+        await asyncio.sleep(0.01)
+        assert task.cancelled() and b.ended == b.asked == 2 and not c._reading
 
         monkeypatch.setattr(coordinator, "READ_TIMEOUT_S", 0.2)                      # one that never answers is given up, in the end
         assert not (await cycle()).online and "longer than" in c._read_fails["e"]
-        while a.asked < 10:
+        while a.asked < 12:
             await cycle()
             assert a.ended >= a.asked - 1                                            # each stopped before the next is started
 
