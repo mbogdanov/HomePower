@@ -363,6 +363,12 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             self.trend.days.pop(gone, None)
             self.capacity.forget(gone)
             self._forget_advice(gone)
+            self._why_sig.pop(gone, None)
+            self.zero_seen.forget(gone)
+        kinds = {a.config.device_id: a.config.kind for a in self.adapters}
+        for a in adapters:
+            if kinds.get(a.config.device_id, a.config.kind) != a.config.kind:        # another make under the same name: its 0 °C may be no reading (#1027)
+                self.zero_seen.forget(a.config.device_id)
         was = {a.config.device_id: a.config.caps.capacity_wh for a in self.adapters}
         self.adapters, self.schedules, self.goals = adapters, schedules, goals
         for a in adapters:

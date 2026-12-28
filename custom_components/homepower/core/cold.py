@@ -25,6 +25,9 @@ class ZeroSeen:
     def __init__(self) -> None:
         self._last: dict[str, float] = {}
 
+    def forget(self, did: str) -> None:
+        self._last.pop(did, None)
+
     def real(self, did: str, temp_c: float | None) -> bool:
         if temp_c:
             self._last[did] = temp_c

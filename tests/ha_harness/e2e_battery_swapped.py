@@ -2,6 +2,8 @@
 what was saved from it is never written to another battery."""
 import _home
 import asyncio
+from dataclasses import replace
+from types import SimpleNamespace
 
 from custom_components.homepower.core.models import Desired, Mode
 
@@ -50,6 +52,22 @@ async def main():
         await mgr._let_go(mgr.devices["a"], {**raw, "kind": "sungrow_sh", "driver": "sungrow", "connection": {"host": "10.0.0.5"}})
         assert "a" not in mgr.ecoflow_orig and "a" not in mgr.confirmed
         print("make     : another make never gets them")
+
+        # what one was last seen at says nothing of the next: its 0 °C may be a register with no value (#1027)
+        def adapter(did, kind):
+            return SimpleNamespace(config=replace(coord.adapters[0].config, device_id=did, kind=kind))
+        real, coord.adapters = list(coord.adapters), [adapter("a", "anker_x1"), adapter("b", "anker_x1")]
+        now, coord.adapters = coord.adapters, real
+        for did in ("a", "b"):
+            assert not coord.zero_seen.real(did, 2.0) and coord.zero_seen.real(did, 0.0)
+        coord.adapters = now
+        coord._why_sig["b"] = ("auto", 0, "")
+        coord.set_config([adapter("a", "anker_x1")], [], [])
+        assert coord.zero_seen.real("a", 0.0) and not coord.zero_seen.real("b", 0.0) and "b" not in coord._why_sig
+        coord.set_config([adapter("a", "sungrow_sh")], [], [])
+        assert not coord.zero_seen.real("a", 0.0)
+        coord.set_config(*mgr.build())
+        print("cold     : the last temperature goes with the battery")
 
         # a restored backup with another address
         coord._snap.devices["a"].actual = type(coord._snap.devices["a"].actual)(online=True)
