@@ -160,8 +160,7 @@ class MetersMixin:
         if self.coordinator is not None:                 # its energy totals: a new meter with the same name starts from zero
             from .core.meters import meter_energy_keys, meter_house_key
             for key in (*meter_energy_keys(meter_id), meter_house_key(meter_id)):
-                for end in ("_in", "_out"):
-                    self.coordinator.meter.totals.pop(key + end, None)
+                self.coordinator.meter.forget(key)
             for key in [k for k in self.coordinator.meter.totals if k.startswith(f"mcount:{meter_id}:")]:
                 self.coordinator.meter.totals.pop(key)            # its last counter readings
         await self._apply()

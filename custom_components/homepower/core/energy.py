@@ -67,6 +67,12 @@ class EnergyMeter:
         last = self._last.get(key)
         return None if last is None else last[0]
 
+    def forget(self, key: str) -> None:
+        """What had this key is gone: another given the same one starts from zero, with no reading before its own first."""
+        self._last.pop(key, None)
+        for end in ("_in", "_out"):
+            self.totals.pop(key + end, None)
+
     def get(self, key: str) -> float:
         return self.totals.get(key, 0.0)
 

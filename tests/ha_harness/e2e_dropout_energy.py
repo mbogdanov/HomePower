@@ -28,7 +28,7 @@ async def main() -> None:
                 return Actual(online=True, soc=50.0, power_w=now_w[did], pv_w=300.0 if did == "b" else None, temp_c=20.0)
             a.read = read
         coord._grid_w = lambda *_a, **_k: 200.0
-        coord.sockets = [{"socket_id": "s", "parent": "b", "name": "S"}]             # 100 W on the port of the one that drops out
+        coord.sockets = [{"socket_id": "s", "entity": "sensor.s", "parent": "b", "name": "S"}]             # 100 W on the port of the one that drops out
         coord.socket_readings = {"s": {"w": 100.0}}
         coord._read_sockets = lambda *_a, **_k: None
         await coord.async_refresh()
@@ -82,6 +82,10 @@ async def main() -> None:
         was, off = coord.meter.get("load_in"), off + 10
         coord._account(dt_util.now(), time.time(), actuals, 200.0, None)
         assert abs((coord.meter.get("load_in") - was) / (1800 * 10 / 3.6e6) - 1) < 0.05
+        # a battery removed: one added again within minutes under the same name counts nothing from before (#1026)
+        assert "bat:a" in coord.meter._last and coord.meter.get("bat:a_out") > 0
+        await h.mgr.delete_device("a")
+        assert "bat:a" not in coord.meter._last and not coord.meter.get("bat:a_out")
     finally:
         time.time = real
     await h.stop()

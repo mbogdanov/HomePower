@@ -76,10 +76,7 @@ class CoordSocketsMixin:
             self._socket_gaps.forget(sid)
         for s in was:
             if s.get("meter") and s["socket_id"] not in keep:
-                key = socket_energy_key(s["socket_id"])
-                for end in ("_in", "_out"):
-                    self.meter.totals.pop(key + end, None)
-                self.meter.add(key, 0.0, None)
+                self.meter.forget(socket_energy_key(s["socket_id"]))
                 self.socket_log.forget(s["socket_id"])
         for s in self.sockets:     # another sensor (or Reverse changed): its counter and power start again, never across the change
             if before.get(s["socket_id"], (s["entity"], bool(s.get("invert")))) != (s["entity"], bool(s.get("invert"))):

@@ -356,8 +356,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             self.availability.forget(gone)
             for k in self.alerts.forget(f"countgap:{gone}"):
                 self.hass.async_create_task(self._notify(k, "", False))
-            for key in (f"bat:{gone}_in", f"bat:{gone}_out"):      # exactly its own: a prefix would also catch "garage_2" for "garage"
-                self.meter.totals.pop(key, None)                      # its lifetime energy: a new battery with the same name starts from zero
+            self.meter.forget(f"bat:{gone}")      # its lifetime energy: a new battery with the same name starts from zero
             for k in [k for k in self._event_state if k.startswith(f"x1lim:{gone}:")]:
                 del self._event_state[k]
             self.grid_events.forget(gone, dt_util.now())

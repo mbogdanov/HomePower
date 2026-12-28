@@ -100,9 +100,7 @@ class SocketsMixin:
         c = self.coordinator
         if c is not None:                        # its figures: a new socket with the same name starts from zero
             from .coord_sockets import socket_energy_key
-            for end in ("_in", "_out"):
-                c.meter.totals.pop(socket_energy_key(socket_id) + end, None)
-            c.meter.add(socket_energy_key(socket_id), 0.0, None)         # its last reading: one added again starts afresh
+            c.meter.forget(socket_energy_key(socket_id))
             c._socket_reader._c.pop(f"sock:{socket_id}", None)          # and its counter's last count
             c.socket_log.forget(socket_id)
         self._remove_socket_entities(socket_id)
