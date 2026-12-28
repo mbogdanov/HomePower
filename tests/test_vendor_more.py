@@ -234,6 +234,19 @@ def test_hoymiles(monkeypatch):
         run(HoymilesDriver(cfg("hoymiles", {"device_id": "x"}, frozenset({Mode.AUTO})), None, m).apply(Desired(Mode.CHARGE)))
 
 
+def test_hoymiles_retained_copy_is_not_hearing_from_it():
+    # #1010: its figures are kept, but it is online only once it sends something itself
+    m = FakeMqtt()
+    d = hoymiles(m)
+    run(d.read())
+    m.subs["homeassistant/sensor/hm1/system/state"](NS(payload=json.dumps({"ems_mode": "general"}), retain=True))
+    m.subs["homeassistant/sensor/hm1/quick/state"](NS(payload=json.dumps({"sys_soc": 64}), retain=True))
+    assert not run(d.read()).online
+    m.subs["homeassistant/sensor/hm1/quick/state"](NS(payload=json.dumps({"sys_soc": 60}), retain=False))
+    a = run(d.read())
+    assert a.online and a.soc == 60 and a.mode is Mode.AUTO
+
+
 def test_hoymiles_failed_command_is_not_renewed():
     """#491: a command that fails to go out leaves nothing held to renew."""
     m = FakeMqtt()
