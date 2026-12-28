@@ -7,6 +7,7 @@ import asyncio
 import errno
 import struct
 import time
+import weakref
 
 
 class ModbusError(Exception):
@@ -118,9 +119,35 @@ def _abort(w: Any) -> None:
         pass
 
 
+class _Link:
+    """One TCP connection to one address and port, for every client that asks something there (#1006): two inverters behind one
+    RS485 gateway or dongle differ only in their unit id, and many of those take one Modbus client only (or mix two up)."""
+
+    def __init__(self) -> None:
+        self.r: Any = None
+        self.w: Any = None
+        self.tid = 0
+        self.lock = asyncio.Lock()
+        self.users: weakref.WeakSet[ModbusTcpClient] = weakref.WeakSet()       # who has asked over it and not closed since
+
+
+_LINKS: weakref.WeakValueDictionary[tuple[str, int], _Link] = weakref.WeakValueDictionary()
+
+
+def _link(host: str, port: int) -> _Link:
+    key = (str(host).strip().lower(), int(port))
+    link = _LINKS.get(key)
+    if link is None:
+        link = _LINKS[key] = _Link()
+    return link
+
+
 class ModbusTcpClient:
+    """`shared`: over the one connection of everything HomePower asks at this address and port; False (a network scan's quick
+    question): over its own."""
+
     def __init__(self, host: str, port: int = 502, unit: int = 1, timeout: float = 3.0, patience: float | None = None,
-                 settle: float = 0.0) -> None:
+                 settle: float = 0.0, shared: bool = True) -> None:
         self.host, self.port, self.unit, self.timeout = host, port, unit, timeout
         self.settle = settle                # quiet time after connecting before the first request (a Huawei inverter drops one sooner)
         # How long a FRESH connection (or a battery that has been slow to answer) is waited for. A request is never re-sent while a
@@ -128,14 +155,33 @@ class ModbusTcpClient:
         self.patience = patience if patience is not None else 2 * timeout
         self._slow = False                  # the last reply took longer than the short wait
         self.reply_s: float | None = None   # how long the last reply took
-        self._r: Any = None
-        self._w: Any = None
-        self._tid = 0
-        self._lock = asyncio.Lock()
+        self._link = _link(host, port) if shared else _Link()
         self._closes = 0                    # how many times it was closed: a connection that opens after a close is let go
 
+    @property
+    def _r(self) -> Any:
+        return self._link.r
+
+    @_r.setter
+    def _r(self, r: Any) -> None:
+        self._link.r = r
+
+    @property
+    def _w(self) -> Any:
+        return self._link.w
+
+    @_w.setter
+    def _w(self, w: Any) -> None:
+        self._link.w = w
+
     async def close(self) -> None:
+        """Done with it: the connection is closed, unless another client still uses it."""
         self._closes += 1
+        self._link.users.discard(self)
+        if not self._link.users:
+            await self._drop()
+
+    async def _drop(self) -> None:
         w, self._r, self._w = self._w, None, None      # let go first: nothing uses a connection that is being closed
         if w is not None:
             w.close()
@@ -154,7 +200,9 @@ class ModbusTcpClient:
                     raise
 
     async def _txn(self, pdu: bytes) -> bytes:
-        async with self._lock:
+        link = self._link
+        link.users.add(self)                # (before waiting its turn: whoever closes meanwhile leaves the connection open)
+        async with link.lock:
             last: Exception | None = None
             reason = "closed"
             body: bytes | None = None
@@ -175,11 +223,11 @@ class ModbusTcpClient:
                     # connection, or a battery that has been slow to answer, gets the long wait: its request is not sent again meanwhile.
                     wait = self.patience if (fresh or self._slow) else self.timeout
                     patient, phase = wait > self.timeout, "reply"
-                    self._tid = (self._tid + 1) & 0xFFFF
+                    link.tid = (link.tid + 1) & 0xFFFF
                     reader, writer = self._r, self._w      # (a close meanwhile lets go of both: the request then ends, below)
                     if reader is None or writer is None:
                         raise ModbusError(f"{self.host}:{self.port} closed while connecting", reason="closed")
-                    writer.write(struct.pack(">HHHB", self._tid, 0, len(pdu) + 1, self.unit) + pdu)
+                    writer.write(struct.pack(">HHHB", link.tid, 0, len(pdu) + 1, self.unit) + pdu)
                     await writer.drain()
                     sent = time.monotonic()
                     for _skip in range(STALE_SKIPS + 1):
@@ -188,11 +236,11 @@ class ModbusTcpClient:
                         if not 2 <= length <= 260 or _proto != 0:       # not a Modbus reply (another service on this port, or garbage)
                             raise _BadReply("not a Modbus TCP reply")
                         body = await asyncio.wait_for(reader.readexactly(length - 1), wait)
-                        if tid == self._tid:
+                        if tid == link.tid:
                             break
                         # A late reply to an earlier request (a battery that answers twice, or one still busy with an earlier
                         # request) is passed over and ours read next; anything else is out of step (#640)
-                        if not 0 < (self._tid - tid) & 0xFFFF <= STALE_SKIPS:
+                        if not 0 < (link.tid - tid) & 0xFFFF <= STALE_SKIPS:
                             raise _OutOfStep("transaction id mismatch")
                     else:
                         raise _OutOfStep("transaction id mismatch")
@@ -220,8 +268,7 @@ class ModbusTcpClient:
                         reason = "no_connect" if phase == "connect" else "no_reply"
                     else:
                         reason = "closed"
-                    await self.close()
-                    closes = self._closes
+                    await self._drop()
                     if patient and isinstance(err, asyncio.TimeoutError):
                         break      # it had the long wait on a fresh connection: asking again would only double the wait
             if body is None:

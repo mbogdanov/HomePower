@@ -324,3 +324,83 @@ def test_dropping_a_connection_that_is_already_gone_is_quiet():
         transport = Gone()
 
     M._abort(W())                                         # no error: there was nothing left to drop
+
+
+# ---------------------------------------------------------------- one connection for each address and port (#1006)
+
+async def _one_client_gateway(silent=()):
+    """An RS485 gateway: one client at a time (a second is dropped), several inverters behind it by unit id."""
+    seen = {"open": 0, "most": 0, "all": 0, "refused": 0, "busy": 0, "overlap": 0}
+
+    async def handle(r, w):
+        if seen["open"]:
+            seen["refused"] += 1
+            w.close()
+            return
+        seen["open"] += 1
+        seen["all"] += 1
+        try:
+            while True:
+                tid, _p, ln, unit = struct.unpack(">HHHB", await r.readexactly(7))
+                await r.readexactly(ln - 1)
+                if unit in silent:
+                    continue
+                await asyncio.sleep(0.01)
+                w.write(_frame(tid, unit, bytes([3, 2, 0, unit])))
+                await w.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            seen["open"] -= 1
+            w.close()
+    srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+    return srv, srv.sockets[0].getsockname()[1], seen
+
+
+def test_two_inverters_behind_one_gateway_share_its_one_connection():
+    async def go():
+        srv, port, seen = await _one_client_gateway()
+        a, b = ModbusTcpClient("127.0.0.1", port, 1, timeout=1), ModbusTcpClient(" 127.0.0.1", port, 2, timeout=1)
+        got = await asyncio.gather(*(c.read_holding(100, 1) for _ in range(5) for c in (a, b)))
+        assert got == [[1], [2]] * 5 and seen["all"] == 1 and seen["refused"] == 0
+        # one of them saved again (its reader replaced) or deleted: the other's connection stays
+        await a.close()
+        assert a._w is not None and await b.read_holding(100, 1) == [2] and seen["all"] == 1
+        again = ModbusTcpClient("127.0.0.1", port, 1, timeout=1)
+        assert await again.read_holding(100, 1) == [1] and seen["all"] == 1
+        await again.close()
+        await b.close()                                     # the last one: closed
+        assert b._w is None
+        await asyncio.sleep(0.05)
+        assert seen["open"] == 0
+        srv.close()
+    asyncio.run(go())
+
+
+def test_an_inverter_that_does_not_answer_leaves_the_other_behind_its_gateway_readable():
+    async def go():
+        srv, port, seen = await _one_client_gateway(silent=(1,))
+        a, b = (ModbusTcpClient("127.0.0.1", port, u, timeout=0.1, patience=0.2) for u in (1, 2))
+        bad, good = await asyncio.gather(a.read_holding(100, 1), b.read_holding(100, 1), return_exceptions=True)
+        assert isinstance(bad, ModbusError) and bad.reason == "no_reply" and good == [2]
+        await a.close(); await b.close(); srv.close()
+    asyncio.run(go())
+
+
+def test_a_client_closed_while_the_other_waits_its_turn_leaves_the_connection_to_it():
+    async def go():
+        srv, port, seen = await _one_client_gateway()
+        a, b = ModbusTcpClient("127.0.0.1", port, 1, timeout=1), ModbusTcpClient("127.0.0.1", port, 2, timeout=1)
+        await a.read_holding(100, 1)
+        first, second = asyncio.create_task(a.read_holding(100, 1)), asyncio.create_task(b.read_holding(100, 1))
+        await asyncio.sleep(0)
+        await a.close()
+        assert await first == [1] and await second == [2] and seen["all"] == 1
+        await b.close(); srv.close()
+    asyncio.run(go())
+
+
+def test_the_network_scan_asks_over_a_connection_of_its_own():
+    a, b = ModbusTcpClient("192.0.2.1"), ModbusTcpClient("192.0.2.1", shared=False)
+    assert a._link is not b._link and a._link is ModbusTcpClient("192.0.2.1", 502, 9)._link
+    assert a._link is not ModbusTcpClient("192.0.2.1", 503)._link
