@@ -206,7 +206,7 @@ def _add_months(d: date, months: int) -> date | None:
 
 
 def status(t: Terms, today: date, out_kwh: float | None, capacity_wh: float, rate_kwh_day: float | None) -> list[dict[str, Any]]:
-    """Each limit: what it is, how much is used (%), and the date it would be reached (None: not known / not at this rate)."""
+    """Each limit: what it is, how much is used (%), and when it would be reached (None: not known / not at this rate; "passed": already reached, exact day unknown)."""
     rows: list[dict[str, Any]] = []
     if t.years is not None and t.start is not None:
         # by the calendar, as a warranty runs: 10 years from 27-11-2026 end on 27-11-2036 (365.25-day years ended a day early
@@ -222,10 +222,15 @@ def status(t: Terms, today: date, out_kwh: float | None, capacity_wh: float, rat
             rows.append({"kind": kind, "limit": limit, "used_pct": None, "reached": None})
             return
         left = limit_kwh - out_kwh
-        reached = (today if left <= 0 else today + timedelta(days=round(left / rate_kwh_day))
-                   if rate_kwh_day and rate_kwh_day > 0 and left / rate_kwh_day < 365 * 100 else None)
+        if left <= 0:
+            # The limit is already used up, so the exact day it was passed is not known (#1032).
+            reached = "passed"
+        elif rate_kwh_day and rate_kwh_day > 0 and left / rate_kwh_day < 365 * 100:
+            reached = (today + timedelta(days=round(left / rate_kwh_day))).isoformat()
+        else:
+            reached = None
         rows.append({"kind": kind, "limit": limit, "used_pct": round(100 * out_kwh / limit_kwh, 1),
-                     "reached": None if reached is None else reached.isoformat()})
+                     "reached": reached})
 
     if t.cycles is not None and capacity_wh > 0:
         by_energy("cycles", t.cycles * capacity_wh / 1000, t.cycles)

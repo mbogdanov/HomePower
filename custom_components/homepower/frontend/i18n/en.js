@@ -836,6 +836,7 @@ export default {
  "insights.advice_only_the_batteries_are_monitor": "Advice only: the batteries are monitor-only, so set this level in their own app.",
  "insights.all_your_solar_the_batteries_panels": "All your solar: the batteries' panels and any measured by a smart meter",
  "insights.already_giving_all_it_can": "already giving all it can",
+ "insights.already_passed": "Already passed",
  "insights.always_on_load": "Always-on load",
  "insights.an_estimate_95_one_way_efficiency": "An estimate: with the losses measured on your batteries (5% each way until they are), all of them as one, and none of HomePower's other rules (limits, forecast, goals). It needs a few days of recorded load and solar, which HomePower keeps from this version on.",
  "insights.and_the_pct_lost_giving_it_back": " and the {p0}% the batteries lose giving it back",
