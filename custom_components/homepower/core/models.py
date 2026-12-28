@@ -70,7 +70,7 @@ class Actual:
     grid_w: float | None = None     # house grid power if the device can see it (+ importing)
     pv_w: float | None = None
     grid_metered: bool | None = None  # X1: its external grid meter answers (status 10631 = 0); False = its grid figure is no meter reading
-    pv_ext_w: float | None = None   # solar from another inverter that the battery's paired meter measures (Anker 10004); never in pv_w
+    pv_ext_w: float | None = None   # solar from another inverter that the battery's own meter measures (Anker 10004, Sigenergy 30194); never in pv_w
     # what the battery puts out on its AC side now (+ into the house, - taken from it: its own solar and battery together),
     # when the battery says (Solarbank 10006, an X1's inverter PV less its charging, a STREAM's onGridPwr). None: worked out
     # as its solar - its charging. Weak solar its inverter cannot start on (clipped) reads in pv_w but is not in this.

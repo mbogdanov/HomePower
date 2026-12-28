@@ -17,6 +17,7 @@ documentation and the integration named above (read for the protocol only, no co
 | `power_w` | 30037 (s32, W, + charging) | — | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
 | `grid_w` | 30005 (s32, W, + import) | — | Grid figure when the battery is the grid meter. |
 | `pv_w` | 30035 (s32, W) | — | `… solar power` sensor, solar used. |
+| `pv_ext_w` | 30194 (s32, W) | Below 0 (its own use at night) counts as 0. | Solar from another maker's inverter: the house's solar and use. |
 | `soh` | 30087 (0.1 %) | 0 or above 100 → none. | `… state of health` sensor. |
 | `own_kwh` | 30200 / 30204 (u64, 0.01 kWh) | Both needed. | Cycles and the energy check (Insights). |
 | `avail_charge_w`, `avail_discharge_w` | 30047 / 30049 (u32, W) | — | What the battery can take or give now. |

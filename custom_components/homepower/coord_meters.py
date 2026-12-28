@@ -106,8 +106,8 @@ class CoordMetersMixin:
             good.pop(mid, None)
 
     def _ext_solar(self, actuals: dict[str, Actual]) -> float | None:
-        """Solar from another inverter (not a battery's own panels): what the smart meters measure, else what the Anker
-        batteries say their paired meter measures. Kept out of the batteries' own solar: it never charges a battery directly."""
+        """Solar from another inverter (not a battery's own panels): what the smart meters measure, else what the
+        batteries say their own meter measures (Anker, Sigenergy). Kept out of the batteries' own solar: it never charges a battery directly."""
         bat = [a.pv_ext_w for a in actuals.values() if a.online and a.pv_ext_w is not None]
         if not any(v >= SOLAR_FLOOR_W for v in bat) and OTHER_SOLAR not in self.manager.pv_seen:
             bat = []          # every Anker battery reports 0 there when nothing is paired: that is no solar system, not "0 W of solar"

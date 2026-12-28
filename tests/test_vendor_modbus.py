@@ -868,6 +868,13 @@ def test_sigenergy():
     r = run(d.read())
     assert r.soc == 65.5 and r.power_w == -1200 and r.grid_w == -400 and r.pv_w == 3000 and r.soh == 98.5
     assert r.own_kwh == (123.45, 100.0) and r.mode is Mode.AUTO and r.status == "running" and r.avail_charge_w == 5000
+    fake.put("i", 30194, words32(1700))                     # another maker's inverter, measured by the system (#995)
+    r = run(d.read())
+    assert r.pv_w == 3000 and r.pv_ext_w == 1700 and d.last_quota["third_party_pv"] == 1700
+    fake.put("i", 30194, words32(-6))                       # what it uses itself at night
+    assert run(d.read()).pv_ext_w == 0
+    fake.fail[("i", 30194)] = 2
+    assert run(d.read()).pv_ext_w is None
     run(d.apply(Desired(Mode.CHARGE, 2500)))
     assert saved[-1] == {"enable": 0, "control": 2, "charge_limit": 6000, "discharge_limit": 6000}
     assert fake.writes[-3:] == [(40032, words32(2500)), (40029, [1]), (40031, [3])]
