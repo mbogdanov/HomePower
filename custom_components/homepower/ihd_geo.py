@@ -37,8 +37,16 @@ class GeoAccount:
         self._next = 0.0
         self._wait = float(geo.POLL_S)
 
+    def age(self, now: float | None = None) -> float | None:
+        """How old the reading is: since it was got, or since the display sent it when that is longer ago (#978)."""
+        if self.at is None or self.reading is None:
+            return None
+        got = (time.monotonic() if now is None else now) - self.at
+        return got if self.reading.sent is None else max(got, time.time() - self.reading.sent)
+
     def fresh(self, now: float | None = None) -> bool:
-        return self.at is not None and (time.monotonic() if now is None else now) - self.at < geo.STALE_S
+        age = self.age(now)
+        return age is not None and age < geo.STALE_S
 
     def start(self) -> None:
         from homeassistant.helpers.event import async_track_time_interval
@@ -87,8 +95,9 @@ class GeoAccount:
     def power_w(self) -> tuple[float, float, str] | None:
         now = time.monotonic()
         s = self.supply("electricity")
-        if self.fresh(now) and s is not None and s.power_w is not None and self.at is not None:
-            return s.power_w, round(now - self.at, 1), NAME
+        age = self.age(now)
+        if age is not None and age < geo.STALE_S and s is not None and s.power_w is not None:
+            return s.power_w, round(age, 1), NAME
         return None
 
     def view(self) -> dict[str, Any]:
