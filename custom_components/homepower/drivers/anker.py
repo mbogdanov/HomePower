@@ -567,7 +567,7 @@ class AnkerModbusDriver:
             for addr, n in X1_METER_BLOCKS:
                 regs.update(zip(range(addr, addr + n), await self.client.read_input(addr, n)))
         except ModbusError as err:
-            self.meter_regs, self.meter_error = None, f"its X1 did not give the meter's readings ({err})"
+            self.meter_regs, self.meter_error = None, f"its X1 did not give the meter's readings ({describe_failure(err)})"
             return
         self.meter_regs, self.meter_at, self.meter_error = regs, time.monotonic(), None
 

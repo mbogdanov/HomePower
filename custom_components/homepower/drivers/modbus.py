@@ -35,6 +35,13 @@ _WHY = {
     "unreachable": "the network reports the battery is not there (host unreachable)",
 }
 
+_REFUSED = "device returned exception {}"
+_CODES = {              # what the battery answered a request with (#1024)
+    1: "the battery does not know what was asked of it", 2: "the battery does not have what was asked for",
+    3: "the battery does not take the value sent", 4: "the battery could not do it", 5: "the battery is still busy with it", 6: "the battery is busy",
+    10: "the gateway cannot pass the request on to the battery", 11: "the gateway got no answer from the battery behind it (is the unit id right?)",
+}
+
 # "no route to the host / network" (this platform's errno, and the Winsock codes): the network itself says nothing is there.
 _UNREACHABLE = {errno.EHOSTUNREACH, errno.ENETUNREACH}
 _UNREACHABLE_WIN = {10065, 10051, 1231, 1232}
@@ -48,7 +55,10 @@ def known_down(err: Exception) -> bool:
 
 def describe_failure(err: Exception) -> str:
     """A plain-words reason for a failed read, for the panel and the log."""
-    return _WHY.get(getattr(err, "reason", None) or "", "") or str(err)
+    text = str(err)
+    if (code := getattr(err, "code", None)) is not None and text == _REFUSED.format(code):
+        text = f"{_CODES.get(code, 'the battery refused what was asked')} (Modbus error {code})"
+    return _WHY.get(getattr(err, "reason", None) or "", "") or text
 
 
 def _signed(v: int) -> int:
@@ -292,7 +302,7 @@ class ModbusTcpClient:
                 raise ModbusError(f"{self.host}:{self.port} unreachable: {last!r}", reason=reason)
         if body[0] & 0x80:
             code = body[1] if len(body) > 1 else 0
-            raise ModbusError(f"device returned exception {code}", code=code)
+            raise ModbusError(_REFUSED.format(code), code=code)
         return body
 
     async def _read(self, fc: int, addr: int, count: int) -> list[int]:
