@@ -39,7 +39,7 @@ from .core.schedule import ScheduleEntry
 from .core.settings import AppSettings, build as build_settings, damaged as damaged_settings
 from .core.solar_forecast import SolarForecastLog
 from .coord_base import (  # noqa: F401 - shared names, also re-exported from coordinator.py
-    _LOGGER, READ_TIMEOUT_S, HANDBACK_TIMEOUT_S, APPLY_TIMEOUT_S, PERSIST_EVERY_S, TARIFF_REFRESH_S,
+    _LOGGER, BRIEF_S, READ_TIMEOUT_S, HANDBACK_TIMEOUT_S, APPLY_TIMEOUT_S, PERSIST_EVERY_S, TARIFF_REFRESH_S,
     TARIFF_HISTORY_DAYS, FORECAST_PLATFORMS, GLOW_DOMAIN, KEEPALIVE_EVERY_S, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S,
     UNCONFIRMED_ALERT_AFTER, GRID_SLOW_AFTER_S, GRID_STALE_AFTER_S, ACTION_PAUSE, ACTION_HAND_BACK, FORCING_REASONS,
     REPAIR_KINDS, repair_id, DeviceStatus, x1_limits_take, x1_limits_keep, Snapshot, _PRIVATE_KEY, _real, MONEY_SAVED, MONEY_EXPORT,
@@ -71,6 +71,13 @@ if TYPE_CHECKING:
     from .core.models import DeviceConfig
     from .core.reconcile import Diff
     from .manager import HomePowerManager
+
+
+def _stop(task: asyncio.Task[Actual]) -> None:
+    """A read nobody waits for any more; one that has failed meanwhile is not reported as an error nobody looked at."""
+    task.cancel()
+    if task.done() and not task.cancelled():
+        task.exception()
 
 
 class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSocketsMixin, InputsMixin, AccountingMixin, PricesMixin, AlertsMixin, ForecastMixin, ReportsMixin, AdviceMixin, ExtrasMixin, MoreMixin, UpdatesMixin, PowerCutsMixin, DataUpdateCoordinator[Snapshot]):
@@ -150,6 +157,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self._started = False
         self._began = _time.monotonic()   # a battery not read since start-up counts its failed reads from here
         self._read_fails: dict[str, str] = {}   # why a battery's read last ended in an error or ran out of time (_read)
+        self._slow_fail: set[str] = set()         # batteries whose last read failed and took longer than BRIEF_S (#1020)
+        self._reading: dict[str, tuple[DeviceAdapter, asyncio.Task[Actual], float]] = {}     # their reads still under way
         self._start_slow: set[str] = set()        # batteries whose first read after the start ran out of time: said at info (#646)
         self.rate_learner = RateLearner(manager.charge_rates)   # real charge rate of batteries that pick their own
         self.budget = CommandBudget()                       # daily cap on commands to cloud batteries
@@ -326,6 +335,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self.health.bad = self.capacity.bad = self.losses.bad = self.power_eff.bad = self.bad_data
 
     def set_config(self, adapters: list[DeviceAdapter], schedules: list[ScheduleEntry], goals: list[Goal]) -> None:
+        self._drop_reads(adapters)
         for gone in {a.config.device_id for a in self.adapters} - {a.config.device_id for a in adapters}:
             dismissed: list[str] = []
             for kind in ("offline", "error", "grid", "unconfirmed", "stuck", "gridsign", "protect", "health", "trend", "capacity"):
@@ -497,13 +507,60 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
     # ------------------------------------------------------------------ the loop
     _asked_for_keys = False
 
-    async def _read(self, a: DeviceAdapter) -> Actual:
+    async def _ask(self, a: DeviceAdapter, cycle: bool) -> Actual | None:
+        """One battery's own read, within READ_TIMEOUT_S. None: one that failed slowly last time has not answered within BRIEF_S
+        now. Its read goes on, and a later cycle takes the answer; any other reader (after a command) starts one of its own."""
+        did = a.config.device_id
+        under_way = self._reading.pop(did, None)
+        if under_way is not None and (not cycle or under_way[0] is not a):
+            _stop(under_way[1])
+            under_way = None
+        task, since = under_way[1:] if under_way else (asyncio.ensure_future(a.read()), _time.monotonic())
+        left = max(0.0, READ_TIMEOUT_S - (_time.monotonic() - since))
+        brief = cycle and did in self._slow_fail
+        try:
+            await asyncio.wait({task}, timeout=min(BRIEF_S, left) if brief else left)
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        if not task.done() and brief and _time.monotonic() - since < READ_TIMEOUT_S:
+            self._reading[did] = (a, task, since)
+            return None
+        try:
+            if not task.done():
+                task.cancel()
+                await asyncio.wait({task}, timeout=1.0)        # (it lets go of its connection)
+                raise asyncio.TimeoutError
+            got = task.result()
+        except (Exception, asyncio.CancelledError):
+            self._mark_slow(did, False, since)
+            raise
+        self._mark_slow(did, got.online, since)
+        return got
+
+    def _mark_slow(self, did: str, online: bool, since: float) -> None:
+        if online:
+            self._slow_fail.discard(did)
+        elif _time.monotonic() - since > BRIEF_S:
+            self._slow_fail.add(did)
+
+    def _drop_reads(self, keep: list[DeviceAdapter]) -> None:
+        """Reads under way of batteries that are gone, or set up anew, are stopped."""
+        for did, (a, task, _since) in list(self._reading.items()):
+            if a not in keep:
+                _stop(task)
+                self._reading.pop(did)
+
+    async def _read(self, a: DeviceAdapter, cycle: bool = False) -> Actual:
         st = self._snap.devices.get(a.config.device_id)
         if st is not None and a.config.device_id in self.testing and st.actual is not None:
             return st.actual
         did = a.config.device_id
         try:
-            got = self._finite(await asyncio.wait_for(a.read(), READ_TIMEOUT_S))
+            answer = await self._ask(a, cycle)
+            if answer is None:
+                return Actual(online=False)
+            got = self._finite(answer)
         except (Exception, asyncio.CancelledError) as err:  # noqa: BLE001 - one device must not stop the others
             if isinstance(err, asyncio.CancelledError) and _cancelling():
                 raise                   # this update itself is being stopped (an unload): not the battery's failure
@@ -624,7 +681,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         now, mono, wall = dt_util.now(), _time.monotonic(), _time.time()
         adapters = list(self.adapters)   # a snapshot: the panel can add/remove batteries while we await I/O
         await self.glow_local.async_ensure(self.hass)     # a Glow display's MQTT feed, once there is a broker
-        reads, _ = await asyncio.gather(asyncio.gather(*(self._read(a) for a in adapters)), self._read_meters())
+        reads, _ = await asyncio.gather(asyncio.gather(*(self._read(a, cycle=True) for a in adapters)), self._read_meters())
         try:
             self._read_sockets()
         except Exception:  # noqa: BLE001 - a socket is only shown: it must never stop control
@@ -1210,6 +1267,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
 
     async def async_close(self) -> None:
         self.stop_listening()
+        self._drop_reads([])
         await self.manager.save_runtime()
         for a in self.adapters:
             await a.close()

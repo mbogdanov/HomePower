@@ -79,7 +79,7 @@ def bare(manager=None):
     c.plan_log, c.zero_seen = PlanLog(), coordinator.ZeroSeen()
     c.pv_health = PvHealth()
     c._snap = coordinator.Snapshot()
-    c._read_fails, c._start_slow = {}, set()
+    c._read_fails, c._start_slow, c._slow_fail, c._reading = {}, set(), set(), {}
     c.last_grid = 120.0
     c.last_result = types.SimpleNamespace(heating=set())
     c._log = lambda *a, **k: None
@@ -1260,6 +1260,71 @@ def test_a_read_stopped_because_the_update_itself_is_cancelled_still_stops():
             await task
     asyncio.run(go())
     assert "e" not in c._read_fails
+
+
+def test_a_battery_that_does_not_answer_holds_up_the_others_only_once(monkeypatch):
+    # #1020, seen live: EcoFlow's cloud took 10-15 s to fail each time, and every battery was read every 20 s instead of every 10
+    monkeypatch.setattr(coordinator, "BRIEF_S", 0.05)
+    c = bare()
+    c.testing, c._started = set(), True
+
+    class Slow(FakeAdapter):
+        """Answers when told to."""
+        asked = ended = 0
+
+        async def read(self):
+            self.asked += 1
+            self.answer = asyncio.get_running_loop().create_future()
+            try:
+                return await self.answer
+            finally:
+                self.ended += 1
+
+    async def go():
+        a = Slow(eco_cfg(), None)
+        off, on = Actual(online=False), Actual(online=True, soc=50.0)
+
+        async def cycle(says=None, after=0.0, **kw):
+            task = asyncio.ensure_future(c._read(a, **{"cycle": True, **kw}))
+            await asyncio.sleep(after)
+            if says is not None:
+                a.answer.set_result(says) if isinstance(says, Actual) else a.answer.set_exception(says)
+            return await asyncio.wait_for(task, 10)
+
+        assert not (await cycle(off, after=0.1)).online and "e" in c._slow_fail      # the first time it is waited for
+        for _ in range(3):
+            assert not (await cycle()).online and a.asked == 2                       # then briefly, and asked once
+        a.answer.set_result(on)
+        assert (await cycle()).online and a.asked == 2                               # its answer is taken by the next cycle
+        assert "e" not in c._slow_fail and not c._reading
+        assert (await cycle(on, after=0.1)).online                                   # slow, but it works: waited for, as before
+
+        await cycle(off, after=0.1), await cycle()
+        assert "e" in c._reading
+        assert (await cycle(on, after=0.01, cycle=False)).online                     # after a command: a reading of its own
+        assert a.asked == 6 and a.ended == 6 and not c._reading
+
+        monkeypatch.setattr(coordinator, "READ_TIMEOUT_S", 0.2)                      # one that never answers is given up, in the end
+        assert not (await cycle()).online and "longer than" in c._read_fails["e"]
+        while a.asked < 10:
+            await cycle()
+            assert a.ended >= a.asked - 1                                            # each stopped before the next is started
+
+        c._drop_reads([a])
+        while "e" not in c._reading:
+            await cycle()
+        c._drop_reads([a])
+        assert "e" in c._reading
+        c._drop_reads([])                                                            # removed, or HomePower stops
+        await asyncio.sleep(0.01)
+        assert not c._reading and a.ended == a.asked
+        monkeypatch.setattr(coordinator, "READ_TIMEOUT_S", 9)
+        await cycle()
+        a.answer.set_exception(RuntimeError("no"))                                   # failed after all, and by then not wanted
+        await asyncio.sleep(0.01)
+        c._drop_reads([])
+        assert not c._reading
+    asyncio.run(go())
 
 
 def test_a_meter_read_ending_in_a_cancellation_of_its_own_is_a_failed_reading():

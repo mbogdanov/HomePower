@@ -15,6 +15,7 @@ from .core.reconcile import Decision
 
 _LOGGER = logging.getLogger(__name__.rsplit(".", 1)[0] + ".coordinator")   # one logger for the coordinator and all its parts
 READ_TIMEOUT_S = 20
+BRIEF_S = 2.0         # ... and one whose last read failed slowly holds up the cycle, and so all the others, this long at most (#1020)
 HANDBACK_TIMEOUT_S = 20   # per battery at shutdown: Home Assistant is waiting
 APPLY_TIMEOUT_S = 60   # a command that hangs (e.g. another integration's service call) must not stall control of every battery
 PERSIST_EVERY_S = 300
