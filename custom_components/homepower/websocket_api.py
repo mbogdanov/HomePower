@@ -14,7 +14,7 @@ from ._schema import vol
 from .const import DOMAIN, SIGNAL_UPDATE
 from .core.meters import catalogue as meter_catalogue, circuit_sockets
 from .core.profiles import catalogue
-from .core.serde import ValidationError
+from .core.serde import ValidationError, check_watts
 from .core.settings import DEFAULTS, SettingsError, clean
 from .runtime import running_manager
 from .drivers.local_http import err_words
@@ -608,6 +608,7 @@ async def ws_save_settings(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
                 clean({k: new[k] if k in new else entry.options.get(k) or "" for k in pair})
     except SettingsError as err:
         raise ValidationError(str(err)) from err
+    check_watts(raw, dict(entry.options))
     if (mgr := running_manager(hass)) is not None:
         # a warranty or bad-data line for a battery there is no such name for would be saved and then silently do nothing
         from .core.baddata import parse as parse_bad

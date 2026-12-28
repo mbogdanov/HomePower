@@ -83,6 +83,8 @@ async def main():
     s = await must("homepower/settings/save", settings={"price_peak": "30", "price_offpeak": "7.5", "offpeak_start": "23:30", "offpeak_end": "05:30",
                                                           "peak_shaving": True, "load_rules": [{"entity": "sensor.ev", "above_w": "1000", "block": "discharge"}]})
     assert s["price_peak"] == 30.0 and coord.settings.engine.peak_shaving
+    r = await call("homepower/settings/save", settings={"import_limit_w": "15"})          # kilowatts typed for watts (#1015)
+    assert "15 kW enter 15000" in str(r), r
     r = await call("homepower/settings/save", settings={"offpeak_start": "99:99"})
     assert r[0] == "err", r
     await coord._async_update_data()
@@ -268,11 +270,11 @@ async def main():
     try:
         again = await must("homepower/probe", device={"device_id": "a", "kind": "anker_e5000_pro", "connection": conn_cfg})
         n_live = len(opened)
-        await must("homepower/probe", device={"kind": "anker_e5000_pro", "connection": conn_cfg})   # a new battery: its own connection
+        await must("homepower/probe", device={"kind": "anker_e5000_pro", "connection": conn_cfg})   # a new one there: over the same connection (#1006)
     finally:
         asyncio.open_connection = orig
     print("probe reuse: new connections opened for the live battery =", n_live, "(new battery:", len(opened) - n_live, ")")
-    assert again["soc"] == 62 and n_live <= 1 and len(opened) - n_live == 1
+    assert again["soc"] == 62 and n_live <= 1 and len(opened) - n_live == 0
     # scenes, backup and restore through the websocket (results must be JSON-safe)
     g = await must("homepower/get")
     assert any(x["name"] == "Holiday" for x in g["scenes"]) and "combined" in g["live"] and "health" in g["live"]

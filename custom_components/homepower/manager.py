@@ -25,7 +25,7 @@ from .core.meters import meter_from_dict, solar_only
 from .core.sockets import socket_from_dict
 from .core.models import Desired, Mode
 from .core.profiles import PROFILE_BY_ID
-from .core.serde import (check_new_device, 
+from .core.serde import (check_new_device, check_watts,
     ValidationError,
     device_from_dict,
     current_abilities,
@@ -732,6 +732,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
             raise ValidationError("A battery with that name already exists. Give this one a different name.")
         self._check_shape(raw)
         self._check_new_device(raw)
+        check_watts(raw, self.devices.get(str(raw.get("device_id") or "")))
         raw = self._with_saved_serial(raw)
         d = device_to_dict(device_from_dict(await self._autofill(self._with_saved_secret(raw))))
         had = set(((self.devices.get(d["device_id"]) or {}).get("entities") or {}).values())     # only a newly picked one
@@ -926,6 +927,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
 
     async def save_schedule(self, raw: dict[str, Any], was: str = "") -> dict[str, Any]:
         s = schedule_to_dict(schedule_from_dict(raw))
+        check_watts(raw, self.schedules.get(was or s["id"]))
         self._put(self.schedules, s["id"], s, was)
         await self._apply()
         return s
@@ -936,6 +938,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
 
     async def save_goal(self, raw: dict[str, Any], was: str = "") -> dict[str, Any]:
         g = goal_to_dict(goal_from_dict(raw))
+        check_watts(raw, self.goals.get(was or g["id"]))
         self._put(self.goals, g["id"], g, was)
         await self._apply()
         return g
@@ -950,6 +953,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, RenamesMixin, AnkerMixin, EcoF
             s = clean_scene(raw)
         except SceneError as err:
             raise ValidationError(str(err)) from err
+        limits = raw.get("settings")
+        check_watts(limits if isinstance(limits, dict) else {}, (self.scenes.get(was or s["name"]) or {}).get("settings"))
         self._put(self.scenes, s["name"], s, was)
         await self._save()
         return s

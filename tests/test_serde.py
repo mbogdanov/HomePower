@@ -111,3 +111,17 @@ def test_on_off_words_are_read_as_words():
     d = device_from_dict({"device_id": "x", "kind": "anker_solarbank_max_ac", "capacity_wh": 5000, "max_charge_w": 1000,
                           "max_discharge_w": 1000, "connection": {"host": "1.2.3.4"}, "control_enabled": "false"})
     assert d.extra["control_enabled"] is False                 # a monitor-only battery stays monitor-only
+
+
+def test_kilowatts_typed_for_watts_are_refused_as_they_are_saved():
+    # #1015
+    import pytest
+    from core.serde import WATT_FIELDS, ValidationError, check_watts
+    for key in WATT_FIELDS:
+        for typed, enter in ((2.4, "2400"), ("3.68", "3680"), (15, "15000"), (30, "30000")):
+            with pytest.raises(ValidationError, match=f"in watts: .* enter {enter}$"):
+                check_watts({key: typed})
+        check_watts({key: 5}, {key: 5})                              # saved before: left alone
+        for fine in (0, None, "", 100, 2400, -5, "x", 10 ** 400):
+            check_watts({key: fine})
+    check_watts({})

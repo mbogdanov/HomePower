@@ -36,6 +36,24 @@ def _int(v: Any, name: str, lo: int, hi: int, default: int | None = None) -> int
     return n
 
 
+KW_TOP = 30.0          # nobody limits a battery or a house to this few watts: it is kilowatts
+WATT_FIELDS = {"max_charge_w": "max charge", "max_discharge_w": "max discharge", "power_w": "power", "total_power_w": "total power",
+               "max_power_w": "max power", "import_limit_w": "the house import limit", "export_limit_w": "the export limit",
+               "total_charge_limit_w": "the total charge limit", "total_discharge_limit_w": "the total discharge limit",
+               "frost_load_w": "the frost heater's power"}
+
+
+def check_watts(new: dict[str, Any], old: dict[str, Any] | None = None) -> None:
+    """Kilowatts typed where watts belong, refused as they are saved (#1015). A figure saved before is left alone."""
+    for key, label in WATT_FIELDS.items():
+        try:
+            w = float(new.get(key) or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue                     # (no number: said by the check of the field itself)
+        if 0 < w <= KW_TOP and w != (old or {}).get(key):
+            raise ValidationError(f"{label} is in watts: for {w:g} kW enter {w * 1000:g}")
+
+
 def _flag(v: Any, name: str, default: bool) -> bool:
     """An on/off field. Words are read as words: "false" or "off" (e.g. in a hand-edited backup file) is off, not on."""
     if v is None or v == "":
@@ -209,7 +227,7 @@ def device_from_dict(d: dict[str, Any]) -> DeviceConfig:
     if driver == "ecoflow_modbus" and not (_int(d.get("max_charge_w"), "max charge", 0, 50000, 0) and _int(d.get("max_discharge_w"), "max discharge", 0, 50000, 0)):
         raise ValidationError("the battery's max charge and max discharge power are needed (it did not report them: enter them from its specification)")
     caps = Capabilities(
-        capacity_wh=_int(d.get("capacity_wh"), "capacity", 100, 200000),
+        capacity_wh=_int(d.get("capacity_wh"), "capacity (Wh)", 100, 200000),
         max_charge_w=_int(d.get("max_charge_w"), "max charge", 0, 50000) or (
             int(profile.get("default_charge_w", 0)) if driver == "ecoflow_stream" else 0),   # saved before Charge existed: size it
         max_discharge_w=_int(d.get("max_discharge_w"), "max discharge", 0, 50000),
