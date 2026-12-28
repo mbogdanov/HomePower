@@ -18,7 +18,7 @@ from .adapters.base import DeviceAdapter
 from .const import DOMAIN, UPDATE_INTERVAL_S
 from .core.alerts import AlertTracker
 from .core.clock import later
-from .core.cold import HeatWatch
+from .core.cold import HeatWatch, ZeroSeen
 from .core.energy import EnergyMeter, Ledger
 from .core.dayplan import ROUND_TRIP
 from .core.engine import DevIn, Result, World, compute
@@ -153,6 +153,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self._start_slow: set[str] = set()        # batteries whose first read after the start ran out of time: said at info (#646)
         self.rate_learner = RateLearner(manager.charge_rates)   # real charge rate of batteries that pick their own
         self.budget = CommandBudget()                       # daily cap on commands to cloud batteries
+        self.zero_seen = ZeroSeen()                         # a temperature of 0 °C that is a real one (#994)
         self.heat_watch = HeatWatch()                        # cold batteries asked to heat themselves (#689)
         self.charge_watch = ChargeWatch()                    # told to charge but nothing happens
         self.traces = CommandTrace(manager.trace_data)       # what happened after each command to EcoFlow batteries
@@ -520,6 +521,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                     _LOGGER.warning("%s: %s", did, why, exc_info=not isinstance(err, asyncio.TimeoutError))
             self._read_fails[did] = why
             return Actual(online=False)
+        if self.zero_seen.real(did, got.temp_c):
+            got = _replace(got, temp_zero=True)
         self._start_slow.discard(did)
         if self._read_fails.pop(did, None) is not None:
             _LOGGER.info("%s: can be read again", did)

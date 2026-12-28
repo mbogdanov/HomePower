@@ -103,3 +103,16 @@ def test_the_option_is_kept_for_an_anker_only():
     assert on["self_heats"] is True and device_to_dict(device_from_dict(on))["self_heats"] is True
     other = {**raw, "kind": "sessy", "self_heats": True, "connection": {"host": "192.0.2.1", "username": "u", "password": "p"}}
     assert device_to_dict(device_from_dict(other))["self_heats"] is False
+
+
+def test_a_zero_after_a_reading_near_freezing_is_real():
+    """Whole degrees pass through 0: charged at half power there, as at 1 °C (#994). A register with no value is still none."""
+    from core.cold import ZeroSeen, heat_note
+    z = ZeroSeen()
+    assert not z.real("a", 0.0) and not z.real("a", None)           # nothing but 0 so far: no value
+    assert not z.real("a", 1.0) and z.real("a", 0.0) and z.real("a", 0.0) and not z.real("a", None) and z.real("a", 0.0)
+    assert not z.real("b", 0.0)                                     # each battery for itself
+    assert not z.real("a", -5.0) and z.real("a", 0.0)
+    assert not z.real("a", 21.0) and not z.real("a", 0.0)           # from 21 °C to 0 at once: the reading was lost
+    act = Actual(online=True, temp_c=0.0, temp_zero=True)
+    assert cold_limit(CH, act, CAPS)[0].power_w == 1000 and "cold (0 °C)" in heat_note(act)

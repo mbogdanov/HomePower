@@ -74,7 +74,7 @@ def bare(manager=None):
     c = Coord.__new__(Coord)
     c.manager = manager or FakeManager()
     c.rate_learner, c.traces, c.budget = RateLearner(), CommandTrace(), CommandBudget()
-    c.plan_log = PlanLog()
+    c.plan_log, c.zero_seen = PlanLog(), coordinator.ZeroSeen()
     c.pv_health = PvHealth()
     c._snap = coordinator.Snapshot()
     c._read_fails, c._start_slow = {}, set()
@@ -1192,6 +1192,24 @@ def test_a_read_ending_in_a_cancellation_of_the_drivers_own_is_a_failed_read_not
     a = _CancelledReader(eco_cfg(), None)
     got = asyncio.run(c._read(a))
     assert got.online is False and "CancelledError" in c._read_fails["e"]
+
+
+def test_a_read_says_whether_zero_degrees_is_a_real_reading():
+    # #994: whole degrees pass through 0 on the way down; a register with no value reads 0 as well
+    c = bare()
+    c.testing, c._started = set(), True
+
+    class Cold(FakeAdapter):
+        t = 0.0
+
+        async def read(self):
+            return Actual(online=True, soc=50.0, temp_c=self.t)
+    a = Cold(eco_cfg(), None)
+    assert not asyncio.run(c._read(a)).temp_zero
+    a.t = 1.0
+    assert not asyncio.run(c._read(a)).temp_zero
+    a.t = 0.0
+    assert asyncio.run(c._read(a)).temp_zero
 
 
 def test_a_read_stopped_because_the_update_itself_is_cancelled_still_stops():

@@ -80,6 +80,7 @@ class Actual:
     limits: tuple[Any, ...] | None = None     # the battery's own (charge limit %, discharge limit %, backup reserve %, backup on) - Solarbank; EcoFlow (charge, discharge, None, False)
     firmware: str | None = None     # software version the device reports (X1)
     temp_c: float | None = None     # battery temperature: an X1's coldest pack (its inverter's own is not the battery's)
+    temp_zero: bool = False         # its temp_c of exactly 0 is a real reading, not a register with no value (core/cold.ZeroSeen)
     alarms: tuple[str, ...] = ()              # active alarms the device reports, as plain text (X1)
     off_grid: bool | None = None    # the device reports the grid is lost (None = it cannot tell)
     export_limit_w: float | None = None  # X1: its own export limit (10074-10076, an installer's grid-code limit) in watts, 0 = no export at all; None = off or not read (#687)
