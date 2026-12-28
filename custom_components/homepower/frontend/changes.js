@@ -1,5 +1,18 @@
 // The changes since the last main release, for the Help tab. Written by tools/changes.py: do not edit by hand.
 export default { since: "0.3.38", items: [
+  [1018, "A goal's plan does not know the house limits in Settings, so it ends short or pays more", "fixed"],
+  [1017, "A goal leaves a very small battery up to 5% short of its target", "fixed"],
+  [1016, "A small battery that picks its own charge rate is judged not to charge, and is then left out of the plan", "fixed"],
+  [1015, "Kilowatts typed in a box that takes watts are saved as a few watts", "fixed"],
+  [1014, "An address pasted as http://192.168.1.5/ or 192.168.1.5:8080 is saved and then never answers", "fixed"],
+  [1013, "Adding an expansion pack brings a false warning that the battery has lost capacity", "fixed"],
+  [1012, "A battery whose address or make is changed while HomePower holds it stays forced", "fixed"],
+  [1011, "An absurdly large number in a device's or service's answer stops its reader without saying why", "fixed"],
+  [1010, "Hoymiles: the broker's old retained reading makes a battery that is off look online", "fixed"],
+  [1009, "EcoFlow: 'too many requests' as a web page is taken for no connection, and HomePower keeps asking", "fixed"],
+  [1008, "Modbus: a busy inverter or a gateway hiccup is taken as a register that does not exist", "fixed"],
+  [1007, "The same battery or meter can be added twice, and is then counted twice", "fixed"],
+  [1006, "Two inverters behind one gateway or dongle: they share one Modbus connection", "fixed"],
   [1005, "Two batteries whose meters see the same solar inverter count its solar twice", "fixed"],
   [1004, "Sunsynk / Deye: grid, load, battery and solar are read one after the other, so they do not add up while something changes", "fixed"],
   [1003, "Solis: battery power and its direction are read at two moments, and each read takes more requests than needed", "fixed"],
