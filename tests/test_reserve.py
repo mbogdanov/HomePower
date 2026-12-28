@@ -1,11 +1,11 @@
 """The backup reserve set in each battery (#788): read and changed through every driver that has one, and the manager's side of it."""
-import asyncio
 import json
 import time
 from types import SimpleNamespace as NS
 
 import pytest
 
+from one_loop import run
 from core.models import Desired, Mode
 from hp.core import anker_app as happ
 from hp.core.reserve import IN_USE, NO_SWITCH, Reserve, check, percent
@@ -25,10 +25,6 @@ from hp.manager_reserve import REFUSED, SB_LOGIN, SB_NOT_FOUND, X1_LOGIN, X1_UNR
 from test_drivers import cfg as anker_cfg, eco, fake_anker
 from test_vendor_modbus import FakeModbus, make
 from test_vendor_more import PW_ENT, FakeHass, cfg, pw_states
-
-
-def run(c):
-    return asyncio.run(c)
 
 
 def test_limits_with_a_register_missing_are_not_shown():

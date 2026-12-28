@@ -1,10 +1,10 @@
 """EcoFlow STREAM 5000 over local Modbus: a fake register space that follows EcoFlow's published map
 (wire address = register offset + 40001, words high first, floats big-endian)."""
-import asyncio
 import struct
 
 import pytest
 
+from one_loop import run
 from core.models import Capabilities, Desired, DeviceConfig, Mode
 from hp.drivers.ecoflow_modbus import ADDRESS_OFFSET, EcoFlowModbusDriver
 from hp.drivers.modbus import ModbusError
@@ -57,10 +57,6 @@ def driver(**conn):
     cfg = DeviceConfig("s", "S", "ecoflow_stream_5000_local", caps, extra={"connection": {"host": "x", **conn}})
     fake = FakeStream()
     return EcoFlowModbusDriver(cfg, client=fake), fake
-
-
-def run(c):
-    return asyncio.run(c)
 
 
 def test_read_decodes_the_published_map():

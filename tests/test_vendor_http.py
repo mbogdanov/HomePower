@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import aiohttp
 import pytest
 
+from one_loop import run
 from core.models import Capabilities, Desired, DeviceConfig, Mode
 from hp.drivers.local_http import LocalApiError, LocalHttpDriver, num, pct
 from hp.drivers.indevolt import IndevoltDriver
@@ -14,10 +15,6 @@ from hp.drivers.sessy import SessyDriver
 from hp.drivers.zendure import ZendureDriver
 
 ALL = frozenset(Mode)
-
-
-def run(c):
-    return asyncio.run(c)
 
 
 class Resp:

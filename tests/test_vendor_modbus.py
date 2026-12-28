@@ -1,10 +1,10 @@
 """The vendor Modbus TCP drivers (#455, #458-#461, #463-#465, #467, #468) against a fake device: two register banks (holding
 and input), every write logged, and failures by address (an exception reply, or the link dropping)."""
-import asyncio
 from dataclasses import replace
 
 import pytest
 
+from one_loop import run
 from core.models import Capabilities, Desired, DeviceConfig, Mode
 from core.reconcile import clamp, diff
 from hp.drivers import modbus as modbus_mod
@@ -23,10 +23,6 @@ from hp.drivers.sigenergy import SigenergyDriver
 from hp.drivers.solaredge import SolarEdgeDriver, f32, to_f32, u64
 
 ALL = frozenset(Mode)
-
-
-def run(c):
-    return asyncio.run(c)
 
 
 class FakeModbus:

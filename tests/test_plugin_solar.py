@@ -7,6 +7,7 @@ from types import SimpleNamespace as NS
 import aiohttp
 import pytest
 
+from one_loop import run
 from core import curtail
 from core.curtail import Held, Inverter, allowance, decide, held_dump, held_from, reason
 from core.meters import integration_meters, meter_from_dict
@@ -14,10 +15,6 @@ from core.serde import ValidationError
 from hp.drivers.apsystems_ez1 import Ez1Client, Ez1Error
 from hp.drivers.opendtu import OpenDtuClient, OpenDtuError
 from hp.meter_sources import EntityMeterSource, Ez1MeterSource, OpenDtuMeterSource, make_source
-
-
-def run(c):
-    return asyncio.run(c)
 
 
 class Resp:

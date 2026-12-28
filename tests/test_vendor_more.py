@@ -1,12 +1,12 @@
 """HomeWizard Plug-In Battery (#451), Hoymiles over MQTT (#457), Tesla Powerwall through Tesla Fleet entities (#452), and the
 entity strategies for the Anker Solix integration (#450) and GoodWe (#462)."""
-import asyncio
 import json
 import time
 from types import SimpleNamespace as NS
 
 import pytest
 
+from one_loop import run
 from core import strategies
 from core.models import Capabilities, Desired, DeviceConfig, Mode
 from hp.drivers import hoymiles as hoy
@@ -17,10 +17,6 @@ from hp.drivers.powerwall import PowerwallDriver, PowerwallError
 from test_vendor_http import FakeServer, Resp
 
 ALL = frozenset(Mode)
-
-
-def run(c):
-    return asyncio.run(c)
 
 
 def cfg(driver, conn=None, modes=ALL, extra=None, max_c=2000, max_d=2000, min_soc=10):

@@ -1,11 +1,11 @@
 """Batteries that answer only some of what they are asked: the drivers must read what there is, never guess, and never
 stop a command because something optional was refused."""
-import asyncio
 import sys
 from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from one_loop import run
 from hp.drivers.anker import MODE_REG, MODE_THIRD_PARTY, WATCHDOG_REG, WATCHDOG_SECONDS, AnkerModbusDriver
 from hp.drivers.ecoflow import EcoFlowApi, EcoFlowError, EcoFlowStreamDriver, friendly_error, normalise
 from hp.drivers.ecoflow_modbus import ADDRESS_OFFSET, REG_CONTROL_POINT, REG_FLOW, REG_HEARTBEAT, EcoFlowModbusDriver
@@ -56,10 +56,6 @@ class Units:
 
 def anker(client, **kw):
     return AnkerModbusDriver(config(connection={"host": "x"}, **kw.pop("extra", {})), client=client, **kw)
-
-
-def run(coro):
-    return asyncio.run(coro)
 
 
 def cannot_save(value):
