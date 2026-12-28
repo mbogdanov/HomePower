@@ -101,7 +101,7 @@ def friendly_error(err: Exception) -> str:
     if _is_rate_limit(err):
         return "EcoFlow says requests are too frequent (rate limit): HomePower is backing off for a few minutes."
     if re.fullmatch(r"5\d\d", getattr(err, "code", "")):      # (its message is about its own machines, no use to the user)
-        return f"EcoFlow's servers are failing just now (error {getattr(err, 'code', '')}): nothing is wrong here, it is asked again every {POLL_S} s"
+        return f"EcoFlow's servers are failing just now (error {getattr(err, 'code', '')}). Nothing is wrong here: it passes by itself"
     return str(err)
 
 
@@ -619,7 +619,7 @@ class EcoFlowStreamDriver:
         else:
             await self.api.command(self.sn, {"cfgBackupReverseSoc": level})
             told = {"backupReverseSoc": level}
-        self._cache, self._pushed = None, 0.0   # next read from the cloud, which shows it once the battery has it
+        self._cache, self._pushed, self._failed_at = None, 0.0, float("-inf")   # next read from the cloud, which shows it once the battery has it
         self._set_reserve = (told, time.monotonic())
 
     def _told(self, q: dict[str, Any]) -> dict[str, Any]:
@@ -710,7 +710,7 @@ class EcoFlowStreamDriver:
             raise ValueError(self.last_error) from err
 
     async def _apply(self, desired: Desired) -> None:
-        self._cache, self._pushed = None, 0.0   # next read must come from the cloud and show the effect of this command
+        self._cache, self._pushed, self._failed_at = None, 0.0, float("-inf")   # next read must come from the cloud and show the effect of this command
         o = self._orig
         if self._is5000 or (not self.last_quota and isinstance(o, dict) and "on" in o):
             # (not read yet since a restart, but the remembered originals are a STREAM 5000's: hand back the 5000 way)

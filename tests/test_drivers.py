@@ -2480,6 +2480,8 @@ def test_ecoflow_is_not_asked_every_cycle_while_its_servers_are_failing(monkeypa
     assert run(300) == 10                                                   # every 30 s, not every 10
     assert "servers are failing" in d.last_error and "10.0.0.7" not in d.last_error
     assert len([r for r in caplog.records if "read failed" in r.getMessage()]) == 1      # one reason, said once
+    asyncio.run(d.set_reserve(20))                                    # after a command it is asked at once, whatever failed before
+    assert run(10) == 1
     said[:] = [("1020", "Request frequency too fast")]
     clock["t"] += 30
     assert run(300) == 5 and "too frequent" in d.last_error                 # a minute each
