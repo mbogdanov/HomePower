@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.util import dt as dt_util
 import custom_components.homepower as HP
+from custom_components.homepower._schema import vol as HP_vol
 from custom_components.homepower.const import DOMAIN
 
 
@@ -72,6 +73,21 @@ async def main():
         assert "no battery called nope" in str(err)
     await hass.services.async_call(DOMAIN, "pause", {}, blocking=True); assert mgr.paused
     await hass.services.async_call(DOMAIN, "resume", {}, blocking=True); assert not mgr.paused
+    # values as a template gives them (#983): "on" for a switch, 1500.0 as text, a mode with a capital
+    await hass.services.async_call(DOMAIN, "backup", {"enabled": "on"}, blocking=True); assert mgr.backup
+    await hass.services.async_call(DOMAIN, "backup", {"enabled": "false"}, blocking=True); assert not mgr.backup
+    await hass.services.async_call(DOMAIN, "away", {"enabled": "true"}, blocking=True); assert mgr.away
+    await hass.services.async_call(DOMAIN, "away", {"enabled": False}, blocking=True); assert not mgr.away
+    await hass.services.async_call(DOMAIN, "override", {"mode": "Charge", "power_w": "1500.0", "target_soc": "80", "device_ids": "a"}, blocking=True)
+    d = coord.overrides["a"][0]
+    assert (d.mode.value, d.power_w, d.target_soc) == ("charge", 1500, 80), d
+    await hass.services.async_call(DOMAIN, "clear_override", {}, blocking=True)
+    for bad in ({"mode": "charge", "power_w": "lots"}, {"mode": "charge", "power_w": "nan"}, {"mode": "fast"}, {"mode": "hold", "minutes": 0}):
+        try:
+            await hass.services.async_call(DOMAIN, "override", bad, blocking=True)
+            raise AssertionError(f"taken: {bad}")
+        except HP_vol.Invalid:
+            pass
     res = await hass.services.async_call(DOMAIN, "test_control", {"device_id": "a"}, blocking=True, return_response=True)
     print("test svc :", res["ok"] if isinstance(res, dict) and "ok" in res else res)
 
